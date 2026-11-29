@@ -82,13 +82,15 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
                     val item = outcome.item
                     val tagText = if (item.tags.isEmpty()) "无" else item.tags.joinToString(",")
                     // 真机上暴露的缺口：模型每次都会改写措辞，所以「新内容把旧内容整个包含」
-                    // 这种确定性判定抓不到「七点起床 → 工作日七点/周末八点」这类修订，
-                    // 结果两版并存。自动合并又不能放宽（会把「喜欢苹果/喜欢苹果皮」误合并），
-                    // 所以这里只把相似的那条指出来，让模型问一句用户，别替用户做决定。
+                    // 这种确定性判定抓不到更松的修订，结果两版并存。自动合并又不能放宽
+                    // （会把「喜欢苹果/喜欢苹果皮」误合并），所以这里只把相似的那条指出来。
+                    // 「每天→工作日/周末」这类结构清晰的细化已由 isSlotRefinement 自动取代，
+                    // 走到这句提示的都是拿不准的，让模型自己判断、别把选择甩给用户。
                     val near = store.similarActive(item.kind, item.content, item.tags, item.id)
                     val nearTip = if (near == null) "" else
                         "\n注意：库里已有一条相似记忆 id=${near.id}（「${near.content.take(40)}」）。" +
-                            "如果这次是同一件事的新版本，先问用户要不要用 memory_forget 删掉旧的，不要两版并存。"
+                            "若它是同一件事的旧版本，用 memory_forget 删掉旧的、只留这版；" +
+                            "拿不准是不是同一件事，才去问用户。"
                     ToolResult.ok(
                         code = "memory_written",
                         message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}$nearTip"

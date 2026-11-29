@@ -116,13 +116,16 @@ class MemoryStore(private val dir: File) {
      * 为什么必须去重：记忆库只有 [MAX_ITEMS] 格，而每轮对话都会自动沉淀一条 event。
      * 不去重的话「同一件事说两遍就是两格」，真实记忆会被自己的复述挤出去。
      *
-     * 两级判定，语义不同，处理也不同：
+     * 三级判定，语义不同，处理也不同：
      *  1. **归一化后相等**（同 kind）→ 不新增，把 updatedAt/salience/tags 刷新到已有条目上。
      *     重复说一遍的意图是「再强调一次」，不是「存两条」。
      *  2. **新内容把旧内容整个包含、且明显更长**（同 kind）→ 旧的标失效留档，新的写入。
      *     这是「事实更新」：从「住北京市朝阳区」改成「住北京市朝阳区望京街道」，
      *     旧记录留着回答「什么时候改口的」，但必须立刻退出检索与提示词——
      *     否则模型会同时看到两个版本，然后随机挑一个执行。
+     *  3. **旧的是一句全称、新的按情况拆开**（同 kind）→ 同样让旧条失效留档。
+     *     「每天七点起床」→「工作日七点、周末八点」不属于 1 也不属于 2，
+     *     却是最常见的修订；判据见 [isSlotRefinement]，讲究结构对得上才动手。
      *
      * 为什么复用 [MemoryAutoCapture] 的归一化：那套「去虚词、但保留否定词」
      * 是踩过坑调出来的（去掉「不」会让「吃辣/不吃辣」合并成一条），这里再写一份
@@ -164,7 +167,7 @@ class MemoryStore(private val dir: File) {
                 persist()
                 AddOutcome.Duplicated(merged)
             } else {
-                val victimIdx = findSupersedeTarget(k, key)
+                val victimIdx = findSupersedeTarget(k, key, normalized)
                 // 先把旧条目取出来再改列表：trimToLimit 会删元素导致下标错位。
                 val victim = if (victimIdx >= 0) items[victimIdx] else null
                 if (victim != null) items[victimIdx] = victim.copy(invalidAt = now, updatedAt = now)
@@ -200,12 +203,16 @@ class MemoryStore(private val dir: File) {
      * （「打开设置：成功」和「打开设置：失败」），按相似度合并等于篡改时间线。
      * event 只走精确去重那一支。
      *
-     * 判定只认「新的把旧的整个包含，且明显更长」，不用相似度阈值——
-     * 相似度高但互不包含，多半是「喜欢苹果」和「喜欢苹果皮」这种
-     * **关键宾语不同**的两件事，合并它们等于丢信息。漏合并只是多存一条，
-     * 误合并却是把一条真记忆变成检索不到，代价不对称。
+     * 判定只认两种**结构关系**，不用相似度阈值：
+     *  1. 新的把旧的整个包含，且明显更长（补细节：朝阳区 → 朝阳区望京街道）；
+     *  2. 旧的是一句全称，新的是同一件事按情况拆开（每天七点 → 工作日七点、周末八点），
+     *     见 [isSlotRefinement]。
+     *
+     * 为什么不用相似度阈值：相似度高但结构上没有这两种关系，多半是「喜欢苹果」和
+     * 「喜欢苹果皮」这种**关键宾语不同**的两件事，合并它们等于丢信息。
+     * 漏合并只是多存一条，误合并却是把一条真记忆变成检索不到，代价不对称。
      */
-    private fun findSupersedeTarget(kind: String, newKey: String): Int {
+    private fun findSupersedeTarget(kind: String, newKey: String, newContent: String): Int {
         if (kind == KIND_EVENT) return -1
         if (newKey.length < MIN_SUPERSEDE_CHARS) return -1
         var bestIdx = -1
@@ -214,9 +221,13 @@ class MemoryStore(private val dir: File) {
             if (!old.isActive || old.pinned || old.kind != kind) return@forEachIndexed
             val oldKey = MemoryAutoCapture.normalizeForCompare(old.content)
             if (oldKey.length < MIN_SUPERSEDE_CHARS) return@forEachIndexed
-            // 长度差必须够大：只多一个字就覆盖，等于把「吃苹果」判成「吃苹果皮」。
-            if (newKey.length < oldKey.length + SUPERSEDE_MIN_GROWTH) return@forEachIndexed
-            if (!newKey.contains(oldKey)) return@forEachIndexed
+            // 两条互不替代的路，各自有自己的门槛，别用一个长度差卡死另一条：
+            //  - 包含式更新：新的把旧的整个包住，且明显更长（只多一个字就覆盖，
+            //    等于把「吃苹果」判成「吃苹果皮」，所以这里必须卡长度差）；
+            //  - 细化式更新：长度几乎不变（每天→工作日+周末只多一个字），
+            //    靠 [isSlotRefinement] 的结构判定兜底，长度差不参与。
+            val nested = newKey.contains(oldKey) && newKey.length >= oldKey.length + SUPERSEDE_MIN_GROWTH
+            if (!nested && !isSlotRefinement(old.content, newContent)) return@forEachIndexed
             // 同时命中多条时取最长的：它信息最多，被取代后损失最小。
             if (oldKey.length > bestLen) {
                 bestLen = oldKey.length
@@ -226,14 +237,79 @@ class MemoryStore(private val dir: File) {
         return bestIdx
     }
 
+    /* ---------------- 「细化取代」：一件全称的事被拆成几种情况 ---------------- */
+
+    /** 全称限定词：说的是「一律如此」。 */
+    private val WHOLE_RANGE_WORDS = listOf("每天", "每日", "天天", "一律", "总是")
+
+    /** 条件限定词：说的是「某几种情况下如此」。 */
+    private val CONDITIONAL_WORDS = listOf(
+        "工作日", "上班日", "周末", "周一到周五", "周一至周五", "周中", "平时", "休息日", "节假日", "双休"
+    )
+
+    /**
+     * 从句里剥掉的时间/人称噪音。剥完剩下的才是「这句话讲的是哪件事」——
+     * 「每天七点起床」和「工作日七点起床、周末八点起床」剥完都是「起床」，
+     * 说明它们抢的是同一个槽位，后者是前者的细化版。
+     */
+    private val SLOT_NOISE = WHOLE_RANGE_WORDS + CONDITIONAL_WORDS + listOf(
+        "早上", "早晨", "上午", "中午", "下午", "傍晚", "晚上", "夜里", "凌晨", "半夜",
+        "点钟", "点半", "点", "小时", "分钟",
+        "用户", "我们", "咱们", "我", "你", "他", "她", "它"
+    )
+
+    /** 按标点切成子句。归一化会把标点抹平，所以只能在原文上切。 */
+    private fun atomsOf(content: String): List<String> =
+        content.split('，', ',', '。', '.', '；', ';', '、', '！', '!', '？', '?', '\n')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+    /** 子句的「事情指纹」：去掉时间与人称，只留谓词和宾语（数字一并丢掉）。 */
+    private fun slotKey(atom: String): String {
+        var t = atom.substringBefore('（').substringBefore('(').substringBefore('：').substringBefore(':')
+        t = t.lowercase(Locale.getDefault())
+        SLOT_NOISE.forEach { t = t.replace(it, "") }
+        return t.filter { it in '\u4e00'..'\u9fff' || it in 'a'..'z' }
+    }
+
+    /**
+     * 是否为「同一件事的细化」：旧条是一句全称（每天…），新条把它按情况拆开
+     * （工作日…，周末…），而**剥掉时间之后人话没变**。
+     *
+     * 为什么这条可以自动取代，而不是像 [similarActive] 那样只提示：
+     * 它要求结构上严丝合缝——旧条只有一个子句、新条每个子句剥掉时间后都等于
+     * 旧条剥掉时间的结果、旧条含全称词而新条含条件词且不含全称词。
+     * 「喜欢苹果」→「工作日喜欢苹果、周末喜欢苹果皮」在这里第二个子句指纹不同，
+     * 直接不命中，所以不存在「关键宾语不同却被合并」的风险。
+     *
+     * 真机 940 的原例：「你每天早上 7 点起床」→「工作日早上 7 点起床，周末 8 点起床」。
+     * 这两句既不相等也不互相包含，模型却已经在回执里告诉用户「旧条目已标为过期」——
+     * 当时是提示词教它这么说的，库里其实两版并存。要么让规则抓住它，
+     * 要么把提示词改成「做不到就别说」，前者对用户更有用。
+     */
+    private fun isSlotRefinement(oldContent: String, newContent: String): Boolean {
+        val oldAtoms = atomsOf(oldContent)
+        val newAtoms = atomsOf(newContent)
+        if (oldAtoms.size != 1 || newAtoms.size < 2) return false
+        val oldSlot = slotKey(oldAtoms[0])
+        if (oldSlot.length < 2) return false
+        // 每个新子句剥掉时间后都得是同一件事，否则是「并列」不是「细化」。
+        if (newAtoms.any { slotKey(it) != oldSlot }) return false
+        val oldHasWhole = WHOLE_RANGE_WORDS.any { oldAtoms[0].contains(it) }
+        val newHasWhole = newAtoms.any { a -> WHOLE_RANGE_WORDS.any { a.contains(it) } }
+        val newHasCondition = newAtoms.any { a -> CONDITIONAL_WORDS.any { a.contains(it) } }
+        return oldHasWhole && !newHasWhole && newHasCondition
+    }
+
     /**
      * 找一条「可能和这次写入说的是同一件事」的有效记忆，**只用于回执提示，不做任何合并**。
      *
      * 为什么不全自动：真机上已经验证过自动合并的边界——用户先说「每天七点起床」，
      * 再说「工作日七点、周末八点」，模型每次都会改写措辞，两句话在归一化串里
-     * 既不相等也不互相包含（新版把「作息习惯」换成了「工作日/周末」），
-     * 上面那套确定性规则抓不到。而如果为了抓它去降相似度阈值，
-     * 「喜欢苹果 / 喜欢苹果皮」就会先被误合并 —— 那是真的丢信息。
+     * 既不相等也不互相包含（新版把「作息习惯」换成了「工作日/周末」）。
+     * 「全称被拆成几种情况」这一支已经由 [isSlotRefinement] 接管，
+     * 但更松的改写（换主语、换动词、加一段解释）仍然抓不到；而降相似度阈值去抓，
+     * 「喜欢苹果 / 喜欢苹果皮」会先被误合并 —— 那是真的丢信息。
      *
      * 所以这里退一步：只负责「指出来」，合并与否交给模型和用户。
      * 代价是回执多一句提示（不进工具面，只有真的调用时才付），

@@ -224,6 +224,60 @@ fun main() {
         assertTrue("事实不受流水封顶影响", s.snapshot().any { it.id == fact.id })
     }
 
+    // ---- run 941 补的四条：全称被拆成几种情况时，旧版必须真的失效 ----
+
+    check("全称被拆成工作日/周末时，旧版自动失效留档") {
+        // 真机 940 原样复刻：旧条是模型当时写入的原文（带括号注释），
+        // 新条是它第二次写入的措辞。这两句既不相等也不互相包含，
+        // 而回执却已经告诉用户「旧条目已标为过期」——库里其实两版并存。
+        val s = MemoryStore(File(root, "refine"))
+        val old = s.add(
+            "用户每天早上 7 点起床（作息习惯）。",
+            kind = "fact",
+            tags = listOf("作息", "起床", "日常习惯"),
+            salience = 7
+        )
+        val o = s.addDetailed(
+            "工作日早上 7 点起床，周末 8 点起床",
+            kind = "fact",
+            tags = listOf("作息", "起床", "工作日", "周末"),
+            salience = 7
+        )
+        assertTrue("应为 Superseded（这是修订，不是新增），实际是 $o", o is AddOutcome.Superseded)
+        assertEquals("被取代的必须是那条全称旧记忆", old.id, (o as AddOutcome.Superseded).replacedId)
+        assertEquals("有效条数仍是一条（否则就是两版并存）", 1, s.size())
+        assertTrue("旧版退出检索", s.search("起床", 10).none { it.id == old.id })
+        assertTrue("新版检索得到", s.search("起床", 10).any { it.id == o.item.id })
+    }
+
+    check("拆出来的几种情况说的不是同一件事时，不许取代") {
+        // 「每天喝咖啡」→「工作日喝咖啡，周末喝茶」：第二天换了宾语，是补充不是修订。
+        val s = MemoryStore(File(root, "refine-off"))
+        s.add("我每天喝咖啡", kind = "preference")
+        val o = s.addDetailed("工作日喝咖啡，周末喝茶", kind = "preference")
+        assertTrue("应为 Added（宾语变了就是新信息），实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条并存", 2, s.size())
+    }
+
+    check("旧条不是全称时不算细化，仍然并存") {
+        // 旧条本来就限定在工作日，新条换个说法把周末补上——旧条并没有说错，
+        // 不满足「全称被拆开」这个前提，就不该被抹掉。
+        val s = MemoryStore(File(root, "refine-narrow"))
+        s.add("工作日早上七点起床", kind = "fact")
+        val o = s.addDetailed("周一到周五早上七点起床，周末八点起床", kind = "fact")
+        assertTrue("应为 Added，实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条并存", 2, s.size())
+    }
+
+    check("苹果 / 苹果皮 在细化规则下同样不合并") {
+        // 一条规则能抓 940 那个例子，也必须同时挡住最经典的误合并。
+        val s = MemoryStore(File(root, "refine-apple"))
+        s.add("我每天喜欢吃苹果", kind = "preference")
+        val o = s.addDetailed("工作日喜欢吃苹果，周末喜欢吃苹果皮", kind = "preference")
+        assertTrue("应为 Added（关键宾语不同），实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条并存", 2, s.size())
+    }
+
     println("\n=== 汇总: $pass 通过 / $fail 失败 ===")
     root.deleteRecursively()
     if (fail > 0) kotlin.system.exitProcess(1)
