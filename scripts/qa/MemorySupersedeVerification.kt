@@ -1,0 +1,182 @@
+import com.beichen.polaris.memory.AddOutcome
+import com.beichen.polaris.memory.MemoryItem
+import com.beichen.polaris.memory.MemoryStore
+import java.io.File
+
+/**
+ * 记忆去重与取代 harness（纯 JVM，不加载 Android）。
+ *
+ * 守的是三条行为，不是三行代码：
+ *  - **重复写入不增条**：同一件事说两遍，库里仍然只有一条。记忆库只有 500 格，
+ *    而每轮对话都会自动沉淀一条 event，不去重就会被自己的复述吃光；
+ *  - **事实更新留档**：新旧冲突时旧的退出检索与提示词，但**不消失**——
+ *    双时态的意义正是「它以前认为什么」，删掉就永久失去了这段；
+ *  - **淘汰先牺牲流水**：容量满时先扔 event，不动用户明确要求记住的事实。
+ *
+ * 断言口径：全部真调 store 的方法看返回值与状态，不 grep 源码。
+ */
+
+private var pass = 0
+private var fail = 0
+
+private fun check(name: String, body: () -> Unit) {
+    try {
+        body()
+        pass++
+        println("  PASS  $name")
+    } catch (t: Throwable) {
+        fail++
+        println("  FAIL  $name → ${t.message}")
+    }
+}
+
+private fun assertTrue(msg: String, cond: Boolean) {
+    if (!cond) throw AssertionError(msg)
+}
+
+private fun assertEquals(msg: String, expected: Any?, actual: Any?) {
+    if (expected != actual) throw AssertionError("$msg：期望 $expected，实际 $actual")
+}
+
+fun main() {
+    println("=== 记忆去重与取代（重复不增条 / 更新留档 / 淘汰顺序）===")
+    val root = File(System.getProperty("java.io.tmpdir"), "mem-supersede-qa-${System.nanoTime()}")
+
+    check("首次写入返回 Added") {
+        val s = MemoryStore(File(root, "a"))
+        val o = s.addDetailed("我对花生过敏", kind = "fact", salience = 6)
+        assertTrue("应为 Added，实际是 $o", o is AddOutcome.Added)
+        assertEquals("有效条数", 1, s.size())
+    }
+
+    check("同一句话写两遍只留一条") {
+        val s = MemoryStore(File(root, "b"))
+        val first = s.add("我对花生过敏", kind = "fact", salience = 6)
+        Thread.sleep(3)
+        val o = s.addDetailed("我对花生过敏", kind = "fact", salience = 6)
+        assertTrue("应为 Duplicated，实际是 $o", o is AddOutcome.Duplicated)
+        assertEquals("条数不变", 1, s.size())
+        assertEquals("id 必须是同一条（不是新建后再删旧）", first.id, o.item.id)
+        assertTrue("更新时间被刷新", o.item.updatedAt > first.updatedAt)
+    }
+
+    check("重复写入取较大重要度、标签并集") {
+        val s = MemoryStore(File(root, "c"))
+        s.add("我对花生过敏", kind = "fact", salience = 3, tags = listOf("健康"))
+        val o = s.addDetailed("我对花生过敏", kind = "fact", salience = 9, tags = listOf("过敏", "健康"))
+        assertTrue("应为 Duplicated，实际是 $o", o is AddOutcome.Duplicated)
+        assertEquals("重要度取较大值（不许被低值覆盖）", 9, o.item.salience)
+        assertEquals("标签取并集且去重", listOf("健康", "过敏"), o.item.tags)
+    }
+
+    check("空白与标点差异不算新记忆") {
+        val s = MemoryStore(File(root, "d"))
+        s.add("我每天早上七点起床", kind = "fact")
+        val o = s.addDetailed("我 每天早上  七点起床。", kind = "fact")
+        assertTrue("应为 Duplicated，实际是 $o", o is AddOutcome.Duplicated)
+        assertEquals("条数", 1, s.size())
+    }
+
+    check("不同 kind 相同内容不合并") {
+        val s = MemoryStore(File(root, "e"))
+        s.add("每天早上七点起床", kind = "fact")
+        val o = s.addDetailed("每天早上七点起床", kind = "preference")
+        assertTrue("应为 Added，实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条并存（分类不同就是不同信息）", 2, s.size())
+    }
+
+    check("新内容包含旧内容时旧条目失效留档") {
+        val s = MemoryStore(File(root, "f"))
+        val old = s.add("我住在北京市朝阳区", kind = "fact", salience = 6)
+        val o = s.addDetailed("我住在北京市朝阳区望京街道", kind = "fact", salience = 6)
+        assertTrue("应为 Superseded，实际是 $o", o is AddOutcome.Superseded)
+        assertEquals("被取代的必须是旧条目", old.id, (o as AddOutcome.Superseded).replacedId)
+        assertEquals("有效条数不变（一来一去）", 1, s.size())
+        assertEquals("总条数 +1（旧的留档，不是删除）", 2, s.totalSize())
+        assertTrue("旧条目出现在失效留档里", s.invalidated().any { it.id == old.id })
+        assertTrue("旧值检索不到（否则模型会同时看到两个答案）", s.search("朝阳区", 10).none { it.id == old.id })
+        assertTrue("新值检索得到", s.search("望京", 10).any { it.id == o.item.id })
+    }
+
+    check("新内容只是旧内容的一部分时不算取代") {
+        val s = MemoryStore(File(root, "g"))
+        val old = s.add("我住在北京市朝阳区望京街道", kind = "fact")
+        val o = s.addDetailed("我住在北京市朝阳区", kind = "fact")
+        assertTrue("应为 Added（残句不许覆盖完整记录），实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条并存", 2, s.size())
+        assertTrue("旧条目仍有效", s.snapshot().any { it.id == old.id && it.isActive })
+    }
+
+    check("只多一两个字不算更新（避免「吃苹果」被「吃苹果皮」顶掉）") {
+        val s = MemoryStore(File(root, "m"))
+        s.add("我喜欢吃苹果", kind = "preference")
+        val o = s.addDetailed("我喜欢吃苹果皮", kind = "preference")
+        assertTrue("应为 Added（关键宾语变了就是另一件事），实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条并存", 2, s.size())
+    }
+
+    check("钉住的事实不被新内容顶掉") {
+        val s = MemoryStore(File(root, "h"))
+        val pin = s.add("我对花生严重过敏，绝对不能碰", kind = "fact", pinned = true)
+        val o = s.addDetailed("我对花生严重过敏，绝对不能碰，包括花生油", kind = "fact")
+        assertTrue("应为 Added（承诺优先），实际是 $o", o is AddOutcome.Added)
+        assertTrue("钉住的仍有效", s.snapshot().any { it.id == pin.id && it.isActive })
+    }
+
+    check("相似的两条事件不互相取代") {
+        val s = MemoryStore(File(root, "i"))
+        s.add("用户请求：打开设置｜结果：已打开", kind = "event", salience = 3)
+        val o = s.addDetailed("用户请求：打开设置｜结果：打开失败", kind = "event", salience = 3)
+        assertTrue("应为 Added（事件同样是两次），实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条事件并存", 2, s.size())
+    }
+
+    check("无关内容不触发取代") {
+        val s = MemoryStore(File(root, "j"))
+        s.add("我每天早上七点起床", kind = "fact")
+        val o = s.addDetailed("我的邮箱是 work@example.com", kind = "fact")
+        assertTrue("应为 Added，实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条", 2, s.size())
+    }
+
+    check("失效状态落盘，重开后仍是失效") {
+        val d = File(root, "k")
+        val s1 = MemoryStore(d)
+        val old = s1.add("我住在北京市朝阳区", kind = "fact", salience = 6)
+        s1.addDetailed("我住在北京市朝阳区望京街道", kind = "fact", salience = 6)
+        val s2 = MemoryStore(d)
+        assertEquals("重开后有效条数", 1, s2.size())
+        assertEquals("重开后留档条数", 1, s2.invalidated().size)
+        assertEquals("留档的正是旧条目", old.id, s2.invalidated().first().id)
+        assertEquals("留档正文原样", "我住在北京市朝阳区", s2.invalidated().first().content)
+    }
+
+    check("容量淘汰先牺牲 event 流水，不动事实") {
+        val d = File(root, "l")
+        val s = MemoryStore(d)
+        val now = System.currentTimeMillis()
+        val pad = (0 until 500).map { i ->
+            MemoryItem(
+                id = "pad-$i",
+                kind = "note",
+                content = "填充记忆 $i",
+                createdAt = 1000L + i,
+                updatedAt = 1000L + i,
+                salience = 5
+            )
+        }
+        // event 重要度故意给到 9，时间也最新：按旧的「重要度 + 时间」口径它绝不会先死，
+        // 这样这条断言才能真正区分新旧行为，而不是碰巧通过。
+        val evt = MemoryItem("evt", "event", "用户请求：随便聊聊｜结果：聊完了", emptyList(), now, now, 9)
+        val fact = MemoryItem("fact", "fact", "我对花生严重过敏", emptyList(), now, now, 5)
+        s.restoreAll(pad + evt + fact)
+        s.add("普通一条", kind = "note", salience = 5)
+        assertTrue("必须真的发生过淘汰（否则下面两条等于没测）", s.totalSize() < 502)
+        assertTrue("event 应首先被牺牲", s.snapshot().none { it.id == "evt" })
+        assertTrue("用户明确要求记住的事实必须还在", s.snapshot().any { it.id == "fact" })
+    }
+
+    println("\n=== 汇总: $pass 通过 / $fail 失败 ===")
+    root.deleteRecursively()
+    if (fail > 0) kotlin.system.exitProcess(1)
+}

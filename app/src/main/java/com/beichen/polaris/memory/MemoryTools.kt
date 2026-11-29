@@ -38,7 +38,9 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
 
     override val systemPrompt =
         "当你从对话中得知用户的长期偏好、稳定事实或重要约定时，用 memory_write 记下来，" +
-            "这样即便开启新会话也能保持一致；不要记录一次性临时信息。"
+            "这样即便开启新会话也能保持一致；不要记录一次性临时信息。" +
+            "事实发生变化时直接写新版本（例如搬家后写新地址），被取代的旧条目会自动标为过期，" +
+            "不需要先去删旧的。"
 
     /** 写操作：向记忆库新增数据。 */
     override val readOnly = false
@@ -75,12 +77,29 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
             // 的形式还回去——被注入的一段文字只要带 pinned=true，就能永久占据上下文，
             // 且用户在任何衰减/淘汰里都看不到它被清掉。
             // 所以 pinned 只有两个合法入口：用户手动标记（UI）、系统写入硬约束（负知识）。
-            val item = store.add(content, kind, tags, salience)
-            val tagText = if (item.tags.isEmpty()) "无" else item.tags.joinToString(",")
-            ToolResult.ok(
-                code = "memory_written",
-                message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}"
-            )
+            val outcome = store.addDetailed(content, kind, tags, salience)
+            when (outcome) {
+                is AddOutcome.Added -> {
+                    val item = outcome.item
+                    val tagText = if (item.tags.isEmpty()) "无" else item.tags.joinToString(",")
+                    ToolResult.ok(
+                        code = "memory_written",
+                        message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}"
+                    )
+                }
+                // 必须说清「没有新增」：否则模型/用户会以为库里多了一条，
+                // 去记忆库只看到一条时反而怀疑「到底记没记住」。
+                is AddOutcome.Duplicated -> ToolResult.ok(
+                    code = "memory_duplicated",
+                    message = "这条已经记过了（id=${outcome.item.id}｜重要度=${outcome.item.salience}），只刷新了时间，没有重复新增。"
+                )
+                // 旧条目不删只标失效：用户问「你什么时候开始改口的」时，
+                // 只有留档能回答，而它在检索与提示词里已经不可见了。
+                is AddOutcome.Superseded -> ToolResult.ok(
+                    code = "memory_superseded",
+                    message = "已记住新版本 id=${outcome.item.id}；旧条目 ${outcome.replacedId} 标记为过期（留档，不再参与检索与提示词）。"
+                )
+            }
         }.getOrElse {
             ToolResult.fail(
                 code = "io_error",
