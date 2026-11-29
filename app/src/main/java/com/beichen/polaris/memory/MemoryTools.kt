@@ -85,12 +85,16 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
                     // 这种确定性判定抓不到更松的修订，结果两版并存。自动合并又不能放宽
                     // （会把「喜欢苹果/喜欢苹果皮」误合并），所以这里只把相似的那条指出来。
                     // 「每天→工作日/周末」这类结构清晰的细化已由 isSlotRefinement 自动取代，
-                    // 走到这句提示的都是拿不准的，让模型自己判断、别把选择甩给用户。
+                    // 走到这句提示的都是拿不准的。
+                    // **绝不能指示模型去 memory_forget**：942 真机就是这么丢的——模型把
+                    // 一条按工作日/周末分开的精确旧记录，用「每天七点」这条更粗的新记录顶掉，
+                    // 还是物理删除、留档都没了。删记忆只有用户明确说「忘掉」时才允许。
                     val near = store.similarActive(item.kind, item.content, item.tags, item.id)
                     val nearTip = if (near == null) "" else
                         "\n注意：库里已有一条相似记忆 id=${near.id}（「${near.content.take(40)}」）。" +
-                            "若它是同一件事的旧版本，用 memory_forget 删掉旧的、只留这版；" +
-                            "拿不准是不是同一件事，才去问用户。"
+                            "别为它调用 memory_forget（那是永久删除，历史版本就找不回来了）。" +
+                            "先看哪条更全：旧条更全就以旧条为准，并告诉用户这次写的更粗；" +
+                            "确实要合并，问用户留哪条。"
                     ToolResult.ok(
                         code = "memory_written",
                         message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}$nearTip"
@@ -106,7 +110,7 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
                 // 只有留档能回答，而它在检索与提示词里已经不可见了。
                 is AddOutcome.Superseded -> ToolResult.ok(
                     code = "memory_superseded",
-                    message = "已记住新版本 id=${outcome.item.id}；旧条目 ${outcome.replacedId} 标记为过期（留档，不再参与检索与提示词）。"
+                    message = "已记住新版 id=${outcome.item.id}；旧版 ${outcome.replacedId} 已失效留档（没删，只是不再参与检索与提示词）。"
                 )
             }
         }.getOrElse {

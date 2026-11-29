@@ -293,8 +293,15 @@ class MemoryStore(private val dir: File) {
         if (oldAtoms.size != 1 || newAtoms.size < 2) return false
         val oldSlot = slotKey(oldAtoms[0])
         if (oldSlot.length < 2) return false
-        // 每个新子句剥掉时间后都得是同一件事，否则是「并列」不是「细化」。
-        if (newAtoms.any { slotKey(it) != oldSlot }) return false
+        // 第一个子句必须是同一件事；后面的子句要么还是同一件事（工作日七点起床），
+        // 要么只剩时间（「…，周末八点」）——真机上模型就是这么写的，第二个子句
+        // 剥掉时间后什么都不剩，早先要求"每句都等于旧句"会把这条正好挡在外面。
+        if (slotKey(newAtoms[0]) != oldSlot) return false
+        val tailFine = newAtoms.drop(1).all { a ->
+            val k = slotKey(a)
+            k == oldSlot || (k.isEmpty() && CONDITIONAL_WORDS.any { a.contains(it) })
+        }
+        if (!tailFine) return false
         val oldHasWhole = WHOLE_RANGE_WORDS.any { oldAtoms[0].contains(it) }
         val newHasWhole = newAtoms.any { a -> WHOLE_RANGE_WORDS.any { a.contains(it) } }
         val newHasCondition = newAtoms.any { a -> CONDITIONAL_WORDS.any { a.contains(it) } }

@@ -278,6 +278,46 @@ fun main() {
         assertEquals("两条并存", 2, s.size())
     }
 
+    // ---- run 942 真机补的四条：主语改写 / 半句细化 / forget 语义 ----
+
+    check("同一句话只换主语，仍算同一条") {
+        // 模型第一次写「用户每天早上七点起床」，第二次写「我每天早上七点起床」。
+        // 两个串只差主语，旧口径判等失败，于是又存一条。
+        val s = MemoryStore(File(root, "who"))
+        val old = s.add("用户每天早上七点起床", kind = "fact")
+        val o = s.addDetailed("我每天早上七点起床", kind = "fact")
+        assertTrue("应为 Duplicated，实际是 $o", o is AddOutcome.Duplicated)
+        assertEquals("还是同一条", old.id, o.item.id)
+        assertEquals("条数", 1, s.size())
+    }
+
+    check("换主语又补了半句，旧版自动失效留档") {
+        // 942 真机原样：旧「用户每天早上七点起床」，新「我每天早上七点起床，周末八点」。
+        // 这一版当时没被规则抓住，模型转而调了 memory_forget 把旧条物理删掉。
+        val s = MemoryStore(File(root, "who2"))
+        val old = s.add("用户每天早上七点起床", kind = "fact", salience = 7)
+        val o = s.addDetailed("我每天早上七点起床，周末八点", kind = "fact", salience = 7)
+        assertTrue("应为 Superseded，实际是 $o", o is AddOutcome.Superseded)
+        assertEquals("有效条数", 1, s.size())
+        assertTrue("旧版必须留档（不是物理删除）", s.invalidated().any { it.id == old.id })
+    }
+
+    check("尾巴只是时间、没有条件词时不算细化") {
+        val s = MemoryStore(File(root, "tail"))
+        s.add("我每天早上七点喝水", kind = "fact")
+        val o = s.addDetailed("我每天早上七点喝水，九点", kind = "fact")
+        assertTrue("应为 Added，实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条并存", 2, s.size())
+    }
+
+    check("memory_forget 仍是物理删除（用户说忘掉就是要消失）") {
+        val s = MemoryStore(File(root, "forget"))
+        val doomed = s.add("我讨厌香菜", kind = "preference")
+        assertTrue("应删除成功", s.forget(doomed.id))
+        assertEquals("有效条数", 0, s.size())
+        assertEquals("总条数（含留档）也必须归零——这是隐私语义，不是失效", 0, s.totalSize())
+    }
+
     println("\n=== 汇总: $pass 通过 / $fail 失败 ===")
     root.deleteRecursively()
     if (fail > 0) kotlin.system.exitProcess(1)
