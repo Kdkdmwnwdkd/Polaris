@@ -176,6 +176,54 @@ fun main() {
         assertTrue("用户明确要求记住的事实必须还在", s.snapshot().any { it.id == "fact" })
     }
 
+    // ---- 真机 940 反馈补的三条：只提示不合并 / 流水封顶 ----
+
+    check("同一主题换了说法时，提示条能指回旧的那条") {
+        // 真机原样复刻：用户两次都说「记住：我每天早上七点起床…」，
+        // 模型两次都改写了措辞，确定性规则（相等 / 包含）都没命中。
+        val s = MemoryStore(File(root, "near"))
+        val old = s.add(
+            "用户每天早上 7 点起床（作息习惯）。",
+            kind = "fact",
+            tags = listOf("作息", "起床", "日常习惯", "偏好"),
+            salience = 7
+        )
+        val near = s.similarActive(
+            "fact",
+            "用户作息：工作日每天早上 7 点起床，周末 8 点起床",
+            listOf("作息", "起床", "日常习惯", "工作日", "周末")
+        )
+        assertTrue("应指回旧条目，实际 ${near?.content}", near?.id == old.id)
+    }
+
+    check("主题不同时不乱提示") {
+        val s = MemoryStore(File(root, "far"))
+        s.add("我对花生严重过敏", kind = "fact", tags = listOf("健康"))
+        val near = s.similarActive("fact", "我的项目周五上线", emptyList())
+        assertEquals("无关内容不该提示", null, near?.id)
+    }
+
+    check("太短的旧条目不参与提示") {
+        // 太短的旧条目（归一化后不足 6 字）不参与提示：它的二元组只有两三个，
+        // 覆盖率天然是 1.0，会跟任何提到同字的内容配对。
+        val s = MemoryStore(File(root, "short"))
+        s.add("七点起床", kind = "fact")
+        val near = s.similarActive("fact", "七点起床周末八点起床", emptyList())
+        assertEquals("短条目不提示", null, near?.id)
+    }
+
+    check("对话流水单独封顶，且不动事实") {
+        val s = MemoryStore(File(root, "evt-cap"))
+        val fact = s.add("我对花生严重过敏", kind = "fact", tags = listOf("健康"), salience = 5)
+        // 130 条流水，早于事实写入；封顶后应只剩最新 120 条。
+        repeat(130) { i -> s.add("用户请求：第 $i 轮｜结果：处理完了", "event", emptyList(), 3) }
+        val events = s.snapshot().filter { it.kind == "event" }
+        assertEquals("流水条数应封在 120", 120, events.size)
+        assertTrue("最旧的流水应被删掉", events.none { "第 0 轮" in it.content })
+        assertTrue("最新的流水必须还在", events.any { "第 129 轮" in it.content })
+        assertTrue("事实不受流水封顶影响", s.snapshot().any { it.id == fact.id })
+    }
+
     println("\n=== 汇总: $pass 通过 / $fail 失败 ===")
     root.deleteRecursively()
     if (fail > 0) kotlin.system.exitProcess(1)

@@ -26,7 +26,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
     override val name = "memory_write"
     override val description =
-        "把用户偏好、关键事实或重要约定写入长期记忆库，跨会话长期保留。重复不增条，事实更新取代旧条目。"
+        "把用户偏好、关键事实或重要约定写入长期记忆库，跨会话长期保留。重复不增条。"
 
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("content", "string", "要记住的内容（一句话说清事实或偏好）"),
@@ -39,7 +39,7 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
     override val systemPrompt =
         "当你从对话中得知用户的长期偏好、稳定事实或重要约定时，用 memory_write 记下来，" +
             "这样即便开启新会话也能保持一致；不要记录一次性临时信息。" +
-            "事实变了就直接写新版本（如搬家后写新地址），旧条目会自动标为过期、不用先删。"
+            "事实变了就直接写新版本；回执若提示库里有相似条目，按提示处理，别同时留两版。"
 
     /** 写操作：向记忆库新增数据。 */
     override val readOnly = false
@@ -81,9 +81,17 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
                 is AddOutcome.Added -> {
                     val item = outcome.item
                     val tagText = if (item.tags.isEmpty()) "无" else item.tags.joinToString(",")
+                    // 真机上暴露的缺口：模型每次都会改写措辞，所以「新内容把旧内容整个包含」
+                    // 这种确定性判定抓不到「七点起床 → 工作日七点/周末八点」这类修订，
+                    // 结果两版并存。自动合并又不能放宽（会把「喜欢苹果/喜欢苹果皮」误合并），
+                    // 所以这里只把相似的那条指出来，让模型问一句用户，别替用户做决定。
+                    val near = store.similarActive(item.kind, item.content, item.tags, item.id)
+                    val nearTip = if (near == null) "" else
+                        "\n注意：库里已有一条相似记忆 id=${near.id}（「${near.content.take(40)}」）。" +
+                            "如果这次是同一件事的新版本，先问用户要不要用 memory_forget 删掉旧的，不要两版并存。"
                     ToolResult.ok(
                         code = "memory_written",
-                        message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}"
+                        message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}$nearTip"
                     )
                 }
                 // 必须说清「没有新增」：否则模型/用户会以为库里多了一条，

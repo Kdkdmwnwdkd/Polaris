@@ -179,6 +179,7 @@ class MemoryStore(private val dir: File) {
                     pinned = pinned
                 )
                 items.add(item)
+                trimEvents()
                 trimToLimit()
                 persist()
                 if (victim != null) AddOutcome.Superseded(item, victim.id) else AddOutcome.Added(item)
@@ -223,6 +224,46 @@ class MemoryStore(private val dir: File) {
             }
         }
         return bestIdx
+    }
+
+    /**
+     * 找一条「可能和这次写入说的是同一件事」的有效记忆，**只用于回执提示，不做任何合并**。
+     *
+     * 为什么不全自动：真机上已经验证过自动合并的边界——用户先说「每天七点起床」，
+     * 再说「工作日七点、周末八点」，模型每次都会改写措辞，两句话在归一化串里
+     * 既不相等也不互相包含（新版把「作息习惯」换成了「工作日/周末」），
+     * 上面那套确定性规则抓不到。而如果为了抓它去降相似度阈值，
+     * 「喜欢苹果 / 喜欢苹果皮」就会先被误合并 —— 那是真的丢信息。
+     *
+     * 所以这里退一步：只负责「指出来」，合并与否交给模型和用户。
+     * 代价是回执多一句提示（不进工具面，只有真的调用时才付），
+     * 收益是永远不会替你删掉一条你其实还想留着的记忆。
+     *
+     * 判定故意放宽（标签有交集，或旧内容的二元组有六成出现在新内容里）：
+     * 误报只是多说一句话，漏报则是两条互相矛盾的版本并存在库里。
+     * 注意它**区分不了**「修订」和「并列」——「喜欢苹果」到「喜欢苹果皮」覆盖率同样是 1.0。
+     * 这正是不能拿它做自动合并的原因，也是它只输出一句提示的原因。
+     */
+    fun similarActive(kind: String, content: String, tags: List<String>, excludeId: String = ""): MemoryItem? {
+        val k = normalizeKind(kind)
+        if (k == KIND_EVENT) return null
+        val newKey = MemoryAutoCapture.normalizeForCompare(content)
+        val newGrams = MemoryAutoCapture.bigrams(newKey)
+        if (newGrams.isEmpty()) return null
+        val tagSet = tags.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        val pool = synchronized(lock) { items.filter { it.isActive && it.kind == k && it.id != excludeId } }
+        return pool.mapNotNull { old ->
+            val oldKey = MemoryAutoCapture.normalizeForCompare(old.content)
+            // 太短的旧条目（「好的」「七点」）二元组就两三个，覆盖率天然是 1.0，
+            // 会跟任何提到同字的内容配对。这类短句本来也不该被当成「一件事」。
+            if (oldKey.length < MIN_SUPERSEDE_CHARS) return@mapNotNull null
+            val oldGrams = MemoryAutoCapture.bigrams(oldKey)
+            // 覆盖率而不是 Jaccard：新版通常比旧版长（补了「周末八点」这类细节），
+            // 用并集做分母会被长度差稀释，把「同一件事的修订」算成「两件事」。
+            val covered = if (oldGrams.isEmpty()) 0.0 else oldGrams.count { it in newGrams }.toDouble() / oldGrams.size
+            val tagHit = old.tags.count { it in tagSet }
+            Triple(old, tagHit >= 1 || covered >= SIMILAR_COVERAGE, covered)
+        }.filter { it.second }.maxByOrNull { it.third }?.first
     }
 
     /**
@@ -456,6 +497,29 @@ class MemoryStore(private val dir: File) {
      * 也正因为不能无限循环，这里没有 `while (overflow > 0 && items.isNotEmpty())`
      * 那种写法 —— 全钉住时会空转成死循环。
      */
+    /**
+     * event 单独封顶：它是每轮对话自动沉淀的流水（ChatViewModel 的 L9 落库），
+     * 和用户主动要求记住的事实抢同一批 [MAX_ITEMS] 格。
+     *
+     * 真机数据：28 条里 20 条是「用户请求：…｜结果：…」的流水。按这个比例，
+     * 500 格只够 250 轮聊天，而那句「记住我七点起床」会被自己的复述挤到最后一条。
+     * [trimToLimit] 里的「淘汰先牺牲 event」只在**溢出时**生效，而溢出要等到 500 格全满——
+     * 到那时用户真正在意的事实早就被淘汰过好几轮了。所以给流水先封顶，
+     * 不等它把整个库吃满。
+     */
+    private fun trimEvents() {
+        var overflow = items.count { it.kind == KIND_EVENT } - EVENT_MAX_ITEMS
+        if (overflow <= 0) return
+        // 从最旧的删；倒序删除避免下标位移。pinned 不动：那是承诺。
+        items.withIndex()
+            .filter { it.value.kind == KIND_EVENT && !it.value.pinned }
+            .sortedBy { it.value.updatedAt }
+            .take(overflow)
+            .map { it.index }
+            .sortedDescending()
+            .forEach { items.removeAt(it) }
+    }
+
     private fun trimToLimit() {
         var overflow = items.size - MAX_ITEMS
         while (overflow > 0) {
@@ -579,6 +643,20 @@ class MemoryStore(private val dir: File) {
         const val EMPTY_CONTENT_ID = "empty-content"
         /** 自动沉淀的对话流水类别，淘汰时优先牺牲它们。 */
         const val KIND_EVENT = "event"
+        /**
+         * 对话流水的条数上限，与 [MAX_ITEMS] 分开算。
+         *
+         * 定 120 的理由不是「够用」，而是「不能更多」：一次正常会话 20–50 轮，
+         * 120 条约等于最近两三天。要回忆更早的对话该用 conversation_search，
+         * 那是全文检索，不占记忆库的格子。
+         */
+        const val EVENT_MAX_ITEMS = 120
+        /**
+         * 「可能同一件事」的二元组覆盖率阈值，只用于 [similarActive] 的提示，不触发合并。
+         * 0.6 是在真机那条「七点起床 → 工作日七点/周末八点」上量出来的（0.69），
+         * 留一点余量；再低就会把「喜欢苹果 / 喜欢苹果皮」也算进来。
+         */
+        const val SIMILAR_COVERAGE = 0.6
         /**
          * 参与「被取代」判定的最短归一化长度。
          * 低于这个长度（「好的」「七点」「不吃辣」）谁都像谁，一律不判，宁可多存一条。
