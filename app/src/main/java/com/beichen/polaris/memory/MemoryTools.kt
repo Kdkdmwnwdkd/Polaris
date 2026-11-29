@@ -89,12 +89,15 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
                     // **绝不能指示模型去 memory_forget**：942 真机就是这么丢的——模型把
                     // 一条按工作日/周末分开的精确旧记录，用「每天七点」这条更粗的新记录顶掉，
                     // 还是物理删除、留档都没了。删记忆只有用户明确说「忘掉」时才允许。
+                    // **也不能让它去问用户**：943 真机里模型照着「问用户留哪条」这句，
+                    // 回了一句「要不要我把那条旧记录删掉」——用户要的是"说一次就更新"，
+                    // 不是每改一次作息被追问一次。合并归记忆库的规则管，问句留给用户自己发起。
                     val near = store.similarActive(item.kind, item.content, item.tags, item.id)
                     val nearTip = if (near == null) "" else
                         "\n注意：库里已有一条相似记忆 id=${near.id}（「${near.content.take(40)}」）。" +
-                            "别为它调用 memory_forget（那是永久删除，历史版本就找不回来了）。" +
-                            "先看哪条更全：旧条更全就以旧条为准，并告诉用户这次写的更粗；" +
-                            "确实要合并，问用户留哪条。"
+                            "别为它调用 memory_forget（那是永久删除，历史版本就找不回来了），" +
+                            "也别拿它去问用户「要不要删」——删不删只由用户主动说「忘掉」决定。" +
+                            "两条都有效时，按信息更全的那条回答。"
                     ToolResult.ok(
                         code = "memory_written",
                         message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}$nearTip"

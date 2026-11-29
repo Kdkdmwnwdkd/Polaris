@@ -248,15 +248,30 @@ class MemoryStore(private val dir: File) {
     )
 
     /**
+     * 数字也要一起丢：细化里最常见的差异就是钟点（七点 / 八点）。
+     * 留着数字，「工作日七点起床，周末八点起床」第二个子句指纹是「八起床」，
+     * 永远等于不了第一个子句的「七起床」，整条规则就只对「周末（周六、周日）八点」
+     * 这种带括号、能被 substringBefore('（') 截断的写法生效——那是真机上的巧合。
+     */
+    private val NUMERAL_WORDS = listOf(
+        "零", "一", "两", "二", "三", "四", "五", "六", "七", "八", "九", "十", "百", "半"
+    )
+
+    /** 冒号前超过这个长度就不是标题，是正文里的一部分（「他说：…」不算标签）。 */
+    private val LABEL_MAX_CHARS = 8
+
+    /**
      * 从句里剥掉的时间/人称噪音。剥完剩下的才是「这句话讲的是哪件事」——
      * 「每天七点起床」和「工作日七点起床、周末八点起床」剥完都是「起床」，
      * 说明它们抢的是同一个槽位，后者是前者的细化版。
+     *
+     * 顺序有讲究：全称词、条件词先剥（「一律」「工作日」是整词），数字后剥。
      */
     private val SLOT_NOISE = WHOLE_RANGE_WORDS + CONDITIONAL_WORDS + listOf(
         "早上", "早晨", "上午", "中午", "下午", "傍晚", "晚上", "夜里", "凌晨", "半夜",
         "点钟", "点半", "点", "小时", "分钟",
         "用户", "我们", "咱们", "我", "你", "他", "她", "它"
-    )
+    ) + NUMERAL_WORDS
 
     /** 按标点切成子句。归一化会把标点抹平，所以只能在原文上切。 */
     private fun atomsOf(content: String): List<String> =
@@ -264,9 +279,29 @@ class MemoryStore(private val dir: File) {
             .map { it.trim() }
             .filter { it.isNotBlank() }
 
-    /** 子句的「事情指纹」：去掉时间与人称，只留谓词和宾语（数字一并丢掉）。 */
+    /**
+     * 去掉括号里的注解再切子句。
+     *
+     * 括号里常是对前面的补充说明，不是另一个并列的子句：
+     * 「周末（周六、周日）八点起床」如果直接按「、」切，会被劈成
+     * 「周末（周六」和「周日）八点起床」两截，后半截指纹是「周日起床」，
+     * 于是细化判定整体崩掉——943 真机就是这么漏的。
+     */
+    private fun stripParens(s: String): String =
+        s.replace(Regex("[（(][^）)]*[）)]"), "")
+
+    /** 子句的「事情指纹」：去掉标题前缀、时间、人称与数字，只留谓词和宾语。 */
     private fun slotKey(atom: String): String {
-        var t = atom.substringBefore('（').substringBefore('(').substringBefore('：').substringBefore(':')
+        var t = atom.substringBefore('（').substringBefore('(')
+        // 模型爱给记忆起标题（「作息：工作日七点起床」「偏好：…」），
+        // 冒号前面那截是名字，不是事情本身。
+        // 这里原来写的是 substringBefore('：')——保留冒号前、丢掉冒号后，
+        // 正好把正文扔掉、只留标题，于是新条指纹成了「作息」，跟旧条的
+        // 「起床」永远对不上，细化判定在真机上一次都没命中过。
+        val colon = t.indexOfFirst { it == '：' || it == ':' }
+        if (colon in 1..LABEL_MAX_CHARS && t.length - colon - 1 >= 2) {
+            t = t.substring(colon + 1)
+        }
         t = t.lowercase(Locale.getDefault())
         SLOT_NOISE.forEach { t = t.replace(it, "") }
         return t.filter { it in '\u4e00'..'\u9fff' || it in 'a'..'z' }
@@ -277,8 +312,9 @@ class MemoryStore(private val dir: File) {
      * （工作日…，周末…），而**剥掉时间之后人话没变**。
      *
      * 为什么这条可以自动取代，而不是像 [similarActive] 那样只提示：
-     * 它要求结构上严丝合缝——旧条只有一个子句、新条每个子句剥掉时间后都等于
-     * 旧条剥掉时间的结果、旧条含全称词而新条含条件词且不含全称词。
+     * 它要求结构上严丝合缝——旧条只有一个子句且是全称（没有条件词），
+     * 新条拆成两句以上、每句剥掉时间后都还是同一件事（或只剩时间但带条件词）、
+     * 且新条至少有一句带条件词。
      * 「喜欢苹果」→「工作日喜欢苹果、周末喜欢苹果皮」在这里第二个子句指纹不同，
      * 直接不命中，所以不存在「关键宾语不同却被合并」的风险。
      *
@@ -286,10 +322,16 @@ class MemoryStore(private val dir: File) {
      * 这两句既不相等也不互相包含，模型却已经在回执里告诉用户「旧条目已标为过期」——
      * 当时是提示词教它这么说的，库里其实两版并存。要么让规则抓住它，
      * 要么把提示词改成「做不到就别说」，前者对用户更有用。
+     *
+     * 943 的原例又添了两个坑：「作息：工作日每天早上七点起床，周末（周六、周日）八点起床」。
+     * 一是标题前缀让指纹变成「作息」；二是新条第一句里仍然留着「每天」。
+     * 后者不能一票否决——「工作日每天」是把全称限定在工作日之内，
+     * 真正该否决的是「不带任何条件词的全称」。
      */
     private fun isSlotRefinement(oldContent: String, newContent: String): Boolean {
-        val oldAtoms = atomsOf(oldContent)
-        val newAtoms = atomsOf(newContent)
+        // 先摘掉括号注解再切子句，否则「周末（周六、周日）」会被「、」劈成两截。
+        val oldAtoms = atomsOf(stripParens(oldContent))
+        val newAtoms = atomsOf(stripParens(newContent))
         if (oldAtoms.size != 1 || newAtoms.size < 2) return false
         val oldSlot = slotKey(oldAtoms[0])
         if (oldSlot.length < 2) return false
@@ -302,10 +344,17 @@ class MemoryStore(private val dir: File) {
             k == oldSlot || (k.isEmpty() && CONDITIONAL_WORDS.any { a.contains(it) })
         }
         if (!tailFine) return false
+        // 旧的必须是「无条件全称」：已经是「工作日每天…」的旧条不会被后面的补充抹掉，
+        // 那两句话都成立，属于补充而不是修订。
         val oldHasWhole = WHOLE_RANGE_WORDS.any { oldAtoms[0].contains(it) }
-        val newHasWhole = newAtoms.any { a -> WHOLE_RANGE_WORDS.any { a.contains(it) } }
-        val newHasCondition = newAtoms.any { a -> CONDITIONAL_WORDS.any { a.contains(it) } }
-        return oldHasWhole && !newHasWhole && newHasCondition
+        if (!oldHasWhole) return false
+        if (CONDITIONAL_WORDS.any { oldAtoms[0].contains(it) }) return false
+        // 新条里出现「每天」不一定是重说全称：只要那一句自己带了条件词就行。
+        val bareWhole = newAtoms.any { a ->
+            WHOLE_RANGE_WORDS.any { a.contains(it) } && CONDITIONAL_WORDS.none { a.contains(it) }
+        }
+        if (bareWhole) return false
+        return newAtoms.any { a -> CONDITIONAL_WORDS.any { a.contains(it) } }
     }
 
     /**

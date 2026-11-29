@@ -302,6 +302,38 @@ fun main() {
         assertTrue("旧版必须留档（不是物理删除）", s.invalidated().any { it.id == old.id })
     }
 
+    // ---- run 943 真机补的两条：模型给记忆起名 + 新句里仍留着「每天」 ----
+
+    check("模型给记忆加了标题前缀时，细化判定照样命中") {
+        // 943 真机原样：旧「我每天早上七点起床」（自动沉淀写的），
+        // 新「作息：工作日每天早上七点起床，周末（周六、周日）八点起床」（模型写的）。
+        // 实际结果 code=memory_written，两版并存，模型还按回执去问用户「要不要删掉旧的」。
+        // 两个坑：① 指纹把「作息：」当成了正文（substringBefore('：') 保留的是标签而不是内容）；
+        //        ② 新条第一个子句里仍有「每天」，被「新条不许含全称词」这条一票否决。
+        val s = MemoryStore(File(root, "label"))
+        val old = s.add("我每天早上七点起床", kind = "fact", salience = 8)
+        val o = s.addDetailed(
+            "作息：工作日每天早上七点起床，周末（周六、周日）八点起床",
+            kind = "fact",
+            tags = listOf("作息", "起床", "生活习惯"),
+            salience = 6
+        )
+        assertTrue("应为 Superseded（这是同一件事的修订），实际是 $o", o is AddOutcome.Superseded)
+        assertEquals("被取代的必须是那条全称旧记忆", old.id, (o as AddOutcome.Superseded).replacedId)
+        assertEquals("有效条数仍是一条（否则就是两版并存）", 1, s.size())
+    }
+
+    check("两种情况的钟点不同、又没写括号时，也算细化") {
+        // 用户不会每次都写「周末（周六、周日）八点」这种带注释的括号，
+        // 更常见的是「工作日早上七点起床，周末早上八点起床」——两边钟点不同，
+        // 指纹里必须把数字一起丢掉，否则第二个子句永远等于不了第一个。
+        val s = MemoryStore(File(root, "digits"))
+        s.add("我每天早上七点起床", kind = "fact")
+        val o = s.addDetailed("工作日早上七点起床，周末早上八点起床", kind = "fact")
+        assertTrue("应为 Superseded，实际是 $o", o is AddOutcome.Superseded)
+        assertEquals("有效条数", 1, s.size())
+    }
+
     check("尾巴只是时间、没有条件词时不算细化") {
         val s = MemoryStore(File(root, "tail"))
         s.add("我每天早上七点喝水", kind = "fact")
