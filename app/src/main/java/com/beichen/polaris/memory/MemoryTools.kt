@@ -26,7 +26,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
     override val name = "memory_write"
     override val description =
-        "把用户偏好、关键事实或重要约定写入长期记忆库，跨会话长期保留。kind 可选 fact/preference/event/note，salience 越大越不容易被遗忘（1-10）。"
+        "把用户偏好、关键事实或重要约定写入长期记忆库，跨会话长期保留。重复不增条，事实更新取代旧条目。"
 
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("content", "string", "要记住的内容（一句话说清事实或偏好）"),
@@ -39,8 +39,7 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
     override val systemPrompt =
         "当你从对话中得知用户的长期偏好、稳定事实或重要约定时，用 memory_write 记下来，" +
             "这样即便开启新会话也能保持一致；不要记录一次性临时信息。" +
-            "事实发生变化时直接写新版本（例如搬家后写新地址），被取代的旧条目会自动标为过期，" +
-            "不需要先去删旧的。"
+            "事实变了就直接写新版本（如搬家后写新地址），旧条目会自动标为过期、不用先删。"
 
     /** 写操作：向记忆库新增数据。 */
     override val readOnly = false
