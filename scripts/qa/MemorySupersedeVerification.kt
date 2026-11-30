@@ -334,6 +334,36 @@ fun main() {
         assertEquals("有效条数", 1, s.size())
     }
 
+    // ---- run 944 真机补的两条：只差一处括号注解 / 事件不能被合并 ----
+
+    check("只差括号注解的同一句话，算重复而不是新增") {
+        // 944 真机原样：库里「作息：工作日每天早上七点起床，周末（周六、周日）八点起床」，
+        // 模型又写「作息：工作日（周一至周五）每天早上七点起床，周末（周六、周日）八点起床」。
+        // 只多了「（周一至周五）」这处注解，结果 code=memory_written，库里两条作息并存。
+        val s = MemoryStore(File(root, "gloss"))
+        val old = s.add(
+            "作息：工作日每天早上七点起床，周末（周六、周日）八点起床",
+            kind = "fact", tags = listOf("作息"), salience = 7
+        )
+        val o = s.addDetailed(
+            "作息：工作日（周一至周五）每天早上七点起床，周末（周六、周日）八点起床",
+            kind = "fact", tags = listOf("作息", "睡眠"), salience = 7
+        )
+        assertTrue("应为 Duplicated，实际是 $o", o is AddOutcome.Duplicated)
+        assertEquals("还是同一条", old.id, o.item.id)
+        assertEquals("条数", 1, s.size())
+        assertTrue("标签并集", o.item.tags.contains("睡眠"))
+    }
+
+    check("事件里的括号是结果本身，不能被当成注解抹掉") {
+        // 「打开设置（成功）」和「打开设置（失败）」是两件事，抹掉括号就变成同一条。
+        val s = MemoryStore(File(root, "gloss-event"))
+        s.add("打开设置（成功）", kind = "event")
+        val o = s.addDetailed("打开设置（失败）", kind = "event")
+        assertTrue("应为 Added，实际是 $o", o is AddOutcome.Added)
+        assertEquals("两条事件并存", 2, s.size())
+    }
+
     check("尾巴只是时间、没有条件词时不算细化") {
         val s = MemoryStore(File(root, "tail"))
         s.add("我每天早上七点喝水", kind = "fact")

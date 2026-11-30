@@ -150,10 +150,13 @@ class MemoryStore(private val dir: File) {
             )
         }
         val key = MemoryAutoCapture.normalizeForCompare(normalized)
+        // 带注解的同一句话：判重时把括号注解与标题一起忽略（事件不参与，见 [glossFreeKey]）。
+        val looseKey = if (k == KIND_EVENT) "" else glossFreeKey(normalized)
         return synchronized(lock) {
             val dupIdx = items.indexOfFirst {
-                it.isActive && it.kind == k && key.isNotEmpty() &&
-                    MemoryAutoCapture.normalizeForCompare(it.content) == key
+                if (!it.isActive || it.kind != k || key.isEmpty()) return@indexOfFirst false
+                if (MemoryAutoCapture.normalizeForCompare(it.content) == key) return@indexOfFirst true
+                looseKey.length >= MIN_SUPERSEDE_CHARS && glossFreeKey(it.content) == looseKey
             }
             if (dupIdx >= 0) {
                 val old = items[dupIdx]
@@ -272,6 +275,25 @@ class MemoryStore(private val dir: File) {
         "点钟", "点半", "点", "小时", "分钟",
         "用户", "我们", "咱们", "我", "你", "他", "她", "它"
     ) + NUMERAL_WORDS
+
+    /**
+     * 去掉括号注解和标题前缀后的比对键，**只用于判重**，不改入库原文。
+     *
+     * 944 真机的原例：库里已有「作息：工作日每天早上七点起床，周末（周六、周日）八点起床」，
+     * 模型又写了一遍「作息：工作日（周一至周五）每天早上七点起床，周末（周六、周日）八点起床」——
+     * 两个串只差「（周一至周五）」这处注解，归一化后既不相等也不互相包含，
+     * 于是又存一条，库里出现两条几乎一样的作息。模型看到两条，转头把旧的那条删了。
+     * 括号里的话是对前面的注解，不是新信息；标题（「作息：」）也一样。
+     *
+     * 只对非 event 生效：事件的括号常常是结果本身（「打开设置（成功）」），
+     * 抹掉就等于把成功和失败并成一条，那是篡改时间线。
+     */
+    private fun glossFreeKey(content: String): String {
+        var t = stripParens(content).trim()
+        val colon = t.indexOfFirst { it == '：' || it == ':' }
+        if (colon in 1..LABEL_MAX_CHARS && t.length - colon - 1 >= 2) t = t.substring(colon + 1)
+        return MemoryAutoCapture.normalizeForCompare(t)
+    }
 
     /** 按标点切成子句。归一化会把标点抹平，所以只能在原文上切。 */
     private fun atomsOf(content: String): List<String> =
