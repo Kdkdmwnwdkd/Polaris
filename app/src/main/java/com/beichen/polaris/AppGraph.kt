@@ -4,6 +4,7 @@ import com.beichen.polaris.automation.ApprovalBridge
 import com.beichen.polaris.automation.ApprovalOverlay
 import com.beichen.polaris.automation.AutomationBridge
 import com.beichen.polaris.automation.DeviceContextStore
+import com.beichen.polaris.automation.UiScreenText
 import com.beichen.polaris.automation.adb.AdbCredentials
 import com.beichen.polaris.automation.adb.AdbSession
 import com.beichen.polaris.automation.shizuku.ShizukuShell
@@ -158,6 +159,15 @@ object AppGraph {
                 packageName = "com.beichen.polaris.automation",
                 link = "无障碍/通知监听服务 → 对话层（前台应用与最近通知）",
                 reset = { DeviceContextStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "UiScreenText",
+                packageName = "com.beichen.polaris.automation",
+                link = "ui_tree 读到的屏幕文本 → 审批层判「这一次点击是不是转账」。" +
+                    "缓存 8 秒：跨用例留着上一屏的字，会让无关用例按别人的屏幕弹高危框",
+                reset = { UiScreenText.reset() }
             )
         )
         add(

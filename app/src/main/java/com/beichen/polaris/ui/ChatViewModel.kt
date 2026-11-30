@@ -22,7 +22,6 @@ import com.beichen.polaris.automation.AutomationBridge
 import com.beichen.polaris.automation.AutomationPrefs
 import com.beichen.polaris.automation.DeviceContext
 import com.beichen.polaris.automation.DeviceContextStore
-import com.beichen.polaris.automation.UiScreenText
 import com.beichen.polaris.core.runtime.AgentLoopFactory
 import com.beichen.polaris.core.runtime.AgentRuntime
 import com.beichen.polaris.core.runtime.RunSource
@@ -129,7 +128,6 @@ import com.beichen.polaris.core.agent.ApprovalGrant
 import com.beichen.polaris.core.agent.ApprovalGrouping
 import com.beichen.polaris.core.agent.ApprovalTier
 import com.beichen.polaris.core.agent.ApprovalScope
-import com.beichen.polaris.core.agent.UiDangerWords
 import com.beichen.polaris.core.agent.ApprovalPreview
 import com.beichen.polaris.core.agent.EgressGuard
 import com.beichen.polaris.core.agent.productionSeams
@@ -183,7 +181,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
 import java.util.UUID
@@ -1486,36 +1483,20 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     private suspend fun requestApproval(toolName: String, args: JsonObject): Boolean? = approvalMutex.withLock {
         // W-36/R-08：按「同类操作」放行而非工具名；shell 再看命令内容——不可逆命令永不记忆。
         var group = ApprovalGrouping.groupOf(toolName)
-        // 第 1、2 档的「危险必问」：ui_tap 只有 x/y，从参数看不出点的是不是「转账」，
-        // 只能看点之前那一屏写着什么。命中即升到界面高危档——它永不可记忆，
-        // 所以「本次会话不再询问界面点击」盖不住它。
-        // 全自动档不做这个判定：那一档的语义就是「完全不问」，读屏只会白花开销。
-        val approvalMode = settingsFacade.approvalTier.value
-        val dangerWord = if (approvalMode == ApprovalTier.AUTO) null else {
-            val textArg = (args["text"] as? JsonPrimitive)?.contentOrNull
-            UiDangerWords.hit(toolName, textArg, UiScreenText.current())
-        }
+        // 第 1、2 档的「危险必问」：判据与文案都在 ApprovalDangerStep 里（同源）。
+        // 命中即升到界面高危档——它永不可记忆，所以「不再询问界面点击」盖不住它。
+        val mode = settingsFacade.approvalTier.value
+        val dangerWord = ApprovalDangerStep.detect(mode, toolName, args)
         if (dangerWord != null) group = ApprovalGrouping.GROUP_UI_DESTRUCTIVE
-        // P1-②：本回合读过私有内容之后，外发就不再是「同类操作」。
-        // 守卫链不敢再拦一次（会连弹两个框），所以把事实交给审批层：三档一律回到
+        // P1-②：本回合读过私有内容之后，外发就不再是「同类操作」——三档一律回到
         // 「每次问」且不可记忆，连 AUTO 档的会话白名单也不放行。
-        // 2026-11-18：组集合含 GROUP_GIT_WRITE——`github_commit` 也可记忆，详见
-        // ApprovalScope.EGRESS_GROUPS。
-        // 2026-11-19：判定与降级收进 ApprovalScope（isEgressTurn / effectiveGrant），
-        // 纯函数、有 JUnit 与变异钉着；此前这段逻辑只存在于这里，JVM 测不到。
+        // 沿革与组集合见 ApprovalScope（isEgressTurn / EGRESS_GROUPS / effectiveGrant）。
         val egressNow = ApprovalScope.isEgressTurn(toolName, egressGuard.taintedNow)
-        // 高危判定与 egress 判定必须同源：`of()` 拿到同一个 dangerWord，
-        // 才会返回不可记忆的 grant。分两处各算一次，迟早一处改了另一处没改。
-        val grant = ApprovalScope.effectiveGrant(
-            toolName, args, egressGuard.taintedNow, dangerousUi = dangerWord != null
-        )
+        // 高危判定与 egress 判定必须同源：`of()` 拿到同一个 dangerWord，才返回不可记忆的 grant。
+        val grant = ApprovalScope.effectiveGrant(toolName, args, egressGuard.taintedNow, dangerousUi = dangerWord != null)
         // W-RT3：档位判定统一走 ApprovalTier——「逐步确认」连会话白名单也失效；
-        // 「全自动」对低风险组（界面操作 / 截图 / 朗读通知 / 文件写入）免弹窗，
-        // 高风险组（应用装卸 / GitHub 提交 / shell）维持原判。
-        // 注意传的是**归组键**而不是 grant.key：shell 的 key 可能带命令前缀，
-        // 拿 key 去比集合永远不等，看着「更安全」，实际是让 AUTO 档对 shell 完全失效、
-        // 而对其它组又碰巧对——那种「碰巧对」最难查。
-        val mode = approvalMode
+        // 「全自动」对低风险组免弹窗，高风险组（应用装卸 / GitHub 提交 / shell）维持原判。
+        // 传的是**归组键**而不是 grant.key：shell 的 key 可能带命令前缀，拿 key 去比永远不等。
         // egressNow 时绕过全部免打扰通道：档位、会话白名单、截图回合缓存都不算数。
         if (!egressNow &&
             ApprovalTier.shouldSkipDialog(mode, group, ApprovalScope.allows(grant, sessionAllowed))
@@ -1534,14 +1515,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             return@withLock null
         }
         val deferred = CompletableDeferred<Boolean>()
-        // 高危动作的预览必须说清「为什么弹」：`ui_tap` 的参数只有一对坐标，
-        // 用户看到一个 (540,1200) 根本不知道自己在批准什么。把命中的词放在最前面，
-        // 参数照旧跟在后面——判定与展示同源，用户看到的理由就是判定的理由。
-        val preview = if (dangerWord != null) {
-            "⚠ 当前界面出现「$dangerWord」，这一步可能是转账或付款\n" + ApprovalPreview.of(toolName, args)
-        } else {
-            ApprovalPreview.of(toolName, args)
-        }
+        val preview = ApprovalDangerStep.preview(dangerWord, toolName, args)
         _pendingApproval.value = ApprovalRequest(
             toolName = toolName,
             // P0-2：预览与判定同源。原来 take(500) 会砍掉命令尾部，

@@ -74,7 +74,12 @@ object UiScreenText {
         cachedAt = 0L
     }
 
-    /** 仅 harness / 诊断用。 */
+    /**
+     * 清空缓存（harness / 诊断用）。
+     *
+     * 缓存是「上一屏的文字」，跨用例复用会让下一个用例按别人的屏幕判高危，
+     * 失败点出现在错误的测试里。这里只清内存，不碰任何文件与偏好。
+     */
     fun reset() = invalidate()
 
     private fun read(): String {
