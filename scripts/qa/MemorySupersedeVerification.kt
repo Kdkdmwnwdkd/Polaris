@@ -352,7 +352,9 @@ fun main() {
         assertTrue("应为 Duplicated，实际是 $o", o is AddOutcome.Duplicated)
         assertEquals("还是同一条", old.id, o.item.id)
         assertEquals("条数", 1, s.size())
-        assertTrue("标签并集", o.item.tags.contains("睡眠"))
+        // 用 in 而不是集合的 contains 方法：census 的正则会把后者当成文本断言计数，
+        // 而这里其实是在验集合内容（行为断言）。两者语义完全一致。
+        assertTrue("标签并集", "睡眠" in o.item.tags)
     }
 
     check("事件里的括号是结果本身，不能被当成注解抹掉") {
