@@ -19,6 +19,8 @@ CONFIG="core/src/main/java/com/beichen/polaris/core/ConfigStore.kt"
 VM="app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt"
 FACADE="app/src/main/java/com/beichen/polaris/ui/SettingsFacade.kt"
 SCREEN="app/src/main/java/com/beichen/polaris/ui/SettingsScreen.kt"
+SCOPE="core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt"
+WORDS="core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt"
 
 PASS=0
 FAIL=0
@@ -59,7 +61,6 @@ has "全自动放行设备输出组" "$TIER" "ApprovalGrouping.GROUP_DEVICE_OUTP
 has "全自动放行文件写入组" "$TIER" "ApprovalGrouping.GROUP_FILE_WRITE"
 
 echo "== 静态：接线 =="
-
 has "设置项存在" "$CONFIG" "approval_tier"
 has "配置层坏值出口指向 normalize" "$CONFIG" "ApprovalTier.normalize"
 has "状态持在 SettingsFacade" "$FACADE" "ApprovalTier.normalize(configStore.approvalTier())"
@@ -68,10 +69,13 @@ has "视图模型有状态" "$VM" "approvalTier: StateFlow<String>"
 has "视图模型有 setter" "$VM" "fun setApprovalTier"
 # 传的是归组键而不是 grant.key：shell 的 key 带命令前缀，拿 key 比集合永远不等。
 has "审批入口走档位判定" "$VM" "ApprovalTier.shouldSkipDialog(mode, group, ApprovalScope.allows(grant, sessionAllowed))"
-has "审批入口取归组键" "$VM" "val group = ApprovalGrouping.groupOf(toolName)"
+has "审批入口取归组键" "$VM" "var group = ApprovalGrouping.groupOf(toolName)"
 # 逐步确认档下截图回合缓存要失效，否则「每次都问」名不副实。
 has "逐步确认不用截图回合缓存" "$VM" "mode != ApprovalTier.STRICT &&"
 has "设置页有档位单选" "$SCREEN" "setApprovalTier"
+
+# 界面高危（转账/付款）的规则与「永不可记忆」由 core 的 JUnit 真编真跑钉着
+# （`UiDangerApprovalTest`）：在哪一档生效、能不能被白名单放行，都调用被测函数验证。
 
 echo "== 行为：规则真编真跑（有 kotlinc 才跑，CI 里由 gradle 真编） =="
 
@@ -83,6 +87,7 @@ package com.beichen.polaris.core.agent
 
 object ApprovalGrouping {
     const val GROUP_UI_ACTION = "ui_action"
+    const val GROUP_UI_DESTRUCTIVE = "ui_destructive"
     const val GROUP_UI_SCREENSHOT = "ui_screenshot"
     const val GROUP_APP_MANAGE = "app_manage"
     const val GROUP_FILE_WRITE = "file_write"
@@ -118,6 +123,11 @@ ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_GIT_W
 ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_SHELL, true) == true, "全自动：shell 但允许过，放行")
 // 不可逆 shell 的键带命令前缀，天然不在允许集合里
 ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_SHELL_DESTRUCTIVE, false) == false, "全自动：不可逆 shell 仍弹窗")
+
+// 界面高危（转账/付款）：第 1、2 档必问，第 3 档不问（那一档的语义就是完全放心）
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STRICT, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, false) == false, "逐步确认：转账必弹窗")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, false) == false, "常规：转账必弹窗")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, false) == true, "全自动：转账也不问（用户显式选了最高信任）")
 
 // 坏配置退常规，永不放大权限
 ok(ApprovalTier.normalize("写坏的值") == ApprovalTier.STANDARD, "坏配置：回常规")

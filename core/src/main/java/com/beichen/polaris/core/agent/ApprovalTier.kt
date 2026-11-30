@@ -52,6 +52,19 @@ object ApprovalTier {
      */
     val AUTO_ALLOW_GROUPS: Set<String> = setOf(
         ApprovalGrouping.GROUP_UI_ACTION,
+        /**
+         * 界面高危档（转账/付款）在第 3 档同样免问——**这是产品决策，不是遗漏**。
+         *
+         * 三档的语义是「我对它有多放心」，不是「风险分级」：
+         *  - 第 1 档：做什么都问；
+         *  - 第 2 档：危险的问（这一档里高危动作**永远**单独确认，见 ApprovalScope）；
+         *  - 第 3 档：完全放心，什么都不问。
+         *
+         * 第 3 档若在这里留一个例外，它就不再是「全自动」——用户选了最高信任档，
+         * 却还是每遇到一次付款被拦一次，那三档就退化成两档。
+         * 真机原话：「第 3 档是我完全放心让他搞……不放心就用第 2 档就行了。」
+         */
+        ApprovalGrouping.GROUP_UI_DESTRUCTIVE,
         ApprovalGrouping.GROUP_UI_SCREENSHOT,
         ApprovalGrouping.GROUP_DEVICE_OUTPUT,
         ApprovalGrouping.GROUP_FILE_WRITE
@@ -76,7 +89,12 @@ object ApprovalTier {
     /** 档位一句话说明（设置页选项副标题用，与 [ApprovalGrouping.labelOf] 同风格）。 */
     fun descriptionOf(mode: String): String = when (mode) {
         STRICT -> "逐步确认：危险操作每次都问，「始终允许」暂不生效"
-        AUTO -> "全自动：界面操作、截图、朗读通知、文件写入不再弹窗（文件写入有自动备份可回滚）；应用装卸、GitHub 提交、shell 命令仍必问"
-        else -> "常规：危险操作弹窗确认，勾选「始终允许」后同类不再问"
+        // 文案必须把「转账/付款也不问」写出来。真机上用户就是看着上一版描述
+        // （「界面操作不再弹窗」）以为它至少会拦住付款，结果只能在转账页按停止。
+        // 三档的差别是「我有多放心」，不是「它有多聪明」——写清楚才谈得上选。
+        AUTO -> "全自动：界面操作（含转账/付款）、截图、朗读通知、文件写入都不再弹窗" +
+            "（文件写入有自动备份可回滚）；应用装卸、GitHub 提交、shell 命令仍必问"
+        else -> "常规：危险操作弹窗确认，勾选「始终允许」后同类不再问；" +
+            "转账/付款每次单独确认，不能被记住"
     }
 }

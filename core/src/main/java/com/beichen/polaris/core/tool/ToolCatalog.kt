@@ -224,6 +224,22 @@ object ToolCatalog {
      */
     object Approval {
         const val UI_ACTION = "ui_action"
+
+        /**
+         * 界面动作里**不可逆**的那一档：屏幕上出现了转账/付款/确认支付这类字眼时，
+         * 这一次点击的后果不是「界面跳一下」，是「钱出去了」。
+         *
+         * 与 [SHELL_DESTRUCTIVE] 对称，理由完全一样：用户点「本次会话不再询问界面点击与输入」
+         * 时，同意的是「帮我点返回、点搜索」，不是「以后随便点转账」。所以这一档
+         * **永不进入会话白名单**，第 1、2 档每次单独确认。
+         *
+         * 第 3 档（全自动）仍然不问——那一档的语义就是「我完全放心让它自己干」，
+         * 由用户显式选择承担。
+         *
+         * 由 [com.beichen.polaris.core.agent.ApprovalScope] 产出，目录里没有成员：
+         * 同一个 `ui_tap` 是不是高危，取决于**点之前屏幕上写了什么**，不取决于工具名。
+         */
+        const val UI_DESTRUCTIVE = "ui_destructive"
         const val UI_SCREENSHOT = "ui_screenshot"
         const val APP_MANAGE = "app_manage"
         const val FILE_WRITE = "file_write"

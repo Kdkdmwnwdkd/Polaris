@@ -78,6 +78,9 @@ private suspend fun runOnService(
     expectScreenChange: Boolean = true,
     block: suspend (AgentAccessibilityService) -> Boolean
 ): ToolResult {
+    // 审批层已经用旧文本判过高危（读在 execute 之前），这里可以安全作废：
+    // 动作之后屏幕变了，同一份文本不能再拿去判下一次点击。
+    UiScreenText.invalidate()
     val svc = AutomationBridge.service
     if (!AutomationBridge.isReady() || svc == null) {
         return shizukuFallback(shizukuCommand, okCode, okMsg) ?: notReady()
@@ -296,12 +299,15 @@ class UiTreeTool : AgentTool {
                     (if (tree.filtered > 0) "，已过滤 ${tree.filtered} 个纯容器节点" else "") +
                     "）。该通道基于 uiautomator dump，比无障碍慢 1~2 秒；操作后请重新读取。",
                 data = tree.json()
-            )
+            ).also { UiScreenText.remember(tree.json()) }
         }
         return try {
             // W-7 P1-1：用带陈旧窗口防护的新版抓取——刚切换窗口时根节点可能没跟上，
             // 会自动轮询等待（≤1.5s），避免模型拿到 [] 或 AgentKit 自己的界面。
             val snap = withContext(Dispatchers.Main) { svc.getFreshUiTreeSnapshot() }
+            // 审批层的高危判定要读这一份文本（ui_tap 只有坐标，看不出点的是什么）。
+            // 在这里顺手缓存：模型几乎总是「先 ui_tree 再 ui_tap」，点击时就不用再读一遍。
+            UiScreenText.remember(snap.json)
             // P1-2：树里一个有效节点都没有 → 这多半是自绘界面，别再让模型「稍等重试」空转。
             // 走 OCR 兜底；兜不到（过渡态/截图不可用）就照原样返回空树提示。
             if (snap.kept == 0) readPseudoTree(svc)?.let { return it }
