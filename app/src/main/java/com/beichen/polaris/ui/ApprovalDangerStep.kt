@@ -33,8 +33,10 @@ object ApprovalDangerStep {
      *
      * 读屏失败（无障碍未开）时 [UiScreenText.current] 返回空串，这里按「未知」处理：
      * 不升级为高危，保持原档位行为——宁可少问一次，也不让点击因为判高危而卡住。
+     *
+     * 档位是 `ApprovalTier` 里的字符串常量（不是枚举），与设置项的存储值同源。
      */
-    suspend fun detect(tier: ApprovalTier, toolName: String, args: JsonObject): String? {
+    suspend fun detect(tier: String, toolName: String, args: JsonObject): String? {
         if (tier == ApprovalTier.AUTO) return null
         val textArg = (args["text"] as? JsonPrimitive)?.contentOrNull
         return UiDangerWords.hit(toolName, textArg, UiScreenText.current())
