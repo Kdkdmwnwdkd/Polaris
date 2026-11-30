@@ -63,7 +63,10 @@ fun main() {
     }
 
     check("BM25：标签命中加权（tag 含查询词时排前）") {
-        store.add("每周三练腿", kind = "event", tags = listOf("健身"), salience = 5)
+        // 这条测的是排序（标签命中要加权），和 kind 无关。
+        // 原先写成 event 只是随手，但 event 现在不进检索了——用它测排序等于
+        // 测「流水能不能搜到」，与本意相反。换 fact，语义也更对：「每周三练腿」是习惯，不是流水。
+        store.add("每周三练腿", kind = "fact", tags = listOf("健身"), salience = 5)
         val r = store.search("健身", topK = 2)
         assertTrue("应有结果", r.isNotEmpty())
         assertTrue("首条应为健身条目，实际：${r.first().content}", r.first().content.contains("练腿"))
@@ -143,6 +146,27 @@ fun main() {
         val prompt = s.summaryForPrompt()
         assertTrue("提示词不该含旧值（含了就是亲手制造「知道却做错」）", "work@example.com" !in prompt)
         assertTrue("提示词应含新值", "personal@example.com" in prompt)
+        d.deleteRecursively()
+    }
+
+    check("对话流水不进检索，也不进提示词") {
+        // 946 真机原样：库里只有一条 fact，模型却坚称「记忆库里还有一条旧记录
+        // 写着每天七点起床」。那句原话来自 event 流水（「用户请求：记住：我每天
+        // 早上七点起床｜结果：已经记下」），被 memory_search 当成一条记忆返回了。
+        // 流水记录的是经过（谁在哪轮说了什么），事实记录的是结论，两者不能同场竞技：
+        // 同一条事实和它的流水一起返回，模型看到的是「两条对不上的记忆」。
+        val d = File(System.getProperty("java.io.tmpdir"), "w16-event-${System.nanoTime()}")
+        val s = MemoryStore(d)
+        s.add("作息：工作日每天早上七点起床，周末八点起床", kind = "fact", salience = 8)
+        s.add("用户请求：记住：我每天早上七点起床｜结果：已经记下", kind = "event", salience = 3)
+        val hits = s.search("每天早上七点起床", 10)
+        assertTrue(
+            "检索结果里不该出现流水，实际 kinds=${hits.map { it.kind }}",
+            hits.none { it.kind == "event" }
+        )
+        assertTrue("事实本身必须还能搜到", hits.any { it.kind == "fact" })
+        assertTrue("提示词里不该出现流水的「用户请求」字样", "用户请求" !in s.summaryForPrompt())
+        assertEquals("流水仍在库里，只是不参与检索", 2, s.totalSize())
         d.deleteRecursively()
     }
 

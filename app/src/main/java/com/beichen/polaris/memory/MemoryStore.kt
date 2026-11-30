@@ -430,7 +430,13 @@ class MemoryStore(private val dir: File) {
         val keywords = tokenize(query)
         // 失效条目先剔掉再算 BM25：让它们留在库里当证据，但不许再影响 IDF 与排序——
         // 否则一条已作废的旧事实会把「现在这个才对」的那条压下去。
-        val snapshot = synchronized(lock) { items.filter { it.isActive } }
+        //
+        // 对话流水（event）也不进检索：它记的是「某轮用户说了什么、回了什么」，
+        // 里面原样留着用户的原话。一旦被当成记忆返回，模型会把「用户上一轮说过
+        // 每天七点」读成「库里还有一条每天七点的记忆」，进而判定两条冲突、回头问用户。
+        // 真机 946 就是这么错的：库里只有一条 fact，模型却坚称「还有一条旧记录」。
+        // 要回顾聊过什么，走 conversation_search——那是另一条工具，职责不同。
+        val snapshot = synchronized(lock) { items.filter { it.isActive && it.kind != KIND_EVENT } }
         if (keywords.isEmpty()) return snapshot.sortedByDescending { it.updatedAt }.take(topK.coerceAtLeast(1))
         val now = System.currentTimeMillis()
         val scores = bm25Scores(snapshot, keywords)
@@ -577,7 +583,11 @@ class MemoryStore(private val dir: File) {
     fun summaryForPrompt(maxItems: Int = 12, maxChars: Int = 1200): String {
         // 失效条目绝不进提示词：把一条已经被推翻的旧事实喂给模型，
         // 等于亲手制造「它明明知道却做错」的那类事故，而且事后无从解释。
-        val snapshot = synchronized(lock) { items.filter { it.isActive } }
+        //
+        // 事件流水同样不进：它含用户原话，模型读到的会是「用户说过 X」而不是
+        // 「用户偏好 X」，而且一条事实 + 它对应的流水会在提示词里出现两遍，
+        // 看起来像两条互相矛盾的记忆。提示词里只放结论，不放经过。
+        val snapshot = synchronized(lock) { items.filter { it.isActive && it.kind != KIND_EVENT } }
         if (snapshot.isEmpty()) return ""
         val picked = snapshot
             .sortedWith(compareByDescending<MemoryItem> { it.salience }.thenByDescending { it.updatedAt })
