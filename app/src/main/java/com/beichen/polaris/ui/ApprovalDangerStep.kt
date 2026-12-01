@@ -1,6 +1,7 @@
 package com.beichen.polaris.ui
 
 import com.beichen.polaris.automation.UiScreenText
+import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.agent.ApprovalPreview
 import com.beichen.polaris.core.agent.ApprovalTier
 import com.beichen.polaris.core.agent.UiDangerWords
@@ -54,15 +55,57 @@ object ApprovalDangerStep {
     suspend fun detect(tier: String, toolName: String, args: JsonObject): String? {
         if (tier == ApprovalTier.AUTO) return null
         val textArg = (args["text"] as? JsonPrimitive)?.contentOrNull
-        val screen = UiScreenText.current()
-        UiDangerWords.hit(toolName, textArg, screen)?.let { return it }
+        val snap = UiScreenText.snapshot()
+        val word = UiDangerWords.hit(toolName, textArg, snap.text)
+        val uiWrite = UiDangerWords.isUiWrite(toolName)
+
+        // —— 留痕（2026-12-01）：这里以前一行日志都没有 ——
+        //
+        // 真机上点转账没弹窗，回头看日志只有「读屏 24 条」「点击成功」两行，
+        // 既不知道读到了什么，也不知道是不是吃了 8 秒缓存、读的是不是浮在上面的输入法。
+        // 缺证据就只能猜；猜完改一版，还是不知道有没有修好。
+        //
+        // 现在界面写操作**一律**留一行（命中与否都记），其它工具只在命中时记，避免刷屏。
+        // 这条规则有个副作用是特意留的：**点了却没这行日志 = 根本没走到审批**，
+        // 那是另一类故障（旁路），与「判了但没拦住」必须能分开。
+        if (uiWrite || word != null) {
+            // 坐标是唯一能和「屏幕上哪个按钮」对上的东西：事后查「那次点的到底是不是
+            // 转账按钮」，只能拿它去比。文本参数（ui_click）另记，两者不冲突。
+            val xy = listOfNotNull(
+                (args["x"] as? JsonPrimitive)?.contentOrNull,
+                (args["y"] as? JsonPrimitive)?.contentOrNull,
+            ).joinToString(",").ifEmpty { "-" }
+            AgentLogger.i(
+                "Approval",
+                "判定 tier=$tier tool=$toolName arg=${textArg ?: "-"} xy=$xy " +
+                    "读屏=${snap.text.length}字 来源=${if (snap.fromCache) "缓存${snap.ageMs}ms" else "新读"} " +
+                    "前台=${snap.pkg.ifEmpty { "?" }} 命中=${word ?: "-"} 片段「${head(snap.text)}」"
+            )
+        }
+
+        word?.let { return it }
         // 看不见的界面写操作，在第 2 档一律当高危：这一档正是「只问危险的」，
         // 而「不知道危不危险」必须落在问的那一侧。
-        if (tier == ApprovalTier.STANDARD && screen.isEmpty() && UiDangerWords.isUiWrite(toolName)) {
+        if (tier == ApprovalTier.STANDARD && snap.text.isEmpty() && uiWrite) {
+            AgentLogger.w(
+                "Approval",
+                "读屏为空 → 按高危处理（BLIND）tool=$toolName tier=$tier 前台=${snap.pkg.ifEmpty { "?" }}"
+            )
             return BLIND
         }
         return null
     }
+
+    /** 正则只编译一次：这条日志每点一下就写一次，别在热路径上新建对象。 */
+    private val SPACE = Regex("\\s+")
+
+    /**
+     * 日志用的屏幕片段：压掉换行与连续空白，截断到 60 字。
+     *
+     * 60 字够看出「读的是哪一屏」——转账页的按钮文案普遍在开头几十字内；
+     * 再长就淹了同一行里的其它字段，而日志是按行看的东西。
+     */
+    private fun head(text: String): String = SPACE.replace(text, " ").trim().take(60)
 
     /**
      * 审批弹窗的预览。
