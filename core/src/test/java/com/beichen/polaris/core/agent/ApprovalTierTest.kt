@@ -209,4 +209,13 @@ class ApprovalTierTest {
         assertNotEquals(texts[0], texts[1])
         assertNotEquals(texts[1], texts[2])
     }
+
+    @Test
+    fun `智能审核文案必须点名转账`() {
+        // 这一档放行 GROUP_UI_ACTION，但 GROUP_UI_DESTRUCTIVE 仍会问。副标题若只写
+        // 「界面操作不再问」，用户会理解成付款也不问——正好反了，而付款是这个产品里
+        // 唯一「点错就没」的界面动作。把「转账」钉进断言，谁再简化文案谁就红。
+        val text = ApprovalTier.descriptionOf(ApprovalTier.STANDARD)
+        assertTrue("智能审核文案没提转账：$text", text.contains("转账"))
+    }
 }
