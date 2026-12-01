@@ -69,8 +69,10 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
 仓库里不再出现 <code>xxx-2026-11-28.md</code>、<code>xxx-2026-11-29.md</code> 这种按天分裂的文档。</p>
-<p>最后更新：<strong>2026-11-28 18:52</strong>（§11.22 更正 · 真机验过，是证据没入库）<br />
+<p>最后更新：<strong>2026-12-01 15:10</strong>（修断表 · 五组数字补指针 · 加「数字规矩」）<br />
 文档位置：<code>docs/北辰-产品决策总表.md</code>（HTML 同名，随 md 一起重新生成）</p>
+<p><strong>数字规矩</strong>：凡写进本表的统计数字，必须带指针（哪个文件 / 哪条命令 / 表里哪一行）。<br />
+有指针的会自己过期，没指针的会一直骗人——<strong>改数字时连指针一起改，改不出来就说明这个数字本来就不该写。</strong></p>
 </blockquote>
 <hr />
 <h2>怎么读这份文档</h2>
@@ -115,7 +117,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 </tr>
 <tr>
 <td>§7 待验证</td>
-<td>五条，都能几十行验完</td>
+<td>七条，都能几十行验完</td>
 <td>有空再验</td>
 </tr>
 <tr>
@@ -819,10 +821,18 @@ else   -&gt; 组级危险(group)      -&gt; 问
 <td>审批弹窗的 <code>NO_HIDE_DESCENDANTS</code> 是否失效</td>
 <td>配置里有 <code>flagIncludeNotImportantViews</code>，有作者实测它让 <code>includeForAccessibility()</code> 恒为 true。<strong>30 秒验法</strong>：触发一次审批，同时用另一路 <code>ui_tree</code> 看 JSON 里有没有"允许/拒绝"</td>
 </tr>
+<tr>
+<td>6</td>
+<td>通知正文里的验证码是否已经进了模型上下文</td>
+<td><code>NotificationDigest</code> 会读通知全文，验证码就在里面。Pinky 的做法是读前打码，我们是原样进</td>
+</tr>
+<tr>
+<td>7</td>
+<td>截图/OCR 是否会把金融 App 的画面交出去</td>
+<td>App 级隐身如果只做 <code>ui_tree</code> 不做截图，等于没做</td>
+</tr>
 </tbody>
 </table></div>
-<p>| 6 | 通知正文里的验证码是否已经进了模型上下文 | <code>NotificationDigest</code> 会读通知全文，验证码就在里面。Pinky 的做法是读前打码，我们是原样进 |<br />
-| 7 | 截图/OCR 是否会把金融 App 的画面交出去 | App 级隐身如果只做 <code>ui_tree</code> 不做截图，等于没做 |</p>
 <hr />
 <h2>八、从零做 Agent：十四个部位对照</h2>
 <blockquote>
@@ -2904,7 +2914,7 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p><strong>第 5 条要特别说一句</strong>：<code>EXECUTE_APP_FUNCTIONS</code> 只发给系统助手，这一条坐实了"手会被收编"。但它同时留了个缝——<strong>App 可以主动暴露自己的函数</strong>。也就是说未来不是"我们求厂商给权限"，而是"我们能用多少，取决于有多少 App 愿意暴露"。<strong>这反而对我们有利</strong>：中国的 App 更愿意对接本地工具，而不是把能力交给字节或小米。</p>
 <h3>11.14 插件圈：跑过的代码，比写过的文章硬</h3>
 <p>前十三节看的是论文、官方文档、商业产品。这一节换了个看法——<strong>看那些必须每天在别人手机上真跑的插件和小工具</strong>。它们的作者没钱做 benchmark，但有一件更硬的东西：<strong>用户的手机不会给他们留情面。</strong></p>
-<p>七条，只有最后一条来自"研究"，其余六条全部来自"有人真的让它跑起来了"。</p>
+<p>八条，只有最后一条来自"研究"，其余七条全部来自"有人真的让它跑起来了"。（源：本节 (1)–(8) 八个编号小节）</p>
 <p><strong>（1）最危险的不是失败，是"失败长得像成功"。</strong></p>
 <p>Tasker 官方论坛里有一段对话，值得逐字看：</p>
 <blockquote>
@@ -3148,7 +3158,8 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 </tr>
 </tbody>
 </table></div>
-<p>掉线率按厂商：<strong>小米 7/9、三星 14/20、Pixel 2/5、摩托罗拉 1/4</strong>，45 台里 27 台在任务中途掉过线。</p>
+<p>掉线率按厂商：<strong>小米 7/9、三星 14/20、Pixel 2/5、摩托罗拉 1/4</strong>，明细相加 <strong>38 台里 24 台</strong>在任务中途掉过线。<br />
+（源：本节四组分数相加，7+14+2+1=24、9+20+5+4=38。原文写「45 台里 27 台」，与自己的明细不符——45 是 Opposable 的机型总数，不是这四家的分母。）</p>
 <p>→ 这是这一轮最有用的一张表。它说明：<strong>手机 agent 的瓶颈不在"看懂屏幕"，在"设备在不在、焦点对不对、锁没锁"。</strong> 视觉那部分其实早就够用了。</p>
 <p>→ 对我们是好消息也是坏消息：<br />
 - 好：北辰住在本机，<strong>"手机不可达"这一项天然不存在</strong>。这是远程/中继方案永远补不上的结构性优势，也是我们唯一一条别人抄不走的东西。<br />
@@ -3437,7 +3448,8 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p><strong>这张表本身就是结论</strong>，而且不太好受：</p>
 <ul>
 <li><strong>"住在设备里"已经不是差异点。</strong> andee 的原话是 "it becomes the soul of the device"、"Not the assistant that helps you operate your phone"，还有 macOS 版、多设备互联；Mika、PokeClaw、PhoneClaw 全部主打 on-device / local runtime。我们之前说的"北辰是常驻者不是遥控工具"，现在是一群人的共识。</li>
-<li><strong>时间点很集中</strong>：上面 18 个里 13 个最后推送在 11 月，10 个在 11 月下旬。这不是慢慢长出来的，是<strong>同一波能力（VLM 够用 + 端侧模型能跑）到位后一起涌出来的</strong>。</li>
+<li><strong>时间点很集中</strong>：上面 18 个里 <strong>16 个</strong>最后推送在 11 月，<strong>13 个</strong>在 11 月下旬（≥11-21）。这不是慢慢长出来的，是<strong>同一波能力（VLM 够用 + 端侧模型能跑）到位后一起涌出来的</strong>。<br />
+  （源：本节表格 18 行逐行数「最后推送」列；仅 <code>MAI-UI</code> 08-19、<code>PhoneClaw</code> 08-06 不在 11 月。原文写「13 个 / 10 个」，比表内实数少算。）</li>
 <li>所以"我先做的"这件事没有壁垒。壁垒只能是我们反复说的那三样：负知识、重复习惯、可回放。</li>
 </ul>
 <h4>（2）andee：安全模型是这一轮最值得抄的</h4>
@@ -4798,8 +4810,8 @@ commit(action = &quot;退款&quot;)
 </tr>
 </tbody>
 </table></div>
-<p>再加上 <code>/root/uploads</code> 里 <strong>39 个真机附件</strong>（13 份诊断包、9 份回合日志、9 份事件流，<br />
-时间从 11-23 到 11-25，版本 <code>1.861 → 1.881</code>）——<strong>真机一直在跑，而且跑的是 MEIZU 20 / Android 16</strong>，<br />
+<p>再加上 <code>/root/uploads</code> 里 <strong>39 个真机附件</strong>（13 份诊断包 + 9 份回合日志 + 9 份事件流 + 8 份文档与录屏，<br />
+时间从 11-23 到 11-25，版本 <code>1.861 → 1.881</code>；明细见 <code>docs/ops/真机证据索引-2026-11.md</code> §一）——<strong>真机一直在跑，而且跑的是 MEIZU 20 / Android 16</strong>，<br />
 正好是 <code>真机矩阵-v1.md</code> 里最缺的国产 ROM 槽位。</p>
 <p>所以准确的说法是三层，不是两层：</p>
 <div class="tblwrap"><table>
@@ -4850,7 +4862,7 @@ commit(action = &quot;退款&quot;)
 <td>清单进过仓库，勾选结果没进来</td>
 </tr>
 <tr>
-<td><strong>13 份诊断包 / 18 份回合与事件日志</strong></td>
+<td><strong>13 份诊断包 + 18 份回合与事件日志</strong>（39 个附件里的 31 个日志类，另 8 个是文档与录屏）</td>
 <td><strong>只在 <code>/root/uploads</code></strong></td>
 <td><strong>会。沙箱回收就没了</strong></td>
 </tr>
@@ -5001,7 +5013,7 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>；52 处工具装配、四入口收口都有守卫钉着</td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-01 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着</td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -5014,9 +5026,9 @@ commit(action = &quot;退款&quot;)
 <td>台账 23 项 ✅ / 6 项 ❗；P10 真机通过；P1–P3 容器、P14–P17 语音、P18 审批卡仍未验</td>
 </tr>
 <tr>
-<td><strong>闭环比</strong></td>
-<td><strong>≈ 30%</strong></td>
-<td>7 条真机发现里 2 条有"已修"、<strong>0 条有复验打勾</strong></td>
+<td><strong>闭环率</strong></td>
+<td><strong>0%</strong></td>
+<td>7 条真机发现里 2 条"已修"（那是<strong>修复率 2/7 ≈ 29%，不是闭环</strong>）、<strong>复验打勾 0/7</strong>。闭环只认复验打勾。（源：<code>docs/ops/真机证据索引-2026-11.md</code> §二 七条发现 + §三 复验栏）</td>
 </tr>
 </tbody>
 </table></div>
@@ -5182,7 +5194,7 @@ commit(action = &quot;退款&quot;)
 </tr>
 <tr>
 <td><strong>真机证据（§11.22.3b）</strong></td>
-<td><code>/root/uploads</code> 39 个附件（13 诊断包 / 9 turns / 9 events / 1 视频 / 5 文档，11-23→11-25，版本 1.861→1.881，MEIZU 20 · Android 16 SDK 36）；<code>docs/ops/DEVICE-VERIFICATION-PENDING.md</code> 2268 行（23 ✅ / 6 ❗）</td>
+<td><code>/root/uploads</code> 39 个附件（13 诊断包 / 9 turns / 9 events / 1 视频 / 7 文档，13+9+9+1+7=39，11-23→11-25，版本 1.861→1.881，MEIZU 20 · Android 16 SDK 36）；<code>docs/ops/DEVICE-VERIFICATION-PENDING.md</code> 2268 行（23 ✅ / 6 ❗）</td>
 <td>真机一直在跑；证据只在沙箱；闭环 0 条打勾</td>
 </tr>
 <tr>
@@ -5293,6 +5305,10 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-11-28 18:52</td>
 <td><strong>§11.22 自我更正：真机验过，是证据没入库</strong>。上一版"物理真机 ≈5%、零条确认通过"<strong>是错的</strong>，错在只 <code>grep -l "真机"</code> 取前 15 个文件、没打开 <code>docs/ops/DEVICE-VERIFICATION-PENDING.md</code>（<strong>2268 行、23 项 ✅、6 项 ❗</strong>）就下结论。① 真机实测存在：<code>/root/uploads</code> <strong>39 个附件</strong>（13 诊断包 / 9 回合日志 / 9 事件流 / 1 视频），11-23→11-25，版本 <strong>1.861→1.881</strong>，机型 <strong>MEIZU 20 · Android 16 (SDK 36)</strong>——正是矩阵最缺的国产 ROM 槽位；② 从附件读出 <strong>7 条真机发现</strong>（见 <code>docs/ops/真机证据索引-2026-11.md</code>）：租约回收每 30 秒空转 174 次且空闲时长只涨不回落（B-8 标过 ✔ 但症状还在）、每轮打 provider/model/base URL、<code>http_request</code> 卡 30433ms、单独发文件/图、有字时麦克风消失（<strong>用户明确判定不改</strong>）、待发照片跟话题跑、诊断包三合一；③ <strong>真正会丢的部分</strong>：18 份 turns/events 只在沙箱，用户口头反馈只在会话 jsonl——沙箱回收即消失，已把结论抄成索引入库、原件不入库；④ <strong>仍然成立的一条</strong>：7 条里 2 条"已修"、<strong>复验打勾 0 条</strong>（★ 项写着"重点看它有没有复发"至今没人看）；⑤ 完成度表改为四行（沙箱 ~90% / 云机 ~40% / 真机跑过但覆盖不均 / <strong>闭环比 ~30%</strong>）；⑥ 新增取证纪律：<strong>别拿 grep 命中数代替读主台账</strong>。<strong>代码零改动</strong></td>
+</tr>
+<tr>
+<td>2026-12-01 15:10</td>
+<td><strong>修「文档骗人」的地方，代码零改动</strong>。① <code>AGENTS.md</code> 状态入口仍写「P1 冻结（2026-11-17 起）」，而 <code>P1-冻结令</code> 顶部 11-19 已有解冻标记、<code>HANDOFF.md</code> 同——改为「P1 已解冻（2026-11-19）」；② 同文件验证段写死「期望 PASS=103 SKIP=38」（2026-10 的数字，基线已 172），改为只认 <code>scripts/qa/harness-baseline.txt</code>；③ §七 第 5、6 行之间多一个空行，把表断成两张（6、7 行掉出表头），删空行；④ 五组数字按明细改正并补指针：§11.15 掉线率 <strong>24/38</strong>（原「45 台里 27 台」与自己的 7/9+14/20+2/5+1/4 不符）、§11.16 <strong>16/13</strong>（原「13/10」，按 18 行表格「最后推送」列逐行数）、§11.22.6 <strong>闭环率 0%</strong>（原「≈30%」其实是修复率 2/7，复验打勾 0/7）、附件 39 的三种口径统一（13 诊断包+9 turns+9 events+8 文档录屏；原 2718 行「1 视频/5 文档」相加只有 37）、§11.14 <strong>八条</strong>（原「七条」，小节实有 (1)–(8)）；⑤ 索引表「§7 待验证 五条」→ 七条；⑥ §11.22.6 沙箱一栏补「架构守卫 31 通过」、主装配 55 处（原写 52，是守卫下限不是实数）；⑦ 新增「数字规矩」：进本表的统计数字必须带指针。<strong>历史变更记录（如 11-28 02:35 那条的「13 个/10 个」）保持原样不改</strong>——那是当时的说法，改了就成了伪造过程；以本条为准</td>
 </tr>
 </tbody>
 </table></div>
