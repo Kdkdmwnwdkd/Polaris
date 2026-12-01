@@ -67,4 +67,12 @@ object UiDangerWords {
 
     /** 仅供 harness / 诊断：当前词表。 */
     fun words(): List<String> = WORDS
+
+    /**
+     * 这个工具是不是界面写操作。
+     *
+     * 供「读屏失败回落」用（`ApprovalDangerStep`）：判据必须与 [hit] 用的是同一张表，
+     * 否则会出现「按高危处理」和「判高危」两套口径，第 2 档的回退迟早对不上。
+     */
+    fun isUiWrite(toolName: String): Boolean = toolName in UI_WRITE_TOOLS
 }

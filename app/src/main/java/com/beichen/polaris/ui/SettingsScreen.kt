@@ -298,8 +298,8 @@ fun SettingsScreen(
                 )
                 val tierTitle = mapOf(
                     ApprovalTier.STRICT to "逐步确认",
-                    ApprovalTier.STANDARD to "常规",
-                    ApprovalTier.AUTO to "全自动",
+                    ApprovalTier.STANDARD to "智能审核",
+                    ApprovalTier.AUTO to "完全放权",
                 )
                 Column(Modifier.padding(vertical = AgentSpacing.space2)) {
                     tierOptions.forEachIndexed { index, (mode, hint) ->

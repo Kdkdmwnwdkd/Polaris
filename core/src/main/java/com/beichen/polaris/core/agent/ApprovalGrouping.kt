@@ -22,7 +22,12 @@ object ApprovalGrouping {
 
     /**
      * 界面动作里的不可逆档（屏幕上出现转账/付款/确认支付时）。与 [GROUP_SHELL_DESTRUCTIVE]
-     * 对称：**永不进入会话白名单**。第 3 档仍免问，见 `ApprovalTier.AUTO_ALLOW_GROUPS`。
+     * 对称：**永不进入会话白名单**。
+     *
+     * 第 3 档的实际行为不是「这里放行」而是「这里不会出现」：全自动档下
+     * `ApprovalDangerStep.detect` 直接返回 null，不升级到本组（`ApprovalTier` 见
+     * `AUTO -> memorizable`）。两件事别混：规则层永远不放行不可记忆的授权，
+     * 第 3 档只是不判。若哪天第 3 档也开始判，它会自然落回「问」。
      */
     const val GROUP_UI_DESTRUCTIVE = ToolCatalog.Approval.UI_DESTRUCTIVE
     const val GROUP_UI_SCREENSHOT = ToolCatalog.Approval.UI_SCREENSHOT

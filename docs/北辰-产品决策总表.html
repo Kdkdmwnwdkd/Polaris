@@ -399,11 +399,22 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 </table></div>
 <p>判定逻辑（两级：先看组，再看落点）：</p>
 <pre><code class="language-kotlin">STRICT -&gt; 问                                          // 全问
-AUTO   -&gt; 不问                                        // 全不问
-else   -&gt; 组级危险(group)      -&gt; 问
-          落点级危险(toolCall) -&gt; 问
-          其余                -&gt; 不问
+AUTO   -&gt; 不可记忆的授权 -&gt; 问                         // 其余不问
+else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
+          其余                -&gt; 问
 </code></pre>
+<blockquote>
+<p><strong>落地状态（2026-12-01）</strong>：上面这段已经是代码，不再是目标。实现在<br />
+<code>core/agent/ApprovalTier.kt</code>（<code>SMART_ALLOW_GROUPS</code> 六组 + <code>memorizable</code> 那道门），<br />
+判据是 <code>ApprovalTierTest</code>（13 条）× 变异门禁 M5/M6/M7/M7b × <code>run-approval-tier-verification.sh</code>。</p>
+<p>两处与上文表格的<strong>偏差是刻意的</strong>，不是漏做：<br />
+① 第 2 档放行清单里<strong>没有截图组</strong>（App 级隐身还没做，见 §3.5）与<strong>没有外发组</strong><br />
+（<code>http_request</code> 是唯一能把任意内容发到任意地址的通道，审计 F1）——表格里写的<br />
+「除危险组外都放」在代码里落成了「这六组才放」，方向一致、面更小；<br />
+② 第 3 档不是无条件 <code>不问</code>：<strong>不可记忆</strong>的授权（删文件、提权、读了私有内容后的外发、MCP 工具）<br />
+仍然单独确认一次。这是 §3.6 的「自伤保护」在没有独立 Deny 通路时的落地方式，<br />
+选这一档的用户会看到删文件那一次确认——<strong>这不是档位没生效，是这一档唯一的底线</strong>。</p>
+</blockquote>
 <h4>一条重要修正：不能让模型"自己判断有没有把握"</h4>
 <p>第二档叫"智能审核"，很容易做成"模型觉得没把握就问"。<strong>这条路是错的</strong>，有实证：</p>
 <blockquote>
@@ -692,6 +703,19 @@ else   -&gt; 组级危险(group)      -&gt; 问
 </tr>
 </tbody>
 </table></div>
+<blockquote>
+<p><strong>代码现状（2026-12-01 逐条核查，别再当成四条都成立）</strong></p>
+<ul>
+<li><strong>硬止损</strong>、<strong>全程留痕</strong>：真的，且与档位无关（<code>LoopDefaults.MAX_STEPS=60</code> /<br />
+<code>TURN_BUDGET_MS=30min</code>；<code>TurnJournal</code> / <code>RunJournal</code>）。</li>
+<li><strong>自伤保护</strong>：目前落成「不可记忆 → 第 3 档仍要问一次」（<code>ApprovalTier.AUTO -&gt; memorizable</code>），<br />
+  是<strong>问</strong>不是<strong>拒</strong>。要变成真硬拒得有独立的 Deny 通路（<code>ToolGuard</code> 位置现成、只能拦不能放行），<br />
+  单独排期；在那之前，用户点「允许」仍然能删——这叫「确认」，不叫「拦住」。</li>
+<li><strong>隐身 App</strong>：<strong>零实现</strong>，全仓没有包名黑名单，<code>ui_tree</code> 与截图都不做 App 级过滤。<br />
+  所以第 2 档<strong>不放行截图组</strong>：否则等于把银行页面直接交给模型。</li>
+<li>补偿机制的「全程可见、随时能掐」依赖 §2 的过程链，已落地；「事后清单 + 边界外补偿路径」未做。</li>
+</ul>
+</blockquote>
 <p><strong>补偿机制（回收站只在设备内有效，所以要补两样）</strong>：</p>
 <p><strong>第一样：全程可见、随时能掐。</strong> 这正好接着 §2 的"过程链实时展开"。第三档不是闭眼放权——它每点一下你都看得见，觉得不对随时按停止。<strong>电脑上你也不知道它点了哪个按钮，我们知道。这是手机端唯一比电脑强的地方，也正是第三档成立的前提。</strong></p>
 <p><strong>第二样：事后一份清单，边界外的标红并给补偿路径。</strong> 跑完给一张"这轮做了什么"的表，能撤的给撤销入口（文件写入有 <code>FileBackupStore</code>），<strong>出了设备边界的（付款、发消息、下单、push）标出来，并写上"还能怎么撤、多久内、找谁"</strong>。清单里"不可撤"是一个不准确的说法——准确的是"可逆性不由我们掌握"（§11.20.4）。</p>

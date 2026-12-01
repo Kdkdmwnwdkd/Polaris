@@ -22,17 +22,20 @@ import org.junit.Test
  * 所以判据只能是「点之前屏幕上写着什么」，而且必须单独成档：`GROUP_UI_DESTRUCTIVE`，
  * 与 shell 的不可逆档（`GROUP_SHELL_DESTRUCTIVE`）同一套纪律——**永不进入会话白名单**。
  *
- * ## 三档语义（产品决策）
+ * ## 三档语义（产品决策，2026-12-01 对齐档位重写）
  *
  * | 档位 | 普通点击 | 转账 / 付款 |
  * |---|---|---|
  * | 逐步确认 | 每次都问 | 每次都问 |
- * | 常规 | 可「始终允许」 | **每次都问，记不住** |
- * | 全自动 | 不问 | 不问（用户显式选择完全信任） |
+ * | 智能审核 | 不问 | **每次都问，记不住** |
+ * | 完全放权 | 不问 | 不问（这一档**不判**高危，见 `ApprovalDangerStep.detect`） |
  *
  * 第 3 档不做例外是刻意的：它若在这里也弹窗，三档就退化成两档，
  * 用户选了「完全放心」却每次付款被拦一次。真机原话：
  * 「第 3 档是我完全放心让他搞……不放心就用第 2 档就行了。」
+ *
+ * 注意这不是「高危授权可以被第 3 档放行」：高危 grant 恒不可记忆，规则层
+ * （`AUTO -> memorizable`）永远落在「问」的一侧。差别只在**判不判**，不在**判出来之后放不放**。
  */
 class UiDangerApprovalTest {
 
@@ -79,25 +82,38 @@ class UiDangerApprovalTest {
     fun `转账在逐步确认档必问`() {
         assertFalse(
             ApprovalTier.shouldSkipDialog(
-                ApprovalTier.STRICT, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, sessionAllowed = false
+                ApprovalTier.STRICT, ApprovalGrouping.GROUP_UI_DESTRUCTIVE,
+                memorizable = false, sessionAllowed = false
             )
         )
     }
 
     @Test
-    fun `转账在常规档必问`() {
+    fun `转账在智能审核档必问`() {
         assertFalse(
             ApprovalTier.shouldSkipDialog(
-                ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, sessionAllowed = false
+                ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_DESTRUCTIVE,
+                memorizable = false, sessionAllowed = false
             )
         )
     }
 
     @Test
-    fun `转账在全自动档不问`() {
+    fun `转账在完全放权档不问——因为那一档根本不判高危`() {
+        // 实际链路：AUTO 下 `ApprovalDangerStep.detect` 直接返回 null，组不会升到
+        // UI_DESTRUCTIVE，普通点击按 UI_ACTION 放行。所以「第 3 档转账不问」仍然成立。
         assertTrue(
             ApprovalTier.shouldSkipDialog(
-                ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, sessionAllowed = false
+                ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_ACTION,
+                memorizable = true, sessionAllowed = false
+            )
+        )
+        // 但如果哪一天第 3 档也开始判高危，规则必须默认落在「问」的一侧：
+        // 高危授权不可记忆，`AUTO -> memorizable` 自然不会放行它。
+        assertFalse(
+            ApprovalTier.shouldSkipDialog(
+                ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_DESTRUCTIVE,
+                memorizable = false, sessionAllowed = false
             )
         )
     }

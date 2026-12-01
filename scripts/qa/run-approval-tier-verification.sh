@@ -52,13 +52,28 @@ has "逐步确认：会话白名单也失效" "$TIER" "STRICT -> false"
 has "坏配置回常规（normalize）" "$TIER" "fun normalize(mode: String?): String = if (mode != null && mode in ALL_MODES) mode else STANDARD"
 
 # 全自动的边界是安全底线：清单里出现高风险组 = 配置坏了比修复前更危险。
-hasnt "全自动不放行 shell 组" "$TIER" "GROUP_SHELL,"
-hasnt "全自动不放行应用装卸组" "$TIER" "ApprovalGrouping.GROUP_APP_MANAGE"
-hasnt "全自动不放行 GitHub 提交组" "$TIER" "ApprovalGrouping.GROUP_GIT_WRITE"
-has "全自动放行界面操作组" "$TIER" "ApprovalGrouping.GROUP_UI_ACTION"
-has "全自动放行截图组" "$TIER" "ApprovalGrouping.GROUP_UI_SCREENSHOT"
-has "全自动放行设备输出组" "$TIER" "ApprovalGrouping.GROUP_DEVICE_OUTPUT"
-has "全自动放行文件写入组" "$TIER" "ApprovalGrouping.GROUP_FILE_WRITE"
+# 2026-12-01：第 2 档改成「智能审核」，第 3 档改成「只放可记忆的」——断言随之重写。
+# 判据从「清单里有没有某组」改成两条更本质的：
+#   ① 第 3 档的放行条件是 memorizable（不可逆操作永远不会被静默放行）；
+#   ② 第 2 档必须同时满足「在放行清单里」和「可记忆」（只塞组 = rm -rf 静默执行，见坑一）。
+has "完全放权：只放可记忆的授权" "$TIER" "AUTO -> memorizable"
+has "智能审核：组与记忆两道门" "$TIER" "memorizable && group in SMART_ALLOW_GROUPS"
+has "放行清单含界面操作组" "$TIER" "ApprovalGrouping.GROUP_UI_ACTION,"
+has "放行清单含普通 shell 组" "$TIER" "ApprovalGrouping.GROUP_SHELL,"
+has "放行清单含纯读组" "$TIER" "ApprovalGrouping.GROUP_SHELL_READ,"
+hasnt "阶段常量不再出现 AUTO_ALLOW_GROUPS" "$TIER" "AUTO_ALLOW_GROUPS"
+# 截图与外发不进第 2 档：前者因为 App 级隐身没做，后者因为 http_request 是唯一外发通道。
+sed -n '/val SMART_ALLOW_GROUPS/,/^    )/p' "$TIER" > /tmp/_smart_set.txt
+if grep -q 'GROUP_UI_SCREENSHOT' /tmp/_smart_set.txt 2>/dev/null; then
+    fail "第 2 档放行了截图组（App 级隐身未做，等于把银行页交给模型）"
+else
+    pass "第 2 档不放行截图组"
+fi
+if grep -q 'GROUP_NETWORK' /tmp/_smart_set.txt 2>/dev/null; then
+    fail "第 2 档放行了外发组（http_request 是唯一外发通道，审计 F1）"
+else
+    pass "第 2 档不放行外发组"
+fi
 
 echo "== 静态：接线 =="
 has "设置项存在" "$CONFIG" "approval_tier"
@@ -68,7 +83,8 @@ has "Facade 有 setter" "$FACADE" "fun setApprovalTier(mode: String)"
 has "视图模型有状态" "$VM" "approvalTier: StateFlow<String>"
 has "视图模型有 setter" "$VM" "fun setApprovalTier"
 # 传的是归组键而不是 grant.key：shell 的 key 带命令前缀，拿 key 比集合永远不等。
-has "审批入口走档位判定" "$VM" "ApprovalTier.shouldSkipDialog(mode, group, ApprovalScope.allows(grant, sessionAllowed))"
+# 第三个参数是 grant.memorizable：不可逆操作的授权在这一层就被挡在免问之外。
+has "审批入口走档位判定" "$VM" "ApprovalTier.shouldSkipDialog(mode, group, grant.memorizable, ApprovalScope.allows(grant, sessionAllowed))"
 has "审批入口取归组键" "$VM" "var group = ApprovalGrouping.groupOf(toolName)"
 # 逐步确认档下截图回合缓存要失效，否则「每次都问」名不副实。
 has "逐步确认不用截图回合缓存" "$VM" "mode != ApprovalTier.STRICT &&"
@@ -92,9 +108,15 @@ object ApprovalGrouping {
     const val GROUP_APP_MANAGE = "app_manage"
     const val GROUP_FILE_WRITE = "file_write"
     const val GROUP_GIT_WRITE = "git_write"
+    const val GROUP_GIT_READ = "git_read"
     const val GROUP_DEVICE_OUTPUT = "device_output"
     const val GROUP_SHELL = "shell"
+    const val GROUP_SHELL_READ = "shell_read"
     const val GROUP_SHELL_DESTRUCTIVE = "shell_destructive"
+    const val GROUP_SHELL_ELEVATED = "shell_elevated"
+    const val GROUP_SHELL_UNMEMORIZABLE = "shell_unmemorizable"
+    const val GROUP_NETWORK = "network"
+    const val GROUP_PRIVATE_READ = "private_read"
 }
 EOF
     cat > "$TMP/check.kt" <<'EOF'
@@ -103,31 +125,34 @@ import com.beichen.polaris.core.agent.ApprovalGrouping
 var pass = 0; var fail = 0
 fun ok(c: Boolean, n: String) { if (c) { pass++; println("  PASS  $n") } else { fail++; println("  FAIL  $n") } }
 fun main() {
-// 常规（默认）：与旧行为逐条一致
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_SHELL, false) == false, "常规：未授权过，弹窗")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_SHELL, true) == true, "常规：始终允许过，放行")
+// 逐步确认：一律问（会话白名单也失效）
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STRICT, ApprovalGrouping.GROUP_UI_ACTION, true, true) == false, "逐步确认：低风险组也弹窗")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STRICT, ApprovalGrouping.GROUP_SHELL, true, true) == false, "逐步确认：允许过也弹窗")
 
-// 逐步确认：连「始终允许」也失效
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STRICT, ApprovalGrouping.GROUP_SHELL, true) == false, "逐步确认：允许过也弹窗")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STRICT, ApprovalGrouping.GROUP_UI_ACTION, false) == false, "逐步确认：低风险组也弹窗")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STRICT, ApprovalGrouping.GROUP_FILE_WRITE, true) == false, "逐步确认：文件写入允许过也弹窗")
+// 智能审核：只问危险的（2026-12-01 起第 2 档真的会放行界面与普通命令）
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_ACTION, true, false) == true, "智能审核：界面操作不问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_SHELL, true, false) == true, "智能审核：普通 shell 不问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_SHELL_READ, true, false) == true, "智能审核：只读命令不问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_FILE_WRITE, true, false) == true, "智能审核：文件写入不问（有自动备份）")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_APP_MANAGE, true, false) == false, "智能审核：应用装卸仍问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_GIT_WRITE, true, false) == false, "智能审核：GitHub 提交仍问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_NETWORK, true, false) == false, "智能审核：外发仍问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_SCREENSHOT, true, false) == false, "智能审核：截图仍问（App 级隐身未做）")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, true, false) == false, "智能审核：转账必问")
 
-// 全自动：低风险组免弹窗，高风险组维持原判
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_ACTION, false) == true, "全自动：界面操作放行")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_SCREENSHOT, false) == true, "全自动：截图放行")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_DEVICE_OUTPUT, false) == true, "全自动：朗读通知放行")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_FILE_WRITE, false) == true, "全自动：文件写入放行（有自动备份）")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_SHELL, false) == false, "全自动：shell 仍弹窗")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_APP_MANAGE, false) == false, "全自动：应用装卸仍弹窗")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_GIT_WRITE, false) == false, "全自动：GitHub 提交仍弹窗")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_SHELL, true) == true, "全自动：shell 但允许过，放行")
-// 不可逆 shell 的键带命令前缀，天然不在允许集合里
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_SHELL_DESTRUCTIVE, false) == false, "全自动：不可逆 shell 仍弹窗")
+// 坑一：只把组塞进清单、不叠 memorizable，rm -rf 会被第 2 档直接放行
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_SHELL_DESTRUCTIVE, true, false) == false, "坑一：破坏性 shell 即使可记忆也不放行")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_SHELL, false, false) == false, "坑一：不可记忆的普通 shell（提权）不放行")
 
-// 界面高危（转账/付款）：第 1、2 档必问，第 3 档不问（那一档的语义就是完全放心）
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STRICT, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, false) == false, "逐步确认：转账必弹窗")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, false) == false, "常规：转账必弹窗")
-ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, false) == true, "全自动：转账也不问（用户显式选了最高信任）")
+// 完全放权：不问重复动作，只留不可记忆的那几类
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_ACTION, true, false) == true, "完全放权：界面操作不问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_SCREENSHOT, true, false) == true, "完全放权：截图不问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_APP_MANAGE, true, false) == true, "完全放权：装应用不问（可重装）")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_GIT_WRITE, true, false) == true, "完全放权：push 不问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_SHELL_DESTRUCTIVE, false, false) == false, "完全放权：删文件仍问一次")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_SHELL_ELEVATED, false, false) == false, "完全放权：提权仍问一次")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, false, false) == false, "完全放权：高危界面授权不可记忆，不放行")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.AUTO, "mcp:some_tool", false, false) == false, "完全放权：MCP 工具仍问一次")
 
 // 坏配置退常规，永不放大权限
 ok(ApprovalTier.normalize("写坏的值") == ApprovalTier.STANDARD, "坏配置：回常规")

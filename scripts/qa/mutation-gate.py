@@ -408,18 +408,30 @@ MUTATIONS = [
         "expect": ["STRICT 任何组合都弹窗"],
     },
     {
-        "id": "M6 AUTO 档全放行（连 shell 也不问）",
+        "id": "M6 AUTO 档全放行（连不可逆操作也不问）",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
-        "old": "        AUTO -> sessionAllowed || group in AUTO_ALLOW_GROUPS",
+        # 2026-12-01 改档位语义后锚点随之更新：第 3 档不再是「组白名单」，
+        # 而是「只放可记忆的」。mutation 必须打在新规则上，否则匹配 0 处，
+        # 门禁会静默失去这一格（--strict 下报的是锚点缺失，不是语义变了）。
+        "old": "        AUTO -> memorizable",
         "new": "        AUTO -> true",
-        "expect": ["AUTO 高风险组仍按白名单判"],
+        "expect": ["AUTO 不可记忆的授权仍要问"],
     },
     {
         "id": "M7 STANDARD 档失效（未授权也放行）",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
-        "old": "        else -> sessionAllowed",
+        "old": "        else -> sessionAllowed || (memorizable && group in SMART_ALLOW_GROUPS)",
         "new": "        else -> true",
-        "expect": ["STANDARD 只看白名单"],
+        "expect": ["STANDARD 高风险组必须弹窗"],
+    },
+    {
+        # 坑一的守卫：把 memorizable 那道门去掉，只剩「组在清单里」。
+        # 这正是「顺手把 shell 组加进放行清单」会写出来的代码，必须判红。
+        "id": "M7b 第 2 档只按组放行（去掉不可记忆门）",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
+        "old": "        else -> sessionAllowed || (memorizable && group in SMART_ALLOW_GROUPS)",
+        "new": "        else -> sessionAllowed || group in SMART_ALLOW_GROUPS",
+        "expect": ["STANDARD 不可记忆的普通 shell 也要问"],
     },
     {
         "id": "M8 读回重写清零截断计数（第一版的真实 bug）",

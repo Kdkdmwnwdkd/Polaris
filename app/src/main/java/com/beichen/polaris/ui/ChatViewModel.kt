@@ -1495,11 +1495,11 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // 高危判定与 egress 判定必须同源：`of()` 拿到同一个 dangerWord，才返回不可记忆的 grant。
         val grant = ApprovalScope.effectiveGrant(toolName, args, egressGuard.taintedNow, dangerousUi = dangerWord != null)
         // W-RT3：档位判定统一走 ApprovalTier——「逐步确认」连会话白名单也失效；
-        // 「全自动」对低风险组免弹窗，高风险组（应用装卸 / GitHub 提交 / shell）维持原判。
+        // 「智能审核」只放低风险组，「完全放权」只留不可记忆的那几类（删文件/提权）。
         // 传的是**归组键**而不是 grant.key：shell 的 key 可能带命令前缀，拿 key 去比永远不等。
         // egressNow 时绕过全部免打扰通道：档位、会话白名单、截图回合缓存都不算数。
         if (!egressNow &&
-            ApprovalTier.shouldSkipDialog(mode, group, ApprovalScope.allows(grant, sessionAllowed))
+            ApprovalTier.shouldSkipDialog(mode, group, grant.memorizable, ApprovalScope.allows(grant, sessionAllowed))
         ) {
             return@withLock true
         }
