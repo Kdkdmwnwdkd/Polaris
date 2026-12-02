@@ -107,9 +107,11 @@ object DeviceContextStore {
      * 把它记成「前台」，审批日志就会在「微信转账页」写成「前台=搜狗输入法」——
      * 有值却错，比 `前台=?` 更难查：排查的人会以为点的时候用户已经切走了。
      *
-     * 判据用两条互不依赖的特征，任一命中就算输入法：
-     *  - 包名含 `inputmethod`（搜狗 / 百度 / Gboard 的包名都带）；
-     *  - 类名含 `InputMethod` 或等于系统的 `SoftInputWindow`。
+     * 判据用三条互不依赖的特征，任一命中就算输入法：
+     *  - 包名含 `inputmethod`（搜狗 / Gboard 的包名都带）；
+     *  - 类名含 `InputMethod`，或含 `ImeService`（百度输入法的
+     *    `com.baidu.input.ImeService` 是后者，包名里反而没有 inputmethod）；
+     *  - 类名等于系统的 `SoftInputWindow`。
      *
      * 纯函数，JVM 单测可断言；宁可漏判（漏了只是回到旧行为）也不误杀正常应用。
      */
@@ -117,6 +119,7 @@ object DeviceContextStore {
         if (pkg.contains("inputmethod", ignoreCase = true)) return true
         val cls = className.orEmpty()
         return cls.contains("InputMethod", ignoreCase = true) ||
+            cls.contains("ImeService", ignoreCase = true) ||
             cls == "android.inputmethodservice.SoftInputWindow"
     }
 
