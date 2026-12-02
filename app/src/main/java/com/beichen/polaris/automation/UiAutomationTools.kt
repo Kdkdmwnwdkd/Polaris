@@ -285,6 +285,9 @@ class UiTreeTool : AgentTool {
     override val needsApproval = true
 
     override suspend fun execute(args: JsonObject): ToolResult {
+        // App 级隐身（2026-12-02）：银行 / 支付 / 密码类应用里，整屏文本不给模型。
+        // 放在最前面：调试通道（uiautomator dump）返回的也是同一屏内容，不能绕。
+        SensitiveScreenGuard.blockIfSensitive(name)?.let { return it }
         val svc = AutomationBridge.service
         if (!AutomationBridge.isReady() || svc == null) {
             // W-50：无障碍不可用时改走调试通道（uiautomator dump）。

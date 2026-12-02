@@ -70,6 +70,13 @@ class OcrTool(
         val maxChars = (args["max_chars"]?.primOrNull()?.contentOrNull?.toIntOrNull() ?: 6000)
             .coerceIn(200, 20000)
 
+        // App 级隐身（2026-12-02）：不传 path 时截的是当前屏，和 ui_screenshot 同一件事。
+        // 审计 F9b 早就指出这条路能绕过截图审批；同样的理由，它也不能绕过隐身。
+        // 传了 path 读的是工作区文件，与当前前台无关，不拦。
+        if (path.isEmpty()) {
+            SensitiveScreenGuard.blockIfSensitive(name)?.let { return@withContext it }
+        }
+
         val bitmap = if (path.isEmpty()) {
             val svc = AutomationBridge.service
             if (!canUseA11yScreenshot(AutomationBridge.isReady(), android.os.Build.VERSION.SDK_INT) || svc == null) {
