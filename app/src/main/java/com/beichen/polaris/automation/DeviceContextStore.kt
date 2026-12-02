@@ -32,8 +32,21 @@ object DeviceContextStore {
     /** 前台确认的轮询间隔（毫秒）：250ms 足够快地发现窗口切换，开销可忽略。 */
     private const val LAUNCH_CONFIRM_POLL_MS = 250L
 
+    /**
+     * 前台记录可以「拿来当证据」的最长时间。
+     *
+     * 窗口切换事件在少数 ROM 上会丢（省电策略、服务被掐、系统弹窗抢焦点），
+     * 于是 [foregroundPackage] 会停在几分钟前的应用上。把它当「当前前台」
+     * 写进审批日志，比写「不知道」更坏——看起来有证据，其实是旧的。
+     * 60 秒覆盖一次界面操作的正常节奏（读树 → 点 → 再读），超过就宁可不知道。
+     */
+    private const val FOREGROUND_FRESH_MS = 60_000L
+
     @Volatile private var foregroundPackage: String = ""
     @Volatile private var foregroundLabel: String = ""
+
+    /** 记录写入时刻（`System.nanoTime` 毫秒，纯 JVM 可用，改时区不影响）。 */
+    @Volatile private var foregroundAt: Long = 0L
     /**
      * 最近通知的**元信息**（来源 + 时间），**不含正文**——审计 F11。
      *
@@ -61,6 +74,50 @@ object DeviceContextStore {
             val pm = context.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
         } catch (_: Throwable) { packageName }
+        foregroundAt = nowMs()
+    }
+
+    /**
+     * 当前的**新鲜**前台包名；没有记录、或记录已超过 [FOREGROUND_FRESH_MS] 时为空串。
+     *
+     * 给 [UiScreenText] 的审批日志用：MEIZU 20 那类机器无障碍树常年为空，
+     * `rootInActiveWindow` 是 null，包名只能从这里取；但取到的不许是「几分钟前
+     * 那个应用」——宁可写 `前台=?`，也不要写一个会误导排查的旧名字。
+     *
+     * @param maxAgeMs 可接受的最大年龄（毫秒），默认 [FOREGROUND_FRESH_MS]；测试用
+     */
+    fun foregroundPackageFresh(maxAgeMs: Long = FOREGROUND_FRESH_MS): String {
+        if (foregroundPackage.isEmpty()) return ""
+        val age = nowMs() - foregroundAt
+        return if (age in 0..maxAgeMs) foregroundPackage else ""
+    }
+
+    /** 与 [foregroundPackageFresh] 同源的应用名；包名不可信时一并返回空串。 */
+    fun foregroundLabelFresh(maxAgeMs: Long = FOREGROUND_FRESH_MS): String {
+        if (foregroundPackageFresh(maxAgeMs).isEmpty()) return ""
+        return foregroundLabel
+    }
+
+    private fun nowMs(): Long = System.nanoTime() / 1_000_000L
+
+    /**
+     * 这条窗口事件是不是输入法浮窗。
+     *
+     * 输入法的窗口同样会发 `TYPE_WINDOW_STATE_CHANGED`，包名是输入法自己。
+     * 把它记成「前台」，审批日志就会在「微信转账页」写成「前台=搜狗输入法」——
+     * 有值却错，比 `前台=?` 更难查：排查的人会以为点的时候用户已经切走了。
+     *
+     * 判据用两条互不依赖的特征，任一命中就算输入法：
+     *  - 包名含 `inputmethod`（搜狗 / 百度 / Gboard 的包名都带）；
+     *  - 类名含 `InputMethod` 或等于系统的 `SoftInputWindow`。
+     *
+     * 纯函数，JVM 单测可断言；宁可漏判（漏了只是回到旧行为）也不误杀正常应用。
+     */
+    internal fun isImeWindow(pkg: String, className: String?): Boolean {
+        if (pkg.contains("inputmethod", ignoreCase = true)) return true
+        val cls = className.orEmpty()
+        return cls.contains("InputMethod", ignoreCase = true) ||
+            cls == "android.inputmethodservice.SoftInputWindow"
     }
 
     /**
@@ -79,6 +136,7 @@ object DeviceContextStore {
     fun reset() {
         foregroundPackage = ""
         foregroundLabel = ""
+        foregroundAt = 0L
         recentNotifs.clear()
     }
 

@@ -22,6 +22,9 @@ SCREEN="app/src/main/java/com/beichen/polaris/ui/SettingsScreen.kt"
 SCOPE="core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt"
 WORDS="core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt"
 CATALOG="core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt"
+SCREEN_TEXT="app/src/main/java/com/beichen/polaris/automation/UiScreenText.kt"
+DANGER_STEP="app/src/main/java/com/beichen/polaris/ui/ApprovalDangerStep.kt"
+DEVICE_CTX="app/src/main/java/com/beichen/polaris/automation/DeviceContextStore.kt"
 
 PASS=0
 FAIL=0
@@ -101,6 +104,14 @@ has "设置页有档位单选" "$SCREEN" "setApprovalTier"
 
 # 界面高危（转账/付款）的规则与「永不可记忆」由 core 的 JUnit 真编真跑钉着
 # （`UiDangerApprovalTest`）：在哪一档生效、能不能被白名单放行，都调用被测函数验证。
+
+# 「前台=?」的修复（2026-12-02）：MEIZU 20 的无障碍树常年为空，包名只能从窗口
+# 事件那条路补。三条一起钉——少一条，日志就会退回「读到了字但不知道读的是哪个应用」，
+# 而 App 级隐身（银行页不进模型）正卡在这个包名上。
+has "读屏包名回落到窗口事件记录" "$SCREEN_TEXT" "DeviceContextStore.foregroundPackageFresh()"
+has "包名优先级收敛到一个纯函数" "$SCREEN_TEXT" "internal fun pickPkg("
+has "审批日志同时打应用名与包名" "$DANGER_STEP" "snap.describeForeground()"
+has "窗口事件记录带时间戳（旧记录不当证据）" "$DEVICE_CTX" "private var foregroundAt"
 
 echo "== 行为：规则真编真跑（有 kotlinc 才跑，CI 里由 gradle 真编） =="
 

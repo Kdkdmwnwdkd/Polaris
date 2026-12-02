@@ -79,7 +79,7 @@ object ApprovalDangerStep {
                 "Approval",
                 "判定 tier=$tier tool=$toolName arg=${textArg ?: "-"} xy=$xy " +
                     "读屏=${snap.text.length}字 来源=${if (snap.fromCache) "缓存${snap.ageMs}ms" else "新读"} " +
-                    "前台=${snap.pkg.ifEmpty { "?" }} 命中=${word ?: "-"} 片段「${head(snap.text)}」"
+                    "前台=${snap.describeForeground()} 命中=${word ?: "-"} 片段「${head(snap.text)}」"
             )
         }
 
@@ -89,7 +89,7 @@ object ApprovalDangerStep {
         if (tier == ApprovalTier.STANDARD && snap.text.isEmpty() && uiWrite) {
             AgentLogger.w(
                 "Approval",
-                "读屏为空 → 按高危处理（BLIND）tool=$toolName tier=$tier 前台=${snap.pkg.ifEmpty { "?" }}"
+                "读屏为空 → 按高危处理（BLIND）tool=$toolName tier=$tier 前台=${snap.describeForeground()}"
             )
             return BLIND
         }

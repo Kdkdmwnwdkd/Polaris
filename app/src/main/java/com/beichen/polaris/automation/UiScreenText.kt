@@ -44,13 +44,28 @@ object UiScreenText {
      * @param pkg 读到这一屏时前台窗口的包名；空串 = 不知道（缓存由 `ui_tree` 写入时没有包名）
      * @param fromCache 是否命中 8 秒缓存
      * @param ageMs 缓存年龄（毫秒）；[fromCache] 为 false 时无意义
+     * @param pkgLabel 前台应用名（「微信」）；拿不到时为空串。只进日志，不参与判定
      */
     data class Snapshot(
         val text: String,
         val pkg: String,
         val fromCache: Boolean,
         val ageMs: Long,
-    )
+        val pkgLabel: String = "",
+    ) {
+        /**
+         * 日志里的一格「前台」。
+         *
+         * 直接打包名（`com.tencent.mm`）只有开发看得懂；打应用名（`微信`）用户
+         * 一眼能确认「读的是不是那一屏」。两个都给，中间用括号，排查时既能看懂
+         * 也能拿去 grep。
+         */
+        fun describeForeground(): String = when {
+            pkg.isEmpty() -> "?"
+            pkgLabel.isEmpty() -> pkg
+            else -> "$pkgLabel($pkg)"
+        }
+    }
 
     @Volatile
     private var cached: String = ""
@@ -58,6 +73,10 @@ object UiScreenText {
     /** 与 [cached] 同源的前台包名。缓存写入方（`ui_tree`）不提供包名时留空，宁可不知道也不猜。 */
     @Volatile
     private var cachedPkg: String = ""
+
+    /** 与 [cachedPkg] 同源的应用名，只用于日志。 */
+    @Volatile
+    private var cachedPkgLabel: String = ""
 
     @Volatile
     private var cachedAt: Long = 0L
@@ -82,18 +101,19 @@ object UiScreenText {
         val hit = cached
         val age = now - cachedAt
         if (hit.isNotEmpty() && age < TTL_MS) {
-            return Snapshot(hit, cachedPkg, fromCache = true, ageMs = age)
+            return Snapshot(hit, cachedPkg, fromCache = true, ageMs = age, pkgLabel = cachedPkgLabel)
         }
         // 无障碍节点遍历要在主线程做——与 `UiTreeTool` 的 `getFreshUiTreeSnapshot` 一致。
         // 这里用不带等待的 `getUiTreeSnapshot`：审批只在点击前判一次，等不到新窗口也无所谓，
         // 判不准就按普通点击走（宁可少问一次，不要为判高危把点击拖慢 1.5 秒）。
-        val (text, pkg) = withContext(Dispatchers.Main) { read() }
-        if (text.isNotEmpty()) {
-            cached = text
-            cachedPkg = pkg
+        val snap = withContext(Dispatchers.Main) { read() }
+        if (snap.text.isNotEmpty()) {
+            cached = snap.text
+            cachedPkg = snap.pkg
+            cachedPkgLabel = snap.pkgLabel
             cachedAt = now
         }
-        return Snapshot(text, pkg, fromCache = false, ageMs = 0L)
+        return snap
     }
 
     /**
@@ -101,14 +121,16 @@ object UiScreenText {
      *
      * 传的是工具拿到的 snapshot.json，字段与 [FIELD] 一致。
      *
-     * 这里不传包名——调用方没给。所以要把 [cachedPkg] 清空：
-     * 留着上一屏的包名，日志会写成「读的是微信」而文本其实是别的应用，比不知道更坏。
+     * @param pkg 读这一屏时的前台包名。真树路径拿不到（[AgentAccessibilityService.UiTreeSnapshot]
+     *   不含包名），由调用方决定：不传则回落到 [DeviceContextStore] 的**新鲜**前台记录
+     *   （窗口切换事件驱动，MEIZU 20 那类树为空的机器只有这一条路）；回落也没有就留空。
      */
-    fun remember(snapshotJson: String) {
+    fun remember(snapshotJson: String, pkg: String = DeviceContextStore.foregroundPackageFresh()) {
         val text = extract(snapshotJson)
         if (text.isNotEmpty()) {
             cached = text
-            cachedPkg = ""
+            cachedPkg = pkg
+            cachedPkgLabel = if (pkg.isEmpty()) "" else DeviceContextStore.foregroundLabelFresh()
             cachedAt = System.currentTimeMillis()
         }
     }
@@ -117,6 +139,7 @@ object UiScreenText {
     fun invalidate() {
         cached = ""
         cachedPkg = ""
+        cachedPkgLabel = ""
         cachedAt = 0L
     }
 
@@ -128,14 +151,56 @@ object UiScreenText {
      */
     fun reset() = invalidate()
 
-    /** @return 抽出的文本 与 前台包名（拿不到根节点时为空串） */
-    private fun read(): Pair<String, String> {
-        val svc = AutomationBridge.service ?: return "" to ""
-        return runCatching {
-            val root = svc.rootInActiveWindow
-            extract(svc.getUiTreeSnapshot().json) to root?.packageName?.toString().orEmpty()
-        }.getOrDefault("" to "")
+    /**
+     * 包名取哪一个：树根优先，其次窗口事件记下的新鲜前台。
+     *
+     * 树根是最准的（就是这一屏的根窗口），但它**经常没有**：MEIZU 20 上无障碍树
+     * 常年为空，`rootInActiveWindow` 是 null，于是日志只能写 `前台=?`。
+     * 窗口切换事件那条路不依赖树，能补上这个缺口；补的前提是记录还新鲜
+     * （见 [DeviceContextStore.foregroundPackageFresh]）。
+     *
+     * 纯函数、无 Android 依赖，JVM 单测可直接断言。
+     */
+    internal fun pickPkg(rootPkg: String?, fallbackPkg: String?): String {
+        val root = rootPkg?.trim().orEmpty()
+        if (root.isNotEmpty()) return root
+        return fallbackPkg?.trim().orEmpty()
     }
+
+    /**
+     * @return 文本、前台包名与应用名。三样都可能是空串——读不到就是读不到，不编。
+     */
+    private fun read(): Snapshot {
+        val svc = AutomationBridge.service ?: return Snapshot("", "", false, 0L)
+        return runCatching {
+            // 先抓文本（内部会取一次根节点并自行回收），再单独取一次根节点拿包名。
+            // 顺序不能反：先 recycle 再读树，等于赌「系统每次都给新实例」——
+            // 赌输了就是整条判定链抛异常、第 2 档退回 BLIND，每次点击都弹窗。
+            val text = extract(svc.getUiTreeSnapshot().json)
+            val root = svc.rootInActiveWindow
+            val rootPkg = root?.packageName?.toString().orEmpty()
+            runCatching { root?.recycle() }
+
+            val fallbackPkg = DeviceContextStore.foregroundPackageFresh()
+            val pkg = pickPkg(rootPkg, fallbackPkg)
+            val label = when {
+                pkg.isEmpty() -> ""
+                // 回落来的包名与 store 同源，应用名直接从 store 取，省一次 PackageManager 查询
+                pkg == fallbackPkg -> DeviceContextStore.foregroundLabelFresh()
+                else -> appLabel(svc, pkg)
+            }
+            Snapshot(text, pkg, fromCache = false, ageMs = 0L, pkgLabel = label)
+        }.getOrDefault(Snapshot("", "", false, 0L))
+    }
+
+    /** 包名 → 应用名；查不到就空串（日志里只剩包名，不影响判定）。 */
+    private fun appLabel(
+        svc: android.accessibilityservice.AccessibilityService,
+        pkg: String
+    ): String = runCatching {
+        val pm = svc.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault("")
 
     private fun extract(json: String): String {
         if (json.isEmpty()) return ""

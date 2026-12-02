@@ -393,7 +393,14 @@ class AgentAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 val pkg = event.packageName?.toString().orEmpty()
-                if (pkg.isNotBlank()) DeviceContextStore.updateForeground(this, pkg)
+                // 输入法也是「窗口」，但它浮在微信上面，不代表用户在看微信。
+                // 不过滤的话，审批日志会把「在微信转账页点的」写成「前台=搜狗输入法」，
+                // 比 `前台=?` 更容易误导排查。规则见 [DeviceContextStore.isImeWindow]。
+                if (pkg.isNotBlank() &&
+                    !DeviceContextStore.isImeWindow(pkg, event.className?.toString())
+                ) {
+                    DeviceContextStore.updateForeground(this, pkg)
+                }
                 // W-7 P1-1：记录最近一次窗口切换时刻——ui_tree 据此判断「刚切换完窗口，
                 // 根节点可能还没跟上」，见 getFreshUiTreeSnapshot / shouldRetryForFreshWindow。
                 lastWindowSwitchAt = Monotonic.nowMs()
