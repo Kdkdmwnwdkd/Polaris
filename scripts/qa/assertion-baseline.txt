@@ -121,7 +121,7 @@ text scripts/qa/run-vulkan-backend-verification.sh 53
 text scripts/qa/run-wiring-verification.sh 40
 text scripts/qa/run-resource-plan-verification.sh 27
 text scripts/qa/run-ssh-backend-verification.sh 23
-text scripts/qa/run-approval-tier-verification.sh 21
+text scripts/qa/run-approval-tier-verification.sh 24
 text scripts/qa/run-local-device-profile-verification.sh 20
 text scripts/qa/run-long-conversation-archive-verification.sh 19
 text scripts/qa/run-local-backend-catalog-verification.sh 19
@@ -132,4 +132,11 @@ text scripts/qa/run-qr-verification.sh 9
 text scripts/qa/run-local-param-input-verification.sh 9
 # 总量 1746 → 1748：来自上面 Hotfix11Verification 的 +2（无其他文件增长）。
 # 文件数 69 → 69：新增的 PitBook/TurnExit harness 是 0 条文本断言。
-text __TOTAL__ 1748
+#
+# 2026-12-02 抬 3 条（approval-tier 21 → 24，总量 1748 → 1751）：
+# 三条都是「接线还在不在」，没有行为可调——
+#   ① 读屏包名是否真的回落到窗口事件（read() 里那句调用）；
+#   ② 包名优先级是否仍收敛在 pickPkg 一处（纯函数本身已有 3 条 JUnit 行为断言）；
+#   ③ 审批日志是否真的用了 describeForeground()（格式有 3 条 JUnit）。
+# 能从行为侧验的都已经在 app/src/test 里验了；剩下的只能看源码里有没有这句调用。
+text __TOTAL__ 1751
