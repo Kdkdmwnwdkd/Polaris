@@ -227,6 +227,13 @@ private suspend fun readPseudoTree(service: AgentAccessibilityService): ToolResu
     val cost = android.os.SystemClock.elapsedRealtime() - started
     AgentLogger.i("UiTree", "无障碍树无有效节点，已降级为 OCR 伪树：${pseudo.kept} 条，耗时 ${cost}ms")
 
+    // 审批层判高危读的是 UiScreenText 的缓存（`ui_tap` 只有坐标，看不出点的是什么）。
+    // 上面 `remember(snap.json)` 写进去的是**空树**——`kept == 0` 才会走到这里。
+    // 不回写这一份，判定就读到 0 字，第 2 档按「看不见」处理，于是**每次点击都弹窗**：
+    // 真机 MEIZU 20 上无障碍树常年 0 节点，全靠 OCR，症状就是「第 2 档和每点必问没区别」。
+    // 伪树字段与真树一致（text/desc），extract 抽得出来。
+    UiScreenText.remember(pseudo.json)
+
     val msg = buildString {
         append("无障碍树里没有有效节点（典型于自绘界面：小程序 / Flutter / 游戏 / RN 页面），")
         append("已改用截图 OCR 生成伪结构：${pseudo.kept} 条文字，bounds 是文字框（单位与 ui_tap 一致，像素）。")
