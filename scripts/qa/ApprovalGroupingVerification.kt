@@ -28,12 +28,22 @@ fun main() {
     check("界面动作同组", uiGroups.size == 1 && uiGroups[0] == ApprovalGrouping.GROUP_UI_ACTION)
 
     // 2. 读屏独立成组：允许点击不等于允许看屏幕（隐私边界）。
-    //    ui_tree 与 ui_screenshot 拿到的是同一类东西（屏幕内容），必须同组——否则用户勾了
-    //    「不再询问屏幕截图」之后仍会被 ui_tree 拦下，而他看不出这是「同一件事」。
+    //
+    //    2026-12-02 改：这一条原来要求 ui_tree 与 ui_screenshot **同组**（都是「屏幕内容」）。
+    //    共用的后果在真机上才暴露：第 2 档每轮第一次读屏都弹一张「ui_tree / {}」——
+    //    参数本来就是空的，卡片除了工具名什么也没有，用户只能盲点允许。
+    //    拆开的判据不是风险高低，是动作性质：读屏产出文本与坐标、本机 OCR、不出设备；
+    //    截图产出整屏像素、能看见密码框与余额、会进模型上下文。
+    //    所以这里改成两条：各自成组，且都不并入界面动作。
     check(
-        "截图与界面树同组，且不并入界面动作",
+        "读屏独立成组（只剩文本，不取像素）",
+        ApprovalGrouping.groupOf("ui_tree") == ApprovalGrouping.GROUP_UI_READ &&
+            ApprovalGrouping.GROUP_UI_READ != ApprovalGrouping.GROUP_UI_SCREENSHOT &&
+            ApprovalGrouping.GROUP_UI_READ != ApprovalGrouping.GROUP_UI_ACTION
+    )
+    check(
+        "截图独立成组，且不并入界面动作",
         ApprovalGrouping.groupOf("ui_screenshot") == ApprovalGrouping.GROUP_UI_SCREENSHOT &&
-            ApprovalGrouping.groupOf("ui_tree") == ApprovalGrouping.GROUP_UI_SCREENSHOT &&
             ApprovalGrouping.GROUP_UI_SCREENSHOT != ApprovalGrouping.GROUP_UI_ACTION
     )
 
@@ -58,6 +68,7 @@ fun main() {
     // 6. 每组都有面向用户的说明，且不为空
     val groups = listOf(
         ApprovalGrouping.GROUP_UI_ACTION,
+        ApprovalGrouping.GROUP_UI_READ,
         ApprovalGrouping.GROUP_UI_SCREENSHOT,
         ApprovalGrouping.GROUP_APP_MANAGE,
         ApprovalGrouping.GROUP_FILE_WRITE,
@@ -123,5 +134,5 @@ fun main() {
         .map { it.name }
     check("目录声明审批的工具必须真的弹窗（死元数据：$dead）", dead.isEmpty())
 
-    println("KS_APPROVAL_GROUPING_OK $pass/10")
+    println("KS_APPROVAL_GROUPING_OK $pass/11")
 }
