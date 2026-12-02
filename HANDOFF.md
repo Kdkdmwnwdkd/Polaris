@@ -31,8 +31,10 @@
 > 审批卡不再只显示 `{}`。真机 1.957 / 1.959 已验。同日补两件欠账：
 > ① CI 门禁取件由单源改多源（Maven Central 对 runner 偶发 404，不再靠重跑）；
 > ② 审批日志能报出前台应用（`前台=微信(com.tencent.mm)`），MEIZU 20 上
-> 树为空时回落到窗口事件——这是 App 级隐身的前置，判据见
-> [`DEVICE-VERIFICATION-PENDING.md`](docs/ops/DEVICE-VERIFICATION-PENDING.md) P19。
+> 树为空时回落到窗口事件；③ App 级隐身落地——银行 / 支付 / 密码类应用里
+> 读屏、截图、OCR 三处入口在读之前拦截，与审批档位无关（`SensitiveApps`）。
+> 判据见 [`DEVICE-VERIFICATION-PENDING.md`](docs/ops/DEVICE-VERIFICATION-PENDING.md)
+> P20 / P21。
 
 > 写于 **2026-11-13** ｜ 仓库 `Kdkdmwnwdkd/Polaris` ｜ **基线 = 本文档所在的那次提交**
 > （不要记 SHA：文档一经更新 SHA 就变。用 `git log -1 --format=%h` 看当前，用 §1 的命令判断它是否健康。）
