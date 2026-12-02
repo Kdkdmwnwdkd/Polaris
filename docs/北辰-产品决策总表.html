@@ -69,7 +69,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
 仓库里不再出现 <code>xxx-2026-11-28.md</code>、<code>xxx-2026-11-29.md</code> 这种按天分裂的文档。</p>
-<p>最后更新：<strong>2026-12-01 15:10</strong>（修断表 · 五组数字补指针 · 加「数字规矩」）<br />
+<p>最后更新：<strong>2026-12-02 09:50</strong>（第 2 档放行读屏、仍拦截图；审批卡不再只显示 <code>{}</code>）<br />
 文档位置：<code>docs/北辰-产品决策总表.md</code>（HTML 同名，随 md 一起重新生成）</p>
 <p><strong>数字规矩</strong>：凡写进本表的统计数字，必须带指针（哪个文件 / 哪条命令 / 表里哪一行）。<br />
 有指针的会自己过期，没指针的会一直骗人——<strong>改数字时连指针一起改，改不出来就说明这个数字本来就不该写。</strong></p>
@@ -404,14 +404,19 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
           其余                -&gt; 问
 </code></pre>
 <blockquote>
-<p><strong>落地状态（2026-12-01）</strong>：上面这段已经是代码，不再是目标。实现在<br />
-<code>core/agent/ApprovalTier.kt</code>（<code>SMART_ALLOW_GROUPS</code> 六组 + <code>memorizable</code> 那道门），<br />
-判据是 <code>ApprovalTierTest</code>（13 条）× 变异门禁 M5/M6/M7/M7b × <code>run-approval-tier-verification.sh</code>。</p>
-<p>两处与上文表格的<strong>偏差是刻意的</strong>，不是漏做：<br />
+<p><strong>落地状态（2026-12-02）</strong>：上面这段已经是代码，不再是目标。实现在<br />
+<code>core/agent/ApprovalTier.kt</code>（<code>SMART_ALLOW_GROUPS</code> 七组 + <code>memorizable</code> 那道门），<br />
+判据是 <code>ApprovalTierTest</code>（15 条）× 变异门禁 M5/M6/M7/M7b × <code>run-approval-tier-verification.sh</code>。</p>
+<p>三处与上文表格的<strong>偏差是刻意的</strong>，不是漏做：<br />
 ① 第 2 档放行清单里<strong>没有截图组</strong>（App 级隐身还没做，见 §3.5）与<strong>没有外发组</strong><br />
 （<code>http_request</code> 是唯一能把任意内容发到任意地址的通道，审计 F1）——表格里写的<br />
-「除危险组外都放」在代码里落成了「这六组才放」，方向一致、面更小；<br />
-② 第 3 档不是无条件 <code>不问</code>：<strong>不可记忆</strong>的授权（删文件、提权、读了私有内容后的外发、MCP 工具）<br />
+「除危险组外都放」在代码里落成了「这七组才放」，方向一致、面更小；<br />
+② <strong>读屏（<code>ui_tree</code>）与截图（<code>ui_screenshot</code>）拆成两组</strong>（2026-12-02）。原先共用<br />
+<code>ui_screenshot</code> 组，后果是真机上每轮第一次看屏幕都弹一张「确认执行危险操作 /<br />
+<code>ui_tree</code> / <code>{}</code>」——参数是空的，卡片除了工具名什么都没有，用户只能盲点允许。<br />
+拆开的判据是「只读文本 vs 整屏像素」：读屏是本机 OCR、产出文本与坐标、不出设备，<br />
+第 2 档放行；截图会带上密码框与余额、且进模型上下文，第 2 档仍问。<br />
+③ 第 3 档不是无条件 <code>不问</code>：<strong>不可记忆</strong>的授权（删文件、提权、读了私有内容后的外发、MCP 工具）<br />
 仍然单独确认一次。这是 §3.6 的「自伤保护」在没有独立 Deny 通路时的落地方式，<br />
 选这一档的用户会看到删文件那一次确认——<strong>这不是档位没生效，是这一档唯一的底线</strong>。</p>
 </blockquote>
@@ -5333,6 +5338,10 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-01 15:10</td>
 <td><strong>修「文档骗人」的地方，代码零改动</strong>。① <code>AGENTS.md</code> 状态入口仍写「P1 冻结（2026-11-17 起）」，而 <code>P1-冻结令</code> 顶部 11-19 已有解冻标记、<code>HANDOFF.md</code> 同——改为「P1 已解冻（2026-11-19）」；② 同文件验证段写死「期望 PASS=103 SKIP=38」（2026-10 的数字，基线已 172），改为只认 <code>scripts/qa/harness-baseline.txt</code>；③ §七 第 5、6 行之间多一个空行，把表断成两张（6、7 行掉出表头），删空行；④ 五组数字按明细改正并补指针：§11.15 掉线率 <strong>24/38</strong>（原「45 台里 27 台」与自己的 7/9+14/20+2/5+1/4 不符）、§11.16 <strong>16/13</strong>（原「13/10」，按 18 行表格「最后推送」列逐行数）、§11.22.6 <strong>闭环率 0%</strong>（原「≈30%」其实是修复率 2/7，复验打勾 0/7）、附件 39 的三种口径统一（13 诊断包+9 turns+9 events+8 文档录屏；原 2718 行「1 视频/5 文档」相加只有 37）、§11.14 <strong>八条</strong>（原「七条」，小节实有 (1)–(8)）；⑤ 索引表「§7 待验证 五条」→ 七条；⑥ §11.22.6 沙箱一栏补「架构守卫 31 通过」、主装配 55 处（原写 52，是守卫下限不是实数）；⑦ 新增「数字规矩」：进本表的统计数字必须带指针。<strong>历史变更记录（如 11-28 02:35 那条的「13 个/10 个」）保持原样不改</strong>——那是当时的说法，改了就成了伪造过程；以本条为准</td>
+</tr>
+<tr>
+<td>2026-12-02 09:50</td>
+<td><strong>第 2 档放行读屏，截图仍拦</strong>。真机截图显示：<code>ui_tree</code> 与 <code>ui_screenshot</code> 共用一组时，每轮第一次看屏幕都弹「确认执行危险操作 / ui_tree / {}」——参数是空的，卡片无信息量，用户只能盲点允许。拆出 <code>UI_READ</code> 组（只读文本、本机 OCR、不出设备），第 2 档放行；截图会带上密码框与余额，仍问。另：<code>ApprovalPreview</code> 对空参数与点击坐标给人话（「读取当前屏幕上的文字与控件（只读，不改动屏幕）」/「点击屏幕上的 (933, 1931)」），不再把 <code>{}</code> 原样丢给用户</td>
 </tr>
 </tbody>
 </table></div>

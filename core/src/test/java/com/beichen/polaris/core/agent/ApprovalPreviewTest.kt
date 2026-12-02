@@ -62,9 +62,24 @@ class ApprovalPreviewTest {
     }
 
     @Test
-    fun `非批处理工具走原路径，逐字节不变`() {
-        val args = obj("""{"x":1,"y":2}""")
-        // ui_tap 不是批处理工具：预览应等于参数 JSON 原文
-        assertEquals(args.toString(), ApprovalPreview.of("ui_tap", args))
+    fun `没有专门摘要的工具走原路径，逐字节不变`() {
+        val args = obj("""{"path":"/sdcard/a.txt"}""")
+        // read_file 没有专门摘要：预览应等于参数 JSON 原文
+        assertEquals(args.toString(), ApprovalPreview.of("read_file", args))
+    }
+
+    @Test
+    fun `读屏的空参数不显示成花括号`() {
+        // 真机 2026-12-02：第 2 档弹出的卡片正文只有一个「{}」，参数本来就是空的。
+        // 用户除了工具名什么都看不到，只能盲点允许——那种弹窗不是审批，是噪音。
+        val text = ApprovalPreview.of("ui_tree", JsonObject(emptyMap()))
+        assertTrue("应写清这是只读操作，实际：$text", text.contains("只读"))
+        assertTrue("不该把空对象原样丢给用户，实际：$text", !text.contains("{}"))
+    }
+
+    @Test
+    fun `点击坐标翻成人话`() {
+        val args = obj("""{"x":933,"y":1931}""")
+        assertEquals("点击屏幕上的 (933, 1931)", ApprovalPreview.of("ui_tap", args))
     }
 }

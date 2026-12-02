@@ -59,6 +59,9 @@ object ApprovalTier {
      *
      *  - `UI_ACTION`：界面操作，每步前后状态可见、可逆；落点级高危词命中会先升组（见
      *    `UiDangerWords` + `ApprovalDangerStep`），读屏失败也会强制回到问（同文件）；
+     *  - `UI_READ`：读屏（`ui_tree`），只读不改屏幕。2026-12-02 从 `UI_SCREENSHOT` 拆出：
+     *    真机上它每轮第一次调用都弹一张「ui_tree / {}」——空参数、无信息量，用户只能盲点。
+     *    读屏是本机 OCR，产出文本与坐标，不出设备；截图才出设备、才可能带上密码框与余额；
      *  - `DEVICE_OUTPUT`：朗读与通知，只出不进；
      *  - `FILE_WRITE`：工作区内写入，`FileBackupStore` 逐文件自动备份，可回滚；
      *  - `GIT_READ` / `SHELL_READ`：纯读；
@@ -71,6 +74,7 @@ object ApprovalTier {
      */
     val SMART_ALLOW_GROUPS: Set<String> = setOf(
         ApprovalGrouping.GROUP_UI_ACTION,
+        ApprovalGrouping.GROUP_UI_READ,
         ApprovalGrouping.GROUP_DEVICE_OUTPUT,
         ApprovalGrouping.GROUP_FILE_WRITE,
         ApprovalGrouping.GROUP_GIT_READ,
@@ -106,7 +110,7 @@ object ApprovalTier {
         STRICT -> "逐步确认：需要确认的操作每次都问，「始终允许」暂不生效"
         // 文案必须把「哪些还会问」写全。旧文案写「界面操作不再弹窗」，用户据此以为
         // 至少能拦住付款，结果只能在转账页按停止——文案与判据必须同源。
-        STANDARD -> "智能审核：普通点击、跑命令、改工作区文件不再问；" +
+        STANDARD -> "智能审核：看屏幕、普通点击、跑命令、改工作区文件不再问；" +
             "转账付款、截图、装应用、推代码、删文件、读短信通知、外发仍会问"
         AUTO -> "完全放权：除不可逆操作（删文件、提权）外都不问；" +
             "不可逆的每次都单独确认"

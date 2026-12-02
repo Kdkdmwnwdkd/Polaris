@@ -21,6 +21,7 @@ FACADE="app/src/main/java/com/beichen/polaris/ui/SettingsFacade.kt"
 SCREEN="app/src/main/java/com/beichen/polaris/ui/SettingsScreen.kt"
 SCOPE="core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt"
 WORDS="core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt"
+CATALOG="core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt"
 
 PASS=0
 FAIL=0
@@ -75,6 +76,14 @@ else
     pass "第 2 档不放行外发组"
 fi
 
+# 读屏与截图必须分属两组：共用一组时，第 2 档要么放行截图（银行页进模型），
+# 要么每轮看屏幕都弹一张「ui_tree / {}」的空卡片（真机 2026-12-02）。
+if grep -q 'CatalogTool("ui_tree", "ui", Capability.DANGEROUS, Approval.UI_READ)' "$CATALOG"; then
+    pass "ui_tree 归读屏组（只读，与截图分开）"
+else
+    fail "ui_tree 没归 UI_READ —— 与截图共用一组会让第 2 档不是多弹窗就是放行截图"
+fi
+
 echo "== 静态：接线 =="
 has "设置项存在" "$CONFIG" "approval_tier"
 has "配置层坏值出口指向 normalize" "$CONFIG" "ApprovalTier.normalize"
@@ -104,6 +113,7 @@ package com.beichen.polaris.core.agent
 object ApprovalGrouping {
     const val GROUP_UI_ACTION = "ui_action"
     const val GROUP_UI_DESTRUCTIVE = "ui_destructive"
+    const val GROUP_UI_READ = "ui_read"
     const val GROUP_UI_SCREENSHOT = "ui_screenshot"
     const val GROUP_APP_MANAGE = "app_manage"
     const val GROUP_FILE_WRITE = "file_write"
@@ -137,6 +147,7 @@ ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_F
 ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_APP_MANAGE, true, false) == false, "智能审核：应用装卸仍问")
 ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_GIT_WRITE, true, false) == false, "智能审核：GitHub 提交仍问")
 ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_NETWORK, true, false) == false, "智能审核：外发仍问")
+ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_READ, true, false) == true, "智能审核：读屏不问（只读，本机 OCR）")
 ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_SCREENSHOT, true, false) == false, "智能审核：截图仍问（App 级隐身未做）")
 ok(ApprovalTier.shouldSkipDialog(ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, true, false) == false, "智能审核：转账必问")
 

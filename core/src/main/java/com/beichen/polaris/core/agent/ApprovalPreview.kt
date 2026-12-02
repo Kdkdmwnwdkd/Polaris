@@ -73,11 +73,33 @@ object ApprovalPreview {
      * **逐字节不变**（批处理之外的行为零改动）。
      */
     fun of(toolName: String, args: JsonObject, limit: Int = DEFAULT_LIMIT): String {
-        val human = if (toolName == BATCH_TOOL) batchSummary(args) else null
+        val human = if (toolName == BATCH_TOOL) batchSummary(args) else simpleSummary(toolName, args)
         return of(human ?: args.toString(), limit)
     }
 
     private const val BATCH_TOOL = "ui_batch"
+
+    /**
+     * 单步工具的人话摘要（2026-12-02）。
+     *
+     * 起因是真机截图：第 2 档下 `ui_tree` 弹出的卡片正文只有一个 `{}`——
+     * 参数本来就是空的。用户看到的是一张「确认执行危险操作 / ui_tree / {}」，
+     * 除了工具名什么都不含。这种卡片只能盲点允许，于是每次看屏幕都白问一次。
+     *
+     * 只覆盖**参数本身不含信息**的几种情形，其余工具原样走 JSON：
+     * 编不出准确摘要的时候宁可难看，也不要在用户按下允许前给他一句猜的。
+     */
+    private fun simpleSummary(toolName: String, args: JsonObject): String? = when (toolName) {
+        // 只读，且不改动屏幕。把「只读」写出来，用户才知道这一步按下去不会动他的东西。
+        "ui_tree" -> if (args.isEmpty()) "读取当前屏幕上的文字与控件（只读，不改动屏幕）" else null
+        "ui_screenshot" -> if (args.isEmpty()) "截取当前屏幕画面（会看到屏幕上的全部内容）" else null
+        "ui_tap", "ui_click" -> {
+            val x = (args["x"] as? JsonPrimitive)?.contentOrNull
+            val y = (args["y"] as? JsonPrimitive)?.contentOrNull
+            if (x != null && y != null) "点击屏幕上的 ($x, $y)" else null
+        }
+        else -> null
+    }
 
     /**
      * 把 `{"steps":[{"action":"tap","x":540,"y":320},…]}` 翻成

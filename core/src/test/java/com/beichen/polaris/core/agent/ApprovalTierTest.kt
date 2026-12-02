@@ -68,6 +68,27 @@ class ApprovalTierTest {
     }
 
     @Test
+    fun `读屏放行、截图仍问`() {
+        // 2026-12-02 拆分。真机证据：两者共用一组时，第 2 档每轮第一次看屏幕都弹一张
+        // 「ui_tree / {}」——参数空、卡片无信息量，用户只能盲点允许。
+        // 拆开的判据是「只读文本 vs 整屏像素」，不是风险高低：读屏是本机 OCR，不出设备。
+        assertTrue(
+            "读屏只读，第 2 档不该每轮弹一次",
+            ApprovalTier.shouldSkipDialog(
+                ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_READ,
+                memorizable = true, sessionAllowed = false
+            )
+        )
+        assertFalse(
+            "截图会看到整屏（含密码框与余额），第 2 档仍要问",
+            ApprovalTier.shouldSkipDialog(
+                ApprovalTier.STANDARD, ApprovalGrouping.GROUP_UI_SCREENSHOT,
+                memorizable = true, sessionAllowed = false
+            )
+        )
+    }
+
+    @Test
     fun `STANDARD 高风险组必须弹窗`() {
         val highRisk = listOf(
             destructive,
