@@ -73,6 +73,9 @@ SOURCES=(
   "$SRC/ui/GenerationRunController.kt"
   # 2026-11-26：过程流聚合（思考与工具交错）拆成无 Compose 依赖的纯逻辑文件，才编得动。
   "$SRC/ui/TraceFlow.kt"
+  # 2026-12-03：TraceFlow 的摘要先过意图回声。它是纯 Kotlin（只用 kotlinx-serialization，
+  # 上面的 RUNTIME 已带），不列进来会以 `unresolved reference: IntentEcho` 红在这里。
+  "$SRC_CORE/core/agent/IntentEcho.kt"
 )
 for f in "${SOURCES[@]}" "$HARNESS"; do
   [ -f "$f" ] || { echo "FAIL 缺少源文件 $f（无法判定，视为失败）"; exit 1; }

@@ -2,6 +2,7 @@ package com.beichen.polaris.ui
 
 import com.beichen.polaris.core.ToolCall
 import com.beichen.polaris.core.UiItem
+import com.beichen.polaris.core.agent.IntentEcho
 
 /**
  * 「过程流」的聚合：把一串 UiItem 压成按发生顺序排好的步骤。
@@ -324,7 +325,10 @@ private fun toolState(t: UiItem.Tool): TraceState = when {
 
 private fun toolStep(t: UiItem.Tool): TraceStep = TraceStep(
     title = t.call.name,
-    summary = summarizeCall(t.call),
+    // 意图回声优先：标题留着工具名（开发要靠它 grep），摘要说人话（用户要靠它判断）。
+    // 回声返回 null 的两类——看一眼就走的工具、坏 JSON——回落到原来的取值逻辑，
+    // 而不是把摘要空着：宁可显示 `933`，也不要一行空白让人以为卡住了。
+    summary = IntentEcho.lineOf(t.call.name, t.call.arguments.toString()) ?: summarizeCall(t.call),
     detail = buildString {
         append("入参\n")
         append(t.call.arguments.toString())

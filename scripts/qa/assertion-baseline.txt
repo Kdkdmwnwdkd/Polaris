@@ -139,4 +139,13 @@ text scripts/qa/run-local-param-input-verification.sh 9
 #   ② 包名优先级是否仍收敛在 pickPkg 一处（纯函数本身已有 3 条 JUnit 行为断言）；
 #   ③ 审批日志是否真的用了 describeForeground()（格式有 3 条 JUnit）。
 # 能从行为侧验的都已经在 app/src/test 里验了；剩下的只能看源码里有没有这句调用。
-text __TOTAL__ 1751
+
+# 2026-12-03 新增 run-intent-echo-verification.sh，登记 2 条（总量 1751 → 1753）：
+# 意图回声的其余判据全是行为断言（真编译 IntentEcho.kt，真调用 10 条边界），
+# 只剩两条没有可调用的对象——「主界面到底有没有用上它」：
+#   ① TraceFlow 的摘要是否优先取 IntentEcho.lineOf（不接 = 用户看到的还是 `ui_tap / 933`）；
+#   ② 回声返回 null 时是否回落到原来的参数取值（不回落 = 摘要空白，看起来像卡住）。
+# 这两条都在调用点上，TraceFlow 依赖 Compose 无法在 JVM 里真跑，
+# 所以只能看源码。**不是**拿文本断言冒充行为断言。
+text scripts/qa/run-intent-echo-verification.sh 2
+text __TOTAL__ 1753
