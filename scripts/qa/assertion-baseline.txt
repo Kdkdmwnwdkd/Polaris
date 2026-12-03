@@ -148,4 +148,11 @@ text scripts/qa/run-local-param-input-verification.sh 9
 # 这两条都在调用点上，TraceFlow 依赖 Compose 无法在 JVM 里真跑，
 # 所以只能看源码。**不是**拿文本断言冒充行为断言。
 text scripts/qa/run-intent-echo-verification.sh 2
-text __TOTAL__ 1753
+# 2026-12-03 新增 run-memory-export-verification.sh，登记 4 条（总量 1753 → 1757）：
+# 导出行为本身是真编真跑（MemoryExport.kt 原样编译，9 条边界：空库/特殊字符/多行/
+# 置顶与倒序/失效标注/时区/文件名/一万条），这 4 条静态断言测的是**接线**——
+# 「MemoryScreen 有没有真的调 toMarkdown、走的是不是 Markdown 文件通道、
+# 空库有没有拦」：MemoryExport 全对但按钮接错，用户点下去毫无反应且没有报错，
+# 只有看调用点才能发现。MemoryScreen 依赖 Compose，JVM 起不来，无法行为断言。
+text scripts/qa/run-memory-export-verification.sh 4
+text __TOTAL__ 1757
