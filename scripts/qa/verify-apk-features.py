@@ -170,7 +170,9 @@ POOL_GROUPS = {
     ],
     "W19 稳定性收尾（pool 池条目精确匹配）": [
         ("诊断包导出器", "Lcom/beichen/polaris/core/DiagnosticsExporter;"),
-        ("MCP 注册就绪信号字段", "mcpReady"),
+        # 2026-12-04：就绪闸门从 VM 的 `mcpReady` 搬进 McpToolsController（字段名 `ready`）。
+        # 锚类描述符而不是私有字段名：字段名是内部实现，类在包内才是「这层还在」的证据。
+        ("MCP 工具同步控制器", "Lcom/beichen/polaris/mcp/McpToolsController;"),
         ("MCP 超时失败码", "mcp_timeout"),
     ],
     "W20 精确编辑+网页搜索（pool 池条目精确匹配）": [

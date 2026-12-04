@@ -135,9 +135,8 @@ import com.beichen.polaris.core.workspace.FileBackupStoreFactory
 import com.beichen.polaris.core.workspace.WorkspacePaths
 import com.beichen.polaris.core.workspace.WorkspaceStore
 import com.beichen.polaris.core.agent.TodoStore
-import com.beichen.polaris.core.mcp.ClientMcpToolLoader
 import com.beichen.polaris.core.mcp.McpServerStore
-import com.beichen.polaris.core.mcp.McpToolBinder
+import com.beichen.polaris.mcp.McpToolsController
 import com.beichen.polaris.workflow.Workflow
 import com.beichen.polaris.workflow.WorkflowScheduler
 import com.beichen.polaris.workflow.WorkflowStore
@@ -164,7 +163,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -187,13 +185,6 @@ import java.util.UUID
  * UI 与业务的唯一桥梁：持有注册表、Agent 循环与配置，对外只暴露 StateFlow。
  * 业务规则（工具注册、循环策略、Skill 接入）都在这里组装，Compose 只负责渲染。
  */
-
-
-/** W-14：单台 MCP 服务器最多接入的工具数（工具描述要进系统提示，不能无限扩张）。 */
-private const val MCP_MAX_TOOLS_PER_SERVER = 30
-
-/** W-14：全部 MCP 服务器合计的工具上限（超出部分不注册，日志会记录实际接入数）。 */
-private const val MCP_MAX_TOOLS_TOTAL = 60
 
 /** W-28：@提及文件的单文件/总量上限（字符）。 */
 private const val MENTION_PER_FILE_LIMIT = 8_000
@@ -704,12 +695,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** MCP 服务器清单（W-14）：对话启动后按 enabled 列表批量连接并注册工具。 */
     private val mcpServerStore = McpServerStore(app)
 
-    /**
-     * MCP 注册完成信号（W-19）：启动是异步的，首条消息若抢在注册前发出，
-     * 模型会看不到这些工具。send() 最多等 8 秒，超时照常跑（不卡用户）。
-     */
-    private val mcpReady = CompletableDeferred<Unit>()
-
     /** 任务清单存储（W-14）：按会话隔离。 */
     private val todoStore = TodoStore(File(app.filesDir, "todos.json"))
 
@@ -785,12 +770,15 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         )
     )
 
-    /** R-07：MCP 工具同步器（可回卷）。必须声明在 [registry] 之后：属性按声明序初始化。 */
-    private val mcpBinder = McpToolBinder(
+    /**
+     * R-07：MCP 工具同步与「首条消息等待」闸门。必须声明在 [registry] 之后：
+     * 属性按声明序初始化。同步语义、异步时机、超时放行都在 [McpToolsController] 里。
+     */
+    private val mcpTools = McpToolsController(
+        scope = viewModelScope,
         registry = registry,
-        loader = ClientMcpToolLoader(),
-        maxToolsPerServer = MCP_MAX_TOOLS_PER_SERVER,
-        maxToolsTotal = MCP_MAX_TOOLS_TOTAL
+        loadServers = { mcpServerStore.load() },
+        log = { AgentLogger.i("MCP", it) }
     )
 
     /** JS 执行引擎（Rhino，纯 Java 无需 NDK）；初始化失败则降级为仅 prompt 形态。 */
@@ -1263,29 +1251,11 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     }
 
     /**
-     * R-07：把 MCP 配置的现状同步进工具表——新增的装上，被停用/删除的撤掉，改地址的重连。
-     * 同步语义（该撤谁）在 `McpToolSync.kt`，那边是纯函数、有行为断言；这里只负责读配置 +
-     * 起协程 + 记一条日志。异步且失败不抛：服务器挂了不能让 App 启动失败。
-     * 每台最多 [MCP_MAX_TOOLS_PER_SERVER] 个、总量 [MCP_MAX_TOOLS_TOTAL] 个（工具描述要进
-     * 系统提示）；只连 enabled 的服务器。调用时机：启动一次 + MCP 页增删改后回调一次；
-     * binder 内有互斥锁，重复调用幂等。
+     * R-07：把 MCP 配置的现状同步进工具表。调用时机：启动一次 + MCP 页增删改后回调一次。
+     * 异步、失败不抛、重复调用幂等——细节见 [McpToolsController.refresh]。
      */
     fun refreshMcpTools() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val servers = runCatching { mcpServerStore.load() }.getOrDefault(emptyList())
-                val r = mcpBinder.sync(servers)
-                if (r.installed > 0 || r.revoked > 0 || r.failed.isNotEmpty()) {
-                    AgentLogger.i(
-                        "MCP",
-                        "工具同步：+${r.installed} -${r.revoked}，在用 ${r.total}，失败 ${r.failed.size}"
-                    )
-                }
-            } finally {
-                // 无论成功/失败/没配置，都要放行首条消息的等待
-                if (!mcpReady.isCompleted) mcpReady.complete(Unit)
-            }
-        }
+        mcpTools.refresh()
     }
 
     /**
@@ -2330,9 +2300,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                     )
                 )
                 // W-19：MCP 工具启动后异步注册；首条消息最多等 8 秒，避免模型看不到 MCP 工具。
-                if (!mcpReady.isCompleted) {
-                    withTimeoutOrNull(8_000) { mcpReady.await() }
-                }
+                mcpTools.awaitReady()
                 // Hotfix2：用户消息立即上屏；工具调用过程由 handleAgentEvent 实时渲染
                 // （执行中卡 → 终态卡）；最终历史只补文本回答，工具卡按 call.id 去重
                 val userItem = userBubbleItem(text, images, files.map { it.name }, System.currentTimeMillis())
