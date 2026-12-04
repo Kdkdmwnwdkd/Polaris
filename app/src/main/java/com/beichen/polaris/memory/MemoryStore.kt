@@ -799,7 +799,11 @@ class MemoryStore(private val dir: File) {
         return sb.toString()
     }
 
-    private companion object {
+    /**
+     * 内部常量对同模块测试开放（`internal`）：容量上限与截断长度是**判据的一部分**，
+     * 测试里再抄一份 500，改常量时测试会继续绿——那正是最坏的一种绿。
+     */
+    internal companion object {
         const val MAX_ITEMS = 500
         /** 单条记忆内容上限（超出截断），防止超长文本挤爆检索打分与提示词预算。 */
         const val MAX_CONTENT_CHARS = 2000
