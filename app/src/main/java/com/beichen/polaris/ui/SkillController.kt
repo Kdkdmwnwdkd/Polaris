@@ -57,6 +57,13 @@ internal class SkillController(
      */
     internal val importRepo = ImportedSkillRepository(app)
 
+    /*
+     * 两个字段都是 `@Volatile`：写发生在主线程（`reload` 跟着 viewModelScope 走），
+     * 读发生在工具执行线程（技能脚本通过 ToolAssembler 的回调取快照）。
+     * 引用赋值本身原子，但没有 happens-before 时读线程可能一直看到旧的 List——
+     * 「刚装的插件脚本里看不到」这种偶发问题，查起来要命。
+     */
+
     /** 已导入技能 id 集合：用于按来源路由资源配置（imported 读 filesDir，否则读 assets）。 */
     @Volatile
     private var imported: Set<String> = emptySet()
