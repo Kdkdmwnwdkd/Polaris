@@ -88,7 +88,10 @@ echo "[W] 接线"
 FACADE=app/src/main/java/com/beichen/polaris/ui/MarketFacade.kt
 MARKET_UI=app/src/main/java/com/beichen/polaris/ui/SkillMarketScreen.kt
 SKILLS_UI=app/src/main/java/com/beichen/polaris/ui/SkillsScreen.kt
-VM=app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt
+# 2026-12-04：技能装载与 SkillUiInfo 构造搬进 SkillController（VM 只剩转发）。
+# 断言的语义不变，只是跟着代码走——它守的是「UI 数据由 manifest 算出来」，
+# 不是「这行必须写在 ChatViewModel 里」。
+VM=app/src/main/java/com/beichen/polaris/ui/SkillController.kt
 
 # W1：确认必须发生在落盘之前。若 installZip 在设置 pending 之前，用户点「安装」
 # 那一刻包已经解压完了，确认框只是个事后通知。

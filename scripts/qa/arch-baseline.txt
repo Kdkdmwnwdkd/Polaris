@@ -198,7 +198,17 @@
 # 为什么必须留在这：方法要同时摸到 composer、暂存槽与瞬时提示通道，三者的 owner 都在本类。
 # 交接本身（handoffAttachments）已抽成纯 JVM 函数，VM 只剩一行调用 + 一行提示；
 # 再往下搬就只能把提示文案塞进纯状态类——那会毁掉它「零 Android、零文案」换来的可测性。
-lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 3245
+# 2026-12-04 **下调**（3245 → 3121，第七批：技能库拆出 SkillController）：
+# 触发点同上一次：3244/3245，只剩 1 行。上一批之后新加的三个功能（敏感应用拦截、
+# 意图回声、记忆导出）全部没碰这个文件——说明拆分方向对；真正卡住的是「技能中心
+# 想再多展示一行」这种正当需求也进不去。
+# 本轮只搬不改：装载（assets + filesDir）、导入/卸载/脚本授权、skillInfos 与
+# importStatus、以及 `fields`/`skills` 两刀启动分段，整块进 SkillController（236 行）。
+# VM 只剩 9 行转发 + 一段说明（为什么注入 fetchPackage 而不是把市场传进来：两边互持就成环）。
+# 顺带清掉 7 个因此失效的 import；市场与工具装配改为拿同一个仓库实例与同一份快照——
+# 「两个 ImportedSkillRepository 各读各的目录」正是这类拆分最容易引入的分裂。
+# 剩 3121 行，仍是上限的两倍：下一批该拆 MCP 工具刷新（~170 行）与模型配置族。
+lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 3121
 # 2026-11-14 重记（ChatScreen +45）：语音输入的能力预检与编排。
 # 增量分布：
 #   ① 能力预检：约 12 行（含 8 行注释）。系统识别页一旦弹出，用户就进入了一个

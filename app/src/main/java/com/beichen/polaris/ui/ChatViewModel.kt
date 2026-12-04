@@ -86,23 +86,16 @@ import com.beichen.polaris.skill.JsEngine
 import com.beichen.polaris.skill.ModelConfig
 import com.beichen.polaris.skill.RhinoJsEngine
 import com.beichen.polaris.skill.SkillExecutor
-import com.beichen.polaris.skill.SkillDeclarations
 import com.beichen.polaris.skill.SkillLoader
-import com.beichen.polaris.skill.ImportedSkillRepository
-import com.beichen.polaris.skill.SkillManifest
-import com.beichen.polaris.skill.SkillPackage
 import com.beichen.polaris.core.job.JobNotifier
 import com.beichen.polaris.core.job.JobRunner
 import com.beichen.polaris.core.job.JobStore
 import com.beichen.polaris.tools.LoadSkillLogic
 import java.io.IOException
 import okhttp3.Request
-import com.beichen.polaris.skill.CapabilityRegistry
-import com.beichen.polaris.skill.policyFor
 import com.beichen.polaris.skill.market.MarketInstallPreview
 import com.beichen.polaris.skill.market.MarketSource
 import com.beichen.polaris.skill.market.MarketUiItem
-import com.beichen.polaris.skill.checkCapabilityGate
 import com.beichen.polaris.memory.MemoryItem
 import com.beichen.polaris.audio.AudioGraph
 import com.beichen.polaris.core.voice.Activity
@@ -442,30 +435,32 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 当前设备上下文快照（L4 主动感知）：供自动化页展示 Agent 实时感知到的手机状态。 */
     override val deviceContext: StateFlow<DeviceContext> get() = permissionFacade.deviceContext
 
-    /** 导入技能仓库（L7）：从 URL / 本机 zip / 内置示例导入到 filesDir/skills/imported。 */
-    private val importRepo = ImportedSkillRepository(app)
+    /* ------------------- L7/L5 技能库（第六批拆出 SkillController） ------------------- */
 
-    /** 已导入技能 id 集合：用于按来源路由资源配置（imported 读 filesDir，否则读 assets）。 */
-    private var importedIds: Set<String> = emptySet()
+    /**
+     * 技能库整块搬进 [SkillController]：装载（assets + filesDir）、导入/卸载/脚本授权、
+     * 技能中心要的 [skillInfos] 与 [importStatus]，都在那边。这里只留 override 转发。
+     *
+     * 注 [fetchPackage] 而不是把市场传进来：URL 取包必须走市场那条（协议白名单 +
+     * 8MB 上限 + 超时），而市场装完插件又要回调技能刷新——两边直接互持就成环。
+     * 两个回调把环断开，且「谁依赖谁」在签名上一眼可见。
+     *
+     * lambda 在**调用时**才求值，那时 `market` 早已初始化（它声明在本字段之后），
+     * 没有初始化顺序问题；这一点与 11-09 那次 NPE（facade 早于字段就绪）的区别是
+     * 这里没有协程在构造期间抢跑。
+     */
+    private val skillsCtl = SkillController(
+        app = app,
+        scope = viewModelScope,
+        fetchPackage = { url -> market.fetchPackage(url) },
+        startup = startup,
+    )
 
-    /** 技能快照 = 内置（assets）+ 已导入（filesDir），随导入/卸载/授权动态刷新。 */
-    private var skillsSnapshot: List<SkillManifest> = buildInitialSkills()
+    /** 技能中心卡片（含 L5 安全策略摘要）。 */
+    override val skillInfos: StateFlow<List<SkillUiInfo>> get() = skillsCtl.skillInfos
 
-    /** 首次构建技能列表：合并 assets 内置技能与 filesDir 已导入技能。 */
-    private fun buildInitialSkills(): List<SkillManifest> {
-        startup.mark("fields") // 口径：切掉 368~552 行的字段初始化，别把它算进「技能装载」
-        val imported = importRepo.loadImported(app)
-        importedIds = imported.map { it.id }.toSet()
-        return (SkillLoader.loadAll(app) + imported).also { startup.mark("skills") }
-    }
-
-    /** UI 用技能信息（含安全策略摘要）：让 L5 全局能力门「看得见」。 */
-    private val _skillInfos = MutableStateFlow(computeSkillInfos())
-    override val skillInfos: StateFlow<List<SkillUiInfo>> = _skillInfos.asStateFlow()
-
-    /** 导入/卸载操作的状态提示（Toast 式文本）；reload 不改变它（保留上次提示）。 */
-    private val _importStatus = MutableStateFlow<String?>(null)
-    override val importStatus: StateFlow<String?> = _importStatus.asStateFlow()
+    /** 导入/卸载的一次性提示；reload 不清它。 */
+    override val importStatus: StateFlow<String?> get() = skillsCtl.importStatus
 
     /* ------------------------- W-48 插件市场（3.1 拆出 MarketFacade） ------------------------- */
 
@@ -474,10 +469,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      * （刷新/增删源/装/卸）都在那边，这里只留 override 转发——契约一行没动，
      * 页面拿到的仍是同一个接口。
      *
-     * 与 VM 的全部接触面就三个注入点：已装列表（importRepo）、装/卸后刷新技能快照
-     * （::reloadSkills）、协程作用域。市场不知道会话与工具表的存在。
+     * 与 VM 的全部接触面就三个注入点：已装列表（技能库的仓库实例，同一个对象）、
+     * 装/卸后刷新技能快照（skillsCtl.reload）、协程作用域。
      */
-    private val market = MarketFacade(app, importRepo, viewModelScope, ::reloadSkills, startup)
+    private val market: MarketFacade = MarketFacade(app, skillsCtl.importRepo, viewModelScope, skillsCtl::reload, startup)
 
     /** 已配置的市场源（含顺序即用户添加顺序）。 */
     override val marketSources: StateFlow<List<MarketSource>> get() = market.marketSources
@@ -518,29 +513,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 卸载一个已装插件（只删本地目录，市场列表保留该条目）。 */
     override fun uninstallMarketPlugin(id: String) = market.uninstallMarketPlugin(id)
 
-    /** 由 skillsSnapshot 计算技能中心卡片数据（L5 安全策略摘要）。 */
-    private fun computeSkillInfos(): List<SkillUiInfo> = skillsSnapshot.map { sk ->
-        val policy = policyFor(sk.trust)
-        SkillUiInfo(
-            id = sk.id,
-            name = sk.name,
-            description = sk.description ?: "",
-            trust = sk.trust,
-            isImported = sk.id in importedIds,
-            isScript = sk.entry != null,
-            allowScript = policy.allowScript,
-            maxCapability = policy.maxCapability.name,
-            tools = sk.tools.map { t ->
-                SkillToolInfo(
-                    name = t,
-                    capability = CapabilityRegistry.cap(t).name,
-                    allowed = checkCapabilityGate(t, sk.trust) == null
-                )
-            },
-            declaration = SkillDeclarations.of(sk.net_hosts, sk.entry, sk.tools)
-        )
-    }
-
     /** L8 运行日志落盘目录：filesDir/logs/agent-<yyyyMMdd>.log（core 内部异步写盘）。 */
     private val logDir = File(app.filesDir, "logs")
 
@@ -569,7 +541,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         context = app,
         scope = viewModelScope,
         switchToLocalProvider = ::useLocalProvider,
-        onStatus = { _importStatus.value = it },
+        onStatus = { skillsCtl.setStatus(it) },
     )
 
     /** 连接测试与日志要读这两个，故保留同名只读视图，避免把存储细节再抄一遍。 */
@@ -829,8 +801,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         registry = registry,
         workspace = workspace,
         jsEngine = jsEngine,
-        readBody = { sk -> if (sk.id in importedIds) SkillLoader.readImportedBody(app, sk) else SkillLoader.readSkillBody(app, sk) },
-        readEntry = { sk -> if (sk.id in importedIds) SkillLoader.readImportedEntry(app, sk) else SkillLoader.readEntry(app, sk) }
+        readBody = { sk -> if (sk.id in skillsCtl.importedIds()) SkillLoader.readImportedBody(app, sk) else SkillLoader.readSkillBody(app, sk) },
+        readEntry = { sk -> if (sk.id in skillsCtl.importedIds()) SkillLoader.readImportedEntry(app, sk) else SkillLoader.readEntry(app, sk) }
     )
 
     init {
@@ -860,13 +832,13 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // （技能脚本通过它调工具），所以不可能和 52 个内建工具一起注册。
         ToolAssembler.attachSkillTools(
             registry,
-            skills = { skillsSnapshot },
+            skills = { skillsCtl.snapshot() },
             executor = skillExecutor,
             download = { url -> downloadSkillZip(url) },
-            install = { bytes -> importRepo.installZip(bytes) },
-            uninstall = { id -> importRepo.uninstall(id) },
-            importedIds = { importedIds },
-            onChanged = { reloadSkills() },
+            install = { bytes -> skillsCtl.install(bytes) },
+            uninstall = { id -> skillsCtl.removeInstalled(id) },
+            importedIds = { skillsCtl.importedIds() },
+            onChanged = { skillsCtl.reload() },
         )
         // 同步总开关到桥；并把服务连接变化回写到 UI 状态流
         AutomationBridge.enabled = automationPrefs.enabled
@@ -2012,7 +1984,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun clearMemory() = memoryFacade.clearMemory()
 
     /** 复用 importStatus 展示一次性提示（如“已复制到剪贴板”）。 */
-    fun setImportStatus(msg: String) { _importStatus.value = msg }
+    fun setImportStatus(msg: String) = skillsCtl.setStatus(msg)
 
     /** 功能四（P0-2）：待发图片（只读投影；状态与写入口在 [ComposerState]）。 */
     override val pendingImages: StateFlow<List<String>> get() = composer.pendingImages
@@ -2823,115 +2795,20 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      */
     override fun setConversationPinned(id: String, pinned: Boolean) = editor.setPinned(id, pinned)
 
-    // —— L7 技能导入 / 卸载 / 授权 ——
+    // —— L7 技能导入 / 卸载 / 授权（实现与状态都在 SkillController） ——
 
-    /** 从 URL 下载 zip 并导入；网络 IO 放 Dispatchers.IO。 */
-    override fun importFromUrl(url: String) {
-        viewModelScope.launch {
-            val result = runCatching {
-                // 审计 F10：原先 `URL(url).openStream().readBytes()` 无上限（OOM 抓不住、直接崩进程）、
-                // 无超时、且绕开统一 HTTP 客户端。改走市场那条：协议白名单 + 8MB + 20s/60s。
-                val bytes = market.fetchPackage(url).getOrThrow()
-                importRepo.installZip(bytes).getOrThrow()
-            }.onFailure { if (it is CancellationException) throw it }
-            // onFailure 里重抛取消：`withContext` 是挂起点，ViewModel 销毁/用户离开时抛的是
-            // CancellationException。旧写法把它吞进 result.isFailure，于是「取消」被写成
-            // 「⚠️ 导入失败」，且协程以成功态结束（结构上也不算取消）。
-            if (result.isFailure) {
-                _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
-        }
-    }
+    override fun importFromUrl(url: String) = skillsCtl.importFromUrl(url)
 
-    /** 载入内置示例技能（无网络演示）。 */
-    override fun importDemo() {
-        viewModelScope.launch {
-            val result = runCatching {
-                importRepo.installZip(ImportedSkillRepository.demoZipBytes()).getOrThrow()
-            }
-            if (result.isFailure) {
-                _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
-        }
-    }
+    override fun importDemo() = skillsCtl.importDemo()
 
-    /** 从本机选择的 zip 文件字节导入。 */
-    fun importFromFile(bytes: ByteArray) {
-        viewModelScope.launch {
-            val result = runCatching {
-                importRepo.installZip(bytes).getOrThrow()
-            }
-            if (result.isFailure) {
-                _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
-        }
-    }
+    fun importFromFile(bytes: ByteArray) = skillsCtl.importFromFile(bytes)
 
-    /**
-     * 从 SAF 选择的 Uri 导入 zip：文件读取放 Dispatchers.IO，绝不在主线程读字节。
-     * @param uri 来自 ActivityResultContracts.GetContent() 的内容 Uri。
-     */
-    override fun importFromUri(uri: Uri) {
-        viewModelScope.launch {
-            val result = runCatching {
-                // 审计 F10：content:// 常无 Content-Length，必须边读边计数；`readBytes()` 会整份铺进内存。
-                val stream = app.contentResolver.openInputStream(uri)
-                    ?: throw IllegalArgumentException("无法读取所选文件")
-                val bytes = withContext(Dispatchers.IO) { stream.use { SkillPackage.readCapped(it, "所选文件") } }
-                importRepo.installZip(bytes).getOrThrow()
-            }.onFailure { if (it is CancellationException) throw it }
-            if (result.isFailure) {
-                _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
-        }
-    }
+    override fun importFromUri(uri: Uri) = skillsCtl.importFromUri(uri)
 
-    /** 卸载指定技能（仅导入来源）；失败时给出明确提示，不谎报成功。 */
-    override fun uninstallSkill(id: String) {
-        viewModelScope.launch {
-            val ok = importRepo.uninstall(id)
-            if (!ok) {
-                _importStatus.value = "⚠️ 卸载失败：$id"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "🗑️ 已卸载：$id"
-        }
-    }
+    override fun uninstallSkill(id: String) = skillsCtl.uninstall(id)
 
-    /**
-     * 设置某技能的脚本授权（allow=true → 运行时 packaged，false → imported）。
-     * 授权状态由仓库落 SharedPreferences，不再改写 skill.json。
-     */
-    override fun setScriptAuthorization(id: String, allow: Boolean) {
-        viewModelScope.launch {
-            val ok = importRepo.setScriptAuthorization(id, allow)
-            if (!ok) {
-                _importStatus.value = "⚠️ 操作失败：$id"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = if (allow) "✅ 已授权脚本：$id" else "✅ 已撤销脚本授权：$id"
-        }
-    }
-
-    /** 重新加载技能快照并刷新 skillInfos；不改变 importStatus。 */
-    private fun reloadSkills() {
-        skillsSnapshot = buildInitialSkills()
-        _skillInfos.value = computeSkillInfos()
-    }
+    override fun setScriptAuthorization(id: String, allow: Boolean) =
+        skillsCtl.setScriptAuthorization(id, allow)
 
     /** W-29：把自定义 body 文本（JSON 对象）解析成 map；非法/空返回空（不阻断请求）。 */
     private fun parseCustomBody(raw: String): Map<String, JsonElement> {

@@ -155,4 +155,8 @@ text scripts/qa/run-intent-echo-verification.sh 2
 # 空库有没有拦」：MemoryExport 全对但按钮接错，用户点下去毫无反应且没有报错，
 # 只有看调用点才能发现。MemoryScreen 依赖 Compose，JVM 起不来，无法行为断言。
 text scripts/qa/run-memory-export-verification.sh 4
-text __TOTAL__ 1757
+# 2026-12-04 技能库拆分：19 条都是「谁还在自己装技能 / 转发有没有断」，
+# 该域第一行就要 Application，JVM harness 起不来，没有行为可调。
+# 这类断言的价值不在精确，而在「拆分后没人把第二个装载点加回来」——它守的是结构回潮。
+text scripts/qa/run-skill-controller-verification.sh 19
+text __TOTAL__ 1776
