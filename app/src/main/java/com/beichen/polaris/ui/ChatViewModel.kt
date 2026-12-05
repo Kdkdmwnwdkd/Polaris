@@ -35,7 +35,6 @@ import com.beichen.polaris.core.capability.ToolActivationStore
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.StartupMark
 import com.beichen.polaris.core.agent.ConnectivityNetworkRecoveryWaiter
-import com.beichen.polaris.core.ConfigSanitizer
 import com.beichen.polaris.core.ConfigStore
 import com.beichen.polaris.core.CompletionNotifier
 import com.beichen.polaris.core.Consent
@@ -43,8 +42,6 @@ import com.beichen.polaris.core.ConversationRecord
 import com.beichen.polaris.core.DraftStore
 import com.beichen.polaris.core.PromptDeleteResult
 import com.beichen.polaris.core.llm.ProviderCatalog
-import com.beichen.polaris.core.llm.objOrNull
-import com.beichen.polaris.core.llm.primOrNull
 import com.beichen.polaris.core.llm.runCancellable
 import com.beichen.polaris.core.PromptItem
 import com.beichen.polaris.core.PromptStore
@@ -57,10 +54,10 @@ import com.beichen.polaris.core.ConversationSummary
 import com.beichen.polaris.core.ModelProfile
 import com.beichen.polaris.core.AssistantMessage
 import com.beichen.polaris.core.ChatMessage
-import com.beichen.polaris.core.LlmHttpException
 import com.beichen.polaris.core.LLMClient
 import com.beichen.polaris.core.SystemMessage
 import com.beichen.polaris.core.ProviderManager
+import com.beichen.polaris.core.llm.ErrorText
 import com.beichen.polaris.core.llm.KeyPoolRuntime
 import com.beichen.polaris.core.llm.KeyPoolStore
 import com.beichen.polaris.core.AgentEvent
@@ -164,13 +161,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
 import java.io.File
 
 /** `SkillUiInfo` / `SkillToolInfo` 已搬到 SkillUi.kt（纯数据，不必占这个冻结文件的行数）。 */
@@ -2329,80 +2324,13 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     }
 
     /**
-     * 从服务端错误体里只提取「人话」部分：`message`（+ `code`）。
+     * 把底层异常翻译成用户能看懂的中文提示。
      *
-     * 为什么不直接回显整段 JSON：真机实测 401 卡片里那串
-     * `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error",
-     * "code":"invalid_api_key"}}` 占了大半屏，而 429/500 都只有一句话——
-     * 同一类错误三种风格，且 JSON 对普通用户完全不可读。
-     *
-     * 解析失败（上游返回 HTML、空体、非 JSON）时返回空串：宁可不显示，也不把脏数据铺给用户。
+     * 规则（分支顺序、401 里给什么、怎么脱敏）全在 [ErrorText]，那里有 12 条 JVM 判据；
+     * 这里只负责把「当前配置」读出来喂进去。
      */
-    private fun summarizeServerError(body: String): String {
-        if (body.isBlank()) return ""
-        val obj = runCatching { Json.parseToJsonElement(body).objOrNull() }.getOrNull() ?: return ""
-        val err = obj["error"]?.objOrNull()
-        val msg = err?.get("message")?.primOrNull()?.contentOrNull
-            ?: obj["message"]?.primOrNull()?.contentOrNull
-        if (msg.isNullOrBlank()) return ""
-        val code = err?.get("code")?.primOrNull()?.contentOrNull
-        val clean = AgentLogger.sanitize(msg).take(120)
-        return if (code.isNullOrBlank()) clean else "$clean（$code）"
-    }
-
-    /**
-     * 把底层技术异常翻译成面向用户的中文提示。
-     *
-     * 分级依据：[LlmHttpException] 的 HTTP 状态码（鉴权/参数类不可重试，直接给修复建议）；
-     * 其余 IOException 归为网络问题；兜底才回显脱敏后的原始消息，避免泄露 Key 与堆栈。
-     */
-    private fun friendlyMessage(e: Throwable): String {
-        // 本地推理失败：必须先于下面「IOException = 网络问题」的分支。
-        // 本地模型根本不出网，把它翻译成「检查网络连接」只会让人往错方向排查。
-        (e as? com.beichen.polaris.core.llm.local.LocalInferenceException)?.let {
-            return "🧠 ${it.message ?: "本地模型没有返回内容"}"
-        }
-        // LlmHttpException 也是 IOException，必须先于网络分支判断
-        val http = e as? LlmHttpException
-        if (http != null) {
-            return when {
-                http.code == 401 || http.code == 403 -> {
-                    // 401/403：附上能直接定位的信息——实际请求端点、Key 指纹、服务端原因，
-                    // 让用户凭气泡就能判断是「Key 粘贴不全」还是「端点错了」，而不是再去翻日志。
-                    // 指纹只取 head/tail，绝不回显完整 Key。
-                    // 服务端原文只取 message + code（整段 JSON 占半屏且不可读）；URL 在 `/`
-                    // 后插零宽空格，否则窄气泡会把 chat/completions 硬折成两半。
-                    val endpoint = "${ConfigSanitizer.normalizeBaseUrl(modelCtl.config.value.baseUrl)}/chat/completions"
-                    val breakableEndpoint = endpoint.replace("/", "/\u200B")
-                    val finger = keyFingerprint(modelCtl.config.value.apiKey)
-                    val server = summarizeServerError(http.serverBody)
-                    buildString {
-                        append("🔑 API Key 无效或已过期（${http.code}）：请到「模型」页检查 Key 是否正确、是否还有额度")
-                        append("\n\n端点：$breakableEndpoint")
-                        append("\nKey 指纹：$finger")
-                        if (server.isNotBlank()) append("\n服务端：$server")
-                    }
-                }
-                http.code == 429 ->
-                    "⏳ 请求过于频繁（429）：请稍后再试"
-                http.code >= 500 ->
-                    "🔧 模型服务暂时不可用（服务端错误 ${http.code}）：请稍后重试"
-                http.code in 400..499 ->
-                    "⚠️ 请求被拒绝（${http.code}）：请检查 Base URL 与模型名是否填写正确"
-                else ->
-                    "⚠️ 请求失败（${http.code}）：${AgentLogger.sanitize(e.message ?: "未知错误")}"
-            }
-        }
-        if (e is java.net.UnknownHostException ||
-            e is java.net.SocketTimeoutException ||
-            e is java.net.ConnectException ||
-            e is java.io.IOException
-        ) {
-            return "📶 网络不可用或超时：请检查网络连接"
-        }
-        val raw = e.message?.let { AgentLogger.sanitize(it) }?.trim().orEmpty()
-        return if (raw.isBlank()) "⚠️ 出错了：未知错误" else "⚠️ 出错了：$raw"
-    }
+    private fun friendlyMessage(e: Throwable): String =
+        ErrorText.of(e, modelCtl.config.value.baseUrl, modelCtl.config.value.apiKey)
 
     /**
      * W-47：消息列表的唯一追加入口（见 [ConversationProjection.appendItem]）。

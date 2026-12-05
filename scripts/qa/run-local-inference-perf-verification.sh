@@ -21,6 +21,9 @@ LOADER="$ROOT/core/src/main/java/com/beichen/polaris/core/llm/local/LlamaJni.kt"
 CLIENT="$ROOT/core/src/main/java/com/beichen/polaris/core/llm/local/LocalLlamaClient.kt"
 LOOP="$ROOT/core/src/main/java/com/beichen/polaris/core/agent/RealAgentLoop.kt"
 VM="$ROOT/app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt"
+# 2026-12-06：错误文案从 ChatViewModel 搬进 core/llm/ErrorText（第十批），
+# 「本地异常必须先于 IOException 判断」这条契约跟着实现走。
+ERRTEXT="$ROOT/core/src/main/java/com/beichen/polaris/core/llm/ErrorText.kt"
 # P4-1：本地模型参数（含线程数变更 → 作废绑核结论）已搬到 ModelSettings。
 SETTINGS="$ROOT/app/src/main/java/com/beichen/polaris/ui/ModelSettings.kt"
 SETTING="$ROOT/core/src/main/java/com/beichen/polaris/core/llm/local/LocalLlamaSetting.kt"
@@ -112,7 +115,7 @@ echo "[5/10] 失败不许静默（真机「发了消息没反应」）"
 expect "空输出抛本地推理异常" "$CLIENT" 'LocalInferenceException\('
 expect "空输出前先落 native 诊断" "$CLIENT" 'nativeDiagnostics\(\)'
 expect "本地异常不参与退避重试" "$LOOP" 'LocalInferenceException -> false'
-expect "本地异常不被译成网络提示" "$VM" 'as\? com\.beichen\.polaris\.core\.llm\.local\.LocalInferenceException'
+expect "本地异常不被译成网络提示" "$ERRTEXT" 'as\? LocalInferenceException'
 
 echo "[6/10] 分词预算查询（llama_tokenize 返回负数 = 「需要多少」，不是失败）"
 # 这条是真机上「模型配好了但发不出去」的真凶：第一趟传 nullptr/0 问需求，

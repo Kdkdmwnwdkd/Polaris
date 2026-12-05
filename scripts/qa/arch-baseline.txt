@@ -222,7 +222,22 @@
 # 依赖走 lambda（providerManager / keyPool 声明在本段之后，构造期求值会拿到 null），
 # 持久化与工厂都注入，于是这层零 Android，17 条 JVM 单测能真跑档案语义。
 # 剩 2925 行，仍在 1500 上限的两倍：下一批是批 3 会话列表（ConversationListController）。
-lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 2925
+# 2026-12-06 **再下调**（2925 → 2853，第十批：错误文案拆出 core/llm/ErrorText）：
+# 批 3 会话列表先放一放——`ConversationEditor` 已经在管状态迁移，再套一层「持 StateFlow
+# 的外壳」只是把 `_activeConversationId` 换个前缀读，耦合没少、判据也没多。
+# 真正放着烂的是 `friendlyMessage`：它决定**每一个错误气泡**长什么样（分支顺序、
+# 401 里给端点还是给 Key、服务端原 JSON 上不上屏），却一条断言都没有，
+# 全靠 ChatScreen 里一句「依据是 friendlyMessage 的固定前缀」当契约。
+# 不是行数问题，是**判据缺口**：LocalInferenceException 与 LlmHttpException 都是
+# IOException，分支顺序挪一下照样编译通过，用户却被从「换 Key」指到「查网络」。
+# 搬进 `core/llm/ErrorText`（零 Android：ConfigSanitizer 的 Key 检查与 LogRedaction 都纯），
+# 15 条 JVM 判据钉住：本地不被误诊 / 401 三件套齐全且不回显 Key / 零宽断行 /
+# 429 与 5xx 分档 / 服务端脏数据（HTML、非 JSON、缺 message）不上屏 / 兜底先脱敏。
+# 变异三处（去掉本地分支、401 不带服务端原因、兜底不脱敏）分别由 4 条判据红掉。
+# 顺带 `keyFingerprint` 收成一处：原来 ConnectionProbe 与 401 气泡各算各的，
+# 同一次失败可能显示两种长度——用户会以为是两把 Key。
+# 剩 2853 行。
+lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 2853
 # 2026-11-14 重记（ChatScreen +45）：语音输入的能力预检与编排。
 # 增量分布：
 #   ① 能力预检：约 12 行（含 8 行注释）。系统识别页一旦弹出，用户就进入了一个
