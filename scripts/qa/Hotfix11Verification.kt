@@ -126,13 +126,13 @@ private fun testModelQuickSwitch() {
         // onManage 必须先关弹窗再跳配置页（否则弹窗退场动画期间跳页，视觉闪断）
         assertContains("G9", chat, "showModelSwitch = false")
     }
-    check("G10 VM.switchProfile 同步 _config（切换即生效的根基）") {
-        val fn = vm.substringAfter("fun switchProfile(id: String)")
+    check("G10 switchProfile 同步 _config（切换即生效的根基；2026-12-04 搬进 ModelConfigController）") {
+        val fn = readSource("ui/ModelConfigController.kt").substringAfter("fun switch(id: String)")
         assertContains("G10", fn, "_config.value = target.config")
     }
-    check("G11 VM.switchProfile 落盘 saveProfiles（重启不丢失）") {
-        val fn = vm.substringAfter("fun switchProfile(id: String)")
-        assertContains("G11", fn, "configStore.saveProfiles(_profiles.value, id)")
+    check("G11 switchProfile 落盘 saveProfiles（重启不丢失）") {
+        val fn = readSource("ui/ModelConfigController.kt").substringAfter("fun switch(id: String)")
+        assertContains("G11", fn, "saveProfiles(_profiles.value, id)")
     }
     check("G12 hostOf 域名提取函数存在（去 scheme / 去路径）") {
         assertContains("G12", chat, "internal fun hostOf(baseUrl: String): String")
@@ -1752,13 +1752,14 @@ private fun testProfileProviderDefault() {
     val claude = readSource("core/llm/ClaudeClient.kt")
     val gemini = readSource("core/llm/GeminiClient.kt")
 
-    check("AE1 addProfile：不再继承当前供应商，中性默认 OpenAI 兼容") {
-        assertTrue("AE1 仍继承旧供应商", !vm.contains("providerId = it.providerId"))
-        val fn = vm.substringAfter("fun addProfile(name: String? = null): String")
+    check("AE1 addProfile：不再继承当前供应商，中性默认 OpenAI 兼容（2026-12-04 搬进 ModelConfigController）") {
+        val cfgCtl = readSource("ui/ModelConfigController.kt")
+        assertTrue("AE1 仍继承旧供应商", !cfgCtl.contains("providerId = it.providerId"))
+        val fn = cfgCtl.substringAfter("fun add(name: String?): String")
         assertContains("AE1", fn, "providerId = ProviderCatalog.STYLE_OPENAI")
         // 注释即契约：记录真机反馈与决策理由
         assertContains("AE1", fn, "自动变成那个 deepseek 了")
-        assertContains("AE1", vm, "import com.beichen.polaris.core.llm.ProviderCatalog")
+        assertContains("AE1", cfgCtl, "import com.beichen.polaris.core.llm.ProviderCatalog")
     }
     check("AE2 新建后引导下一步（v4 起改由对话框承载，不再靠 Toast）") {
         // 原实现：addProfile 后弹 Toast「请先选供应商、填 API Key、再点保存」。

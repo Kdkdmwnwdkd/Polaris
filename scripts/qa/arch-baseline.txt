@@ -214,7 +214,15 @@
 # 本来就不该由界面层决定。`mcp/McpToolsController` 零 Android（配置与日志都注入），
 # 6 条单测真跑异步路径：停用即撤 / 连不上也放行 / 配置读崩不崩 / 幂等 / 超时返回。
 # 剩 3089 行；下一批是模型配置族（200–250 行）。
-lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 3089
+# 2026-12-04 **再下调**（3089 → 2925，第九批：模型配置族拆出 ModelConfigController）：
+# 档案表（profiles / activeId / config 三份状态）、增删改切、两个客户端工厂
+# （主模型 / 任务模型）与「记哪个模型」整块搬走，258 行。VM 只剩 5 个转发入口。
+# 拆的理由不是行数，是**状态分裂**：以前「界面切了档案、主循环还在用旧配置」这类事
+# 没有任何一处能拦住——四处各读各的 _config。现在唯一 owner 是控制器。
+# 依赖走 lambda（providerManager / keyPool 声明在本段之后，构造期求值会拿到 null），
+# 持久化与工厂都注入，于是这层零 Android，17 条 JVM 单测能真跑档案语义。
+# 剩 2925 行，仍在 1500 上限的两倍：下一批是批 3 会话列表（ConversationListController）。
+lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 2925
 # 2026-11-14 重记（ChatScreen +45）：语音输入的能力预检与编排。
 # 增量分布：
 #   ① 能力预检：约 12 行（含 8 行注释）。系统识别页一旦弹出，用户就进入了一个
