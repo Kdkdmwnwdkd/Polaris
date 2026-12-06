@@ -64,12 +64,12 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">活文档 · 只改这一份</p>
+<p class="sub">最后更新 2026-12-06 19:05</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
 仓库里不再出现 <code>xxx-2026-11-28.md</code>、<code>xxx-2026-11-29.md</code> 这种按天分裂的文档。</p>
-<p>最后更新：<strong>2026-12-02 09:50</strong>（第 2 档放行读屏、仍拦截图；审批卡不再只显示 <code>{}</code>）<br />
+<p>最后更新：<strong>2026-12-06 19:05</strong>（补齐 12-02→12-06 十条变更记录；沙箱门禁、架构守卫、全量 harness 重跑回填）<br />
 文档位置：<code>docs/北辰-产品决策总表.md</code>（HTML 同名，随 md 一起重新生成）</p>
 <p><strong>数字规矩</strong>：凡写进本表的统计数字，必须带指针（哪个文件 / 哪条命令 / 表里哪一行）。<br />
 有指针的会自己过期，没指针的会一直骗人——<strong>改数字时连指针一起改，改不出来就说明这个数字本来就不该写。</strong></p>
@@ -5042,7 +5042,7 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-01 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着</td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>177 个 runner 全跑到，PASS=141 / SKIP=36 / FAIL=0</strong>（SKIP 全部是缺 APK 与 AGP 产物，已逐条登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；同上，2026-12-06 复跑）+ 文本断言 <strong>1777 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>55 个文件 / 638 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -5342,6 +5342,46 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-02 09:50</td>
 <td><strong>第 2 档放行读屏，截图仍拦</strong>。真机截图显示：<code>ui_tree</code> 与 <code>ui_screenshot</code> 共用一组时，每轮第一次看屏幕都弹「确认执行危险操作 / ui_tree / {}」——参数是空的，卡片无信息量，用户只能盲点允许。拆出 <code>UI_READ</code> 组（只读文本、本机 OCR、不出设备），第 2 档放行；截图会带上密码框与余额，仍问。另：<code>ApprovalPreview</code> 对空参数与点击坐标给人话（「读取当前屏幕上的文字与控件（只读，不改动屏幕）」/「点击屏幕上的 (933, 1931)」），不再把 <code>{}</code> 原样丢给用户</td>
+</tr>
+<tr>
+<td>2026-12-02 14:20</td>
+<td><strong>App 级隐身落地（补 12-02 上午那条的缺口）</strong>。银行 / 支付 / 密码类应用里，<code>ui_tree</code> / <code>ui_screenshot</code> / OCR <strong>三处入口在读之前</strong>拦截，与审批档位无关——选「完全放权」不等于同意上传账单。名单与判定在 <code>automation/SensitiveApps</code> + <code>automation/SensitiveScreenGuard</code>，拿不到前台包名时<strong>不拦</strong>（否则「不知道」被当成「敏感」，所有读屏都不可用），取舍写在 P19 判据里。<strong>这一条把 §7 第 7 条从「待验证」变成「已做」</strong></td>
+</tr>
+<tr>
+<td>2026-12-03</td>
+<td><strong>意图回声</strong>：过程流每一步先过 <code>IntentEcho</code>——点击说坐标、写文件说路径与字数、命令只取首行 60 字、网址去掉 query（token 不进界面）。<strong>不拦任何调用</strong>，只让人在它动手前有得看；名单外工具显式写「边界外：」，避免新工具静默看不见。纯 Kotlin 17 条单测 + 10 条行为 harness；真机只需一眼，见 PENDING P22</td>
+</tr>
+<tr>
+<td>2026-12-03</td>
+<td><strong>记忆导出</strong>：记忆页搜索行右端加「分享」，导出 <code>北辰记忆-YYYY-MM-DD.md</code>（cacheDir → FileProvider → <code>ACTION_SEND</code>，失败降级纯文本）。正文原样写入不转义、置顶在前、其余按更新倒序、已失效留档并标时间。<code>MemoryExport</code> 零 Android，10 条单测（空库 / 特殊字符 / 多行 / 顺序 / 时区 / 一万条）+ 13 条 harness（4 接线 + 9 行为）；真机见 P23</td>
+</tr>
+<tr>
+<td>2026-12-04</td>
+<td><strong>记忆数据安全四条</strong>：这层 7 天改过 10 次，其中一次真是「更新变删除」。<code>MemoryStoreSafetyTest</code> 5 个用例全部真调 store：更新原地替换且总条数不增不减 / 空白内容拒收且内存与磁盘都不动 / 8 线程各写 25 条一条不少 / 超 500 淘汰最旧且钉住不淘汰。顺带把容量常量由 <code>private</code> 改 <code>internal</code>——测试里再抄一份 500，改常量时测试会继续绿。真机见 P24</td>
+</tr>
+<tr>
+<td>2026-12-04</td>
+<td><strong>第七批：技能库拆出 <code>ui/SkillController</code>（3245 → 3121，上限 1500）</strong>。只搬不改：assets + filesDir 装载、导入 / 卸载 / 脚本授权、<code>skillInfos</code> 与 <code>importStatus</code>、两刀启动分段。两个接触面用<strong>回调</strong>断开而不是互持（VM 注入 <code>fetchPackage</code> 走市场白名单兜底，市场拿 <code>skillsCtl::reload</code>），直接互引就成环；市场与工具装配共用一个仓库实例——各读各的目录会出现「技能中心有、市场说没装」。harness 22 条（21 结构 + 1 自检），177 个 runner 全跑、守卫 31/0</td>
+</tr>
+<tr>
+<td>2026-12-04</td>
+<td><strong>第八批：MCP 同步收口成 <code>mcp/McpToolsController</code>（3121 → 3089）</strong>。搬出去的不是行数（VM 里的真实表面积只有 35 行），是三个不该由界面层决定的问题：<strong>何时连、连谁、首条消息等不等</strong>。零 Android（配置与日志注入），6 条单测真跑异步：只连启用 / 停用即撤 / 连不上也放行（否则首条消息白等 8 秒）/ 配置读崩不跟着崩 / 同配置二次刷新不重连 / 未刷新按超时返回。变异两处（<code>runCatching</code> 改直抛、无条件放行改只在成功时放行）各红一条判据</td>
+</tr>
+<tr>
+<td>2026-12-04</td>
+<td><strong>第九批：模型配置族拆出 <code>ui/ModelConfigController</code>（3089 → 2925）</strong>。拆的不是一段代码，是<strong>三份状态必须同时成立</strong>：档案表、activeId、当前 config。以前主循环读 <code>_config</code>、任务模型读 <code>_profiles</code>、401 读端点、重试读 providerId，「切档案」要改四处，漏一处就是界面切了请求没切——不报错，只多一家账单。零 Android（持久化与工厂注入），17 条单测；变异三处（新建继承当前供应商 / 删当前不换 config / 任务模型忽略指定档案）各红一条。顺带把 Hotfix11 与费用下钻的 4 条旧锚点改成盯新 owner：<strong>判据跟着 owner 走，不跟着文件走</strong></td>
+</tr>
+<tr>
+<td>2026-12-06</td>
+<td><strong>第十批：错误文案拆出 <code>core/llm/ErrorText</code>（2925 → 2853）</strong>。<code>friendlyMessage</code> 决定<strong>每一个错误气泡</strong>却一条断言都没有；<code>LocalInferenceException</code> 与 <code>LlmHttpException</code> 同是 <code>IOException</code>，分支顺序一挪照样编译通过，用户却被从「换 Key」指到「查网络」。15 条判据：本地不误诊 / 401 三件套齐全且不回显完整 Key / 端点零宽断行 / 429 与 5xx 分档 / 服务端脏数据不上屏 / 兜底先脱敏。变异三处 → 4 条红。顺带把 <code>keyFingerprint</code> 收成一处——原来两处各算各的，同一次失败可能显示两种长度，用户以为是两把 Key</td>
+</tr>
+<tr>
+<td>2026-12-06</td>
+<td><strong>第十一批：标题生成拆出 <code>ui/ConversationTitler</code>（2853 → 2806）</strong>。四条「做错也不崩」的规则：信息量门槛 / 手改不覆盖 / 本地不调模型 / 失败静默。13 条判据（含「会话已删不抛」「空回复保持原标题」「提示词只要求标题」）。变异三处（去掉手改守卫 / 本地也调模型 / 不做清洗）→ 7 条红。两个旧锚点改盯新实现（local-inference-perf 的本地截取、title-owner 的 B1–B4）</td>
+</tr>
+<tr>
+<td>2026-12-06</td>
+<td><strong>第十二批：附件分派拆出 <code>ui/AttachmentPlan</code>（2806 → 2786）</strong>。只减 20 行——搬的不是代码量，是三条<strong>一条都测不到</strong>的规则：PDF 5 页与已选图片共用 8 张额度（<code>room</code> 原在分支里现算，下一个人加 HEIC 转图忘了写就是上限被绕过）/ 拒绝要说清类型 / 大小写与多点文件名。14 条判据；变异三处 → 5 条红；N2 加反向断言「执行侧不许再出现第二份扩展名判断」。顺手修真 bug：内容提供方返回<strong>空串</strong>而非 null 时掉进「不支持 .」，现在空白兜成「未命名文件」</td>
 </tr>
 </tbody>
 </table></div>
