@@ -5,6 +5,11 @@ import com.beichen.polaris.automation.shizuku.ShizukuShell
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.AgentTool
 import com.beichen.polaris.core.agent.OcrPseudoTree
+import com.beichen.polaris.core.hand.HandAction
+import com.beichen.polaris.core.hand.HandDeclaration
+import com.beichen.polaris.core.hand.HandDecision
+import com.beichen.polaris.core.hand.HandId
+import com.beichen.polaris.core.hand.HandRouter
 import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
 import kotlinx.coroutines.CancellationException
@@ -160,6 +165,25 @@ internal fun escapeInputText(raw: String): String {
         .replace(" ", "%s")
     return "'$escaped'"
 }
+
+/**
+ * 这段文本抛开无障碍、单靠调试通道送不送得进去（总表 §5.2 的第一块落地）。
+ *
+ * 问路由而不是在这里写字符集：字符白名单只有 `HandRouter.isShellTypeable` 一份，
+ * 两处各写一遍就会漂移——真正危险的是漂移之后没人发现，因为
+ * `input text 你好` 的表现是**静默不输入**，不是报错。
+ *
+ * 传「无障碍不可用」是刻意的：要问的问题是「只剩 shell 这一条路时能不能做」，
+ * 无障碍能不能用由调用点自己判断（它还要考虑审批、回执等别的事）。
+ */
+private fun shellCanTypeInput(text: String): Boolean =
+    HandRouter.route(
+        HandAction.TypeText(text),
+        listOf(
+            HandDeclaration(HandId.ACCESSIBILITY, available = false),
+            HandDeclaration(HandId.SHELL, available = true)
+        )
+    ) is HandDecision.Use
 
 private fun intArg(args: JsonObject, key: String): Int? =
     args[key]?.primOrNull()?.contentOrNull?.toIntOrNull()
@@ -505,13 +529,32 @@ class UiInputTool : AgentTool {
                 message = "缺少 text",
                 hint = "ui_input 必须提供 text（要写入输入框的文本）。"
             )
+        // §5.2：中文/emoji/换行送不进 `input text`（系统静默丢弃，不报错）。
+        // 无障碍也挂着时，必须在**下发之前**拒绝——否则会退到 shell、界面没变化、
+        // 回执判 `_no_effect`，然后提示"确认目标 clickable 是否被弹窗遮挡"，
+        // 把一个"这条路根本输不了中文"的问题伪装成"你点错了"。
+        val canShellType = shellCanTypeInput(text)
+        if (!canShellType && !AutomationBridge.isReady()) {
+            return ToolResult.fail(
+                code = "input_needs_accessibility",
+                message = "这段文字只能通过无障碍输入，当前无障碍不可用",
+                hint = "调试通道的 input text 只接受 ASCII 可打印字符（中文、emoji、换行都不行），" +
+                    "所以中文无法走这条路。请到「设置 → 无障碍 → 北辰」重新开启服务后重试。"
+            )
+        }
         return runOnService(
             okCode = "input_ok",
             okMsg = "已输入文本：${text.take(60)}",
             failCode = "input_failed",
             failMsg = "输入失败（当前可能没有聚焦的输入框）",
             hint = "先 ui_tree 确认 editable 元素，或先 ui_tap 点一下输入框获取焦点后重试。",
-            shizukuCommand = { "input text ${escapeInputText(text)}" }
+            // 送不进去就不给兜底命令：给 null 会退化成原来的失败提示，
+            // 那比"发一条注定被静默丢弃的命令"诚实。
+            shizukuCommand = if (canShellType) {
+                { "input text ${escapeInputText(text)}" }
+            } else {
+                null
+            }
         ) { it.inputText(text) }
     }
 }

@@ -150,6 +150,30 @@
 > title-owner 的 B1–B4「参数贯通」）。
 > 用户可见行为零变化，无需真机验证。
 
+> **▶ 2026-12-06 「手」收成一套接口（总表 §5.2，接口层 1/2）**：
+> 总表把这条标成未做里的最高优先级，理由是「等官方口子开了再改，就是重构整个循环」。
+> 修前每个 UI 工具各写一遍「有服务走服务、没服务试 shizuku」——`runOnService` 的
+> `shizukuCommand` lambda 就是耦合点，工具自己知道兜底命令长什么样。
+> 新建 `core/hand/HandContract.kt`（零 `android.*`）：`HandAction`（动作数据）+
+> `HandDeclaration`（每只手自述可用性与原因）+ `HandRouter.route()` 纯函数。
+> 四条规则：读树/按节点点只有无障碍能做；**非 ASCII 送不进 `input text`**；
+> 无障碍优先于 shell；都不可用时逐条列原因不合并成「失败了」。
+> 17 条 JVM 判据，`HandRouterTest` 全绿。
+>
+> **顺带修掉一个真 bug**：`escapeInputText` 只处理空格/引号/反斜杠，没管中文。
+> 无障碍挂掉时 `ui_input("你好")` 会发一条注定被系统**静默丢弃**的 `input text`，
+> 界面没变 → 回执判 `_no_effect` → 提示「确认目标 clickable 是否被弹窗遮挡」，
+> 把「这条路根本输不了中文」伪装成「你点错了」。现在 `ui_input` 在下发前用
+> `HandRouter` 判定，中文且无障碍不可用时直接拒绝，hint 说明真实原因与去处。
+>
+> 未做：其余工具（tap/swipe/key）的现有逻辑已等价于路由规则，本批不动，避免
+> 在无收益处改行为；第二个实现（AppFunction 声明式调用）等官方口子。
+> 验证：`:core:testDebugUnitTest` 17/17、`:app:compileDebugKotlin` 通过、
+> 架构守卫 31/0、断言普查 1777 不变、hotfix11 174/0、shizuku-result 9/9、
+> ui-batch 16/0、local-param-input 18/0。
+> **真机判据**：无障碍关闭时让 Agent 在输入框写中文，应立刻得到「只能通过无障碍输入」
+> 且提示去开无障碍，而不是「已输入」或「确认 clickable」。
+
 > 写于 **2026-11-13** ｜ 仓库 `Kdkdmwnwdkd/Polaris` ｜ **基线 = 本文档所在的那次提交**
 > （不要记 SHA：文档一经更新 SHA 就变。用 `git log -1 --format=%h` 看当前，用 §1 的命令判断它是否健康。）
 > 这份文档写给「接手的人或模型」，**不依赖任何聊天记录**。读完这一页就该能开工。
