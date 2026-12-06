@@ -279,7 +279,13 @@ lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 2785
 # 不是「顺手拆文件」——是修死路：旧实现只查模型装没装，没权限时面板里只有一行红字，
 # 而本应用设置页里根本没有「麦克风」可点。拆出去后 ChatScreen 只留一行调用，
 # 闸门本身（模型 / 授权 / 永久拒绝三条出路）可独立判据。
-lines app/src/main/java/com/beichen/polaris/ui/ChatScreen.kt 2747
+# 2026-12-06 上调 4 行（2747 → 2751）：总表 §5.3 流尾心跳的唯一挂载点。
+# 判定（HeartbeatPolicy）与渲染（StreamHeartbeat）都在独立文件，ChatScreen 只留
+# 3 行 item + 1 行注释。已经压到不可再压——再少一行就没有「点了能中断」的入口，
+# 而这一行的全部意义就是告诉用户「还能中断」。
+# 记一笔：这个文件 2751 行，硬上限 1500。真正的出路是抽 ChatInputBar（1801 行起，
+# 独立 private fun，依赖 TURN_GAP 等私有符号），不是继续 +4 -4 地磨。
+lines app/src/main/java/com/beichen/polaris/ui/ChatScreen.kt 2751
 lines app/src/main/java/com/beichen/polaris/ui/ModelConfigScreen.kt 2469
 # 2026-11-23 下调（RealAgentLoop 1409 → 1399）：系统提示的**分段决策**搬到
 # core/SystemPromptPlan.kt（78 行）。不是为了行数，是为了判据：

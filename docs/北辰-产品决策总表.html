@@ -64,12 +64,12 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-06 19:52</p>
+<p class="sub">最后更新 2026-12-06 20:10</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
 仓库里不再出现 <code>xxx-2026-11-28.md</code>、<code>xxx-2026-11-29.md</code> 这种按天分裂的文档。</p>
-<p>最后更新：<strong>2026-12-06 19:52</strong>（§5.2 手抽象落到接口层，并修掉中文输入静默丢弃的真 bug）<br />
+<p>最后更新：<strong>2026-12-06 20:10</strong>（§5.2 手抽象、§5.3 流尾心跳两项落地）<br />
 文档位置：<code>docs/北辰-产品决策总表.md</code>（HTML 同名，随 md 一起重新生成）</p>
 <p><strong>数字规矩</strong>：凡写进本表的统计数字，必须带指针（哪个文件 / 哪条命令 / 表里哪一行）。<br />
 有指针的会自己过期，没指针的会一直骗人——<strong>改数字时连指针一起改，改不出来就说明这个数字本来就不该写。</strong></p>
@@ -785,9 +785,13 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 <p><strong>已做（2026-12-06）</strong>：<code>core/hand/HandContract.kt</code> —— <code>HandAction</code>（动作数据）/ <code>HandDeclaration</code>（每只手自述可用性与原因）/ <code>HandRouter.route()</code>（纯函数），零 <code>android.*</code>，<strong>17 条 JVM 判据</strong>。四条规则：读树与按节点点只有无障碍能做；非 ASCII 送不进 <code>input text</code>；无障碍优先于 shell；都不可用时逐条列原因。</p>
 <p>已接入 <code>ui_input</code>，并顺带修掉一个真 bug：无障碍挂掉时输入中文会发一条被系统<strong>静默丢弃</strong>的 <code>input text</code>，界面没变 → 回执判 <code>_no_effect</code> → 提示「确认 clickable 未被遮挡」，把「这条路输不了中文」伪装成「你点错了」。</p>
 <p>未做：<code>ui_tap / ui_swipe / ui_key</code> 的现有逻辑已等价于路由规则，本批不动；第二个实现（AppFunction 声明式调用）等官方口子。<strong>接口层算 1/2，不算完成。</strong></p>
-<h3>5.3 heartbeat（未做）</h3>
-<p>超过 20 秒没有新内容，在流尾显示一行：<code>已 20 秒无新内容 · 可中断重试</code>。</p>
+<h3>5.3 heartbeat（已做 2026-12-06）</h3>
+<p>超过 20 秒没有新内容，在流尾显示一行：<code>已 N 秒无新内容 · 可中断重试</code>（N 是实际等待秒数）。</p>
 <p>这是 §2 的强制配套——正文憋着不出的那二十秒，和卡死长得一模一样。</p>
+<p><strong>落地</strong>：<code>ui/HeartbeatPolicy.kt</code>（零 Android，判据）+ <code>ui/HeartbeatRow.kt</code>（计时与渲染）。<br />
+12 条 JVM 判据，钉住四个边界：19.9 秒不显示（否则每次长回答都闪一下，用户学会无视它）、<br />
+运行结束立刻收起、时钟回拨不显示负数、<strong>秒数按实际值走而不是写死 20</strong>（写死会让"刚卡"和"卡了三分钟"看起来一样，而这两者一个该等、一个该杀）。</p>
+<p><code>ChatScreen</code> 只加 3 行挂载；行数基线 2747 → 2751，理由与出路都写在 <code>arch-baseline.txt</code>。</p>
 <hr />
 <h2>六、已定（原「待拍板」三件，2026-11-27 夜定）</h2>
 <div class="tblwrap"><table>
@@ -5389,6 +5393,10 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-06</td>
 <td><strong>§5.2「手」收成一套接口（接口层 1/2）</strong>。新建 <code>core/hand/HandContract.kt</code>：<code>HandAction</code> / <code>HandDeclaration</code> / <code>HandRouter.route()</code>，零 <code>android.*</code>，17 条判据。四条规则里三条是<strong>静默错</strong>：读树路由到 shell 只返回一句含糊失败；非 ASCII 走 <code>input text</code> 被系统静默丢弃；优先级反转会丢掉动作回执。已接入 <code>ui_input</code> 并修掉真 bug——无障碍挂掉时输入中文会发一条注定被丢掉的命令，回执判 <code>_no_effect</code> 后把原因指向「clickable 被遮挡」。<code>ui_tap/swipe/key</code> 现有逻辑已等价，本批不动；AppFunction 第二实现等官方口子</td>
+</tr>
+<tr>
+<td>2026-12-06</td>
+<td><strong>§5.3 流尾心跳（§2 的强制配套）</strong>。<code>ui/HeartbeatPolicy</code> 零 Android 判定 + <code>ui/HeartbeatRow</code> 计时渲染，12 条判据钉四个边界：19.9 秒不显示 / 跑完立刻收起 / 时钟回拨不出负数 / <strong>秒数按实际值</strong>。阈值常量本身也被断言钉住——调小到 5 秒时，只有那一条会红。<code>ChatScreen</code> 只加 3 行挂载，行数基线 2747 → 2751，理由与真正出路（抽 <code>ChatInputBar</code>）写在 <code>arch-baseline.txt</code></td>
 </tr>
 </tbody>
 </table></div>

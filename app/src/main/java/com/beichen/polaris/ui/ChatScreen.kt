@@ -539,6 +539,10 @@ fun ChatScreen(
                         }
                     }
                 }
+                // 总表 §5.3：正文攒着不出的那二十秒和卡死长得一样。判定在 HeartbeatPolicy。
+                if (running) item(key = "stream-heartbeat") {
+                    StreamHeartbeat(messages.size, streamDraft, reasoningDraft, onInterrupt = { vm.stop() })
+                }
             }
                 // W-33 顺手：不在底部时给一个回到底部的按钮（长对话上翻后一键回最新）
                 val atBottom by remember { derivedStateOf { !listState.canScrollForward } }
