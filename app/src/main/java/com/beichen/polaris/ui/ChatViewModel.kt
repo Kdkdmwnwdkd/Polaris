@@ -1893,20 +1893,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
         /** W-8 P1-C：截图工具名——本回合批准过一次后后续截图免弹窗（见 [requestApproval]）。 */
         const val SCREENSHOT_TOOL = "ui_screenshot"
-
-        /** 功能五（P1-4）：PDF 最多渲染页数（首页几页通常已够模型读懂主旨）。 */
-        const val MAX_PDF_PAGES = 5
-
-        /** 功能五（P1-4）：单个文本附件最多取用的字符数（防超长文件撑爆上下文）。 */
-        const val MAX_FILE_CHARS = 60_000
-
-        /** 功能五（P1-4）：按扩展名识别的文本类文件（直读文本路径）。 */
-        val TEXT_EXTENSIONS = setOf(
-            "txt", "md", "markdown", "json", "csv", "tsv", "log", "xml", "html", "htm",
-            "yaml", "yml", "ini", "conf", "cfg", "properties", "toml", "sql",
-            "kt", "java", "py", "js", "ts", "sh", "gradle", "c", "cpp", "h", "rs", "go",
-            "rb", "php", "bat"
-        )
     }
 
     /** 功能四（P0-2）：移除待发图片。 */
@@ -1915,44 +1901,43 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 功能五（P1-4）：待发文件（只读投影）。分派见 [attachFileFromUri] 的 ①②③，其余格式明确拒绝。 */
     override val pendingFiles: StateFlow<List<PendingFile>> get() = composer.pendingFiles
 
-    /** 功能五（P1-4）：读取文件并按其类型挂到待发清单；返回精确结果供 UI 反馈。 */
+    /**
+     * 功能五（P1-4）：读取文件并按其类型挂到待发清单；返回精确结果供 UI 反馈。
+     *
+     * 「该怎么处理」在 [AttachmentPlan]（额度共用、无扩展名、大小写都在那边有判据）；
+     * 这里只按 route 做 I/O，并把结果翻译成 UI 要的 [FileAttachResult]。
+     */
     override suspend fun attachFileFromUri(uri: Uri): FileAttachResult = withContext(Dispatchers.IO) {
         runCatching {
-            val name = queryDisplayName(uri) ?: "未命名文件"
-            val ext = name.substringAfterLast('.', "").lowercase()
-            when {
-                // ② PDF：渲染成图片走多模态（视觉模型读页面）
-                ext == "pdf" -> {
-                    // 审计 F27：PDF 一次产出最多 5 张，必须与已有待发图共用同一个额度，
-                    // 否则「先选 8 张图，再发一个 5 页 PDF」就能绕过上限。
-                    val room = (AttachmentIo.MAX_PENDING_IMAGES - composer.imageCount).coerceAtLeast(0)
-                    if (room == 0) {
-                        FileAttachResult.Failed("最多同时发 $AttachmentIo.MAX_PENDING_IMAGES 张图片，请先移除几张")
+            val name = AttachmentPlan.displayName(queryDisplayName(uri))
+            when (val route = AttachmentPlan.route(name, composer.imageCount)) {
+                is AttachmentRoute.Reject -> FileAttachResult.Failed(route.reason)
+
+                is AttachmentRoute.Pdf -> {
+                    val images = AttachmentIo.renderPdf(
+                        app.contentResolver, uri, route.pages, MAX_EDGE
+                    )
+                    if (images.isEmpty()) {
+                        FileAttachResult.Failed("PDF 打开失败或没有可渲染页面")
                     } else {
-                        val images = AttachmentIo.renderPdf(app.contentResolver, uri, minOf(MAX_PDF_PAGES, room), MAX_EDGE)
-                        if (images.isEmpty()) {
-                            FileAttachResult.Failed("PDF 打开失败或没有可渲染页面")
-                        } else {
-                            composer.addImages(images)
-                            FileAttachResult.Images(name, images.size)
-                        }
+                        composer.addImages(images)
+                        FileAttachResult.Images(name, images.size)
                     }
                 }
 
-                // ③ DOCX：解包抽文本
-                ext == "docx" -> {
+                AttachmentRoute.Docx -> {
                     val text = AttachmentIo.readDocx(app.contentResolver, uri)
                     if (text.isBlank()) {
                         FileAttachResult.Failed("DOCX 里没有提取到文字（可能是纯图片文档）")
                     } else {
-                        composer.addFile(PendingFile(name, text.take(MAX_FILE_CHARS)))
+                        composer.addFile(PendingFile(name, text.take(AttachmentPlan.MAX_FILE_CHARS)))
                         FileAttachResult.Text(name, text.length)
                     }
                 }
 
-                // ① 文本类：直读
-                ext in TEXT_EXTENSIONS -> {
-                    val text = AttachmentIo.readText(app.contentResolver, uri)?.take(MAX_FILE_CHARS)
+                AttachmentRoute.Text -> {
+                    val text = AttachmentIo.readText(app.contentResolver, uri)
+                        ?.take(AttachmentPlan.MAX_FILE_CHARS)
                     if (text.isNullOrBlank()) {
                         FileAttachResult.Failed("文件为空或无法读取")
                     } else {
@@ -1960,12 +1945,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                         FileAttachResult.Text(name, text.length)
                     }
                 }
-
-                // 其它：明确拒绝（含建议），不静默吞掉
-                else -> FileAttachResult.Failed(
-                    "暂不支持 .$ext 文件；当前可发：图片、PDF、DOCX、" +
-                        "以及 txt/md/json/csv 等文本类文件"
-                )
             }
         }.getOrElse { FileAttachResult.Failed("读取失败：${it.message ?: "未知错误"}") }
     }

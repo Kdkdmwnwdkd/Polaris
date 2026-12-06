@@ -433,14 +433,17 @@ private fun testFileAttachment() {
     // 结构断言跟着搬到新文件读，否则守的是「代码在哪个文件」而不是「行为在不在」。
     val attachment = readSource("ui/AttachmentIo.kt")
 
-    check("N2 按类型分派：PDF 转图 / DOCX 抽文本 / 文本类直读 / 其它明确拒绝") {
-        assertContains("N2", vm, "ext == \"pdf\" -> {")
-        assertContains("N2", vm, "ext == \"docx\" -> {")
-        assertContains("N2", vm, "ext in TEXT_EXTENSIONS -> {")
-        assertContains("N2", vm, "暂不支持 .\$ext 文件")
+    check("N2 按类型分派：PDF 转图 / DOCX 抽文本 / 文本类直读 / 其它明确拒绝（2026-12-06 搬进 AttachmentPlan）") {
+        val plan = readSource("ui/AttachmentPlan.kt")
+        assertContains("N2", plan, "ext == \"pdf\" -> {")
+        assertContains("N2", plan, "ext == \"docx\" -> AttachmentRoute.Docx")
+        assertContains("N2", plan, "ext in TEXT_EXTENSIONS -> AttachmentRoute.Text")
+        assertContains("N2", plan, "暂不支持 .\$ext 文件")
+        // 分派是纯函数，执行侧只该按 route 走，不该再出现第二份扩展名判断
+        assertTrue("执行侧又自己判了扩展名", !vm.contains("ext in TEXT_EXTENSIONS"))
     }
     check("N3 PDF 渲染：前 N 页上限 + 铺白底（透明页不铺白会成黑图）") {
-        assertContains("N3", vm, "const val MAX_PDF_PAGES = 5")
+        assertContains("N3", readSource("ui/AttachmentPlan.kt"), "const val MAX_PDF_PAGES = 5")
         assertContains("N3", attachment, "PdfRenderer(parcel)")
         assertContains("N3", attachment, "bmp.eraseColor(0xFFFFFFFF.toInt())")
     }
@@ -455,8 +458,8 @@ private fun testFileAttachment() {
         assertContains("N5", vm, "[附件：")
     }
     check("N6 文件有大小上限（防超长文件撑爆上下文）") {
-        assertContains("N6", vm, "const val MAX_FILE_CHARS = 60_000")
-        assertContains("N6", vm, "text.take(MAX_FILE_CHARS)")
+        assertContains("N6", readSource("ui/AttachmentPlan.kt"), "const val MAX_FILE_CHARS = 60_000")
+        assertContains("N6", vm, "text.take(AttachmentPlan.MAX_FILE_CHARS)")
     }
     check("N7 UI：「＋」改为「图片 / 文件」二选一（不再直通相册）") {
         assertContains("N7", chat, "private fun AttachPickerDialog(")

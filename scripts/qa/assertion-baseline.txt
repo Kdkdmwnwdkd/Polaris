@@ -26,7 +26,7 @@
 #
 # 这两条**只能看源码**：`safeEnd` 与 `MAX_TEXT_CHARS` 都是 private，harness 编不到
 # （ConversationStore 依赖 Android，进不了纯 JVM 门禁）。不是懒得写行为断言。
-text scripts/qa/Hotfix11Verification.kt 634
+text scripts/qa/Hotfix11Verification.kt 635
 # 2026-11-26 新增 10 条（0 → 8 + 2）：
 # 这两个 harness 原本就用 `code "$f" | grep -q 'X'` 做同一批检查，只是那个形态不被
 # 本脚本的正则计入（`^\s*(expect|fixed|refute|has|hasnt)`）。当天为了让 `grep -q` 不再
@@ -159,4 +159,10 @@ text scripts/qa/run-memory-export-verification.sh 4
 # 该域第一行就要 Application，JVM harness 起不来，没有行为可调。
 # 这类断言的价值不在精确，而在「拆分后没人把第二个装载点加回来」——它守的是结构回潮。
 text scripts/qa/run-skill-controller-verification.sh 19
-text __TOTAL__ 1776
+# 2026-12-06 附件分派拆出 AttachmentPlan（第十二批），N2 加 1 条**反向**断言：
+# 「执行侧不许再出现第二份扩展名判断」（`vm` 里不能再有 `ext in TEXT_EXTENSIONS`）。
+# 正向断言只能证明「新地方有分派」，防不住「老地方又抄一份」——两份判断各自演化，
+# 就是这次要修的那类 bug（额度共用漏写）。这条只能看源码：两份判断都在同一层，
+# 行为上只有「某一类文件走了错路径」才暴露，而那时已经上线。
+# 条目已在文件列表原位改为 635（第 29 行附近），总量 1776 → 1777。
+text __TOTAL__ 1777
