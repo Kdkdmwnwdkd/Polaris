@@ -74,7 +74,12 @@ internal object ShellUiBackend {
         val kept: Int,
         val filtered: Int,
         /** 实际读到树的那条通道（"调试通道（Shizuku）" / "无线调试（ADB）"）。 */
-        val channelLabel: String = ""
+        val channelLabel: String = "",
+        /**
+         * 根节点的 `package` 属性（总表 §7 第 4 条）。uiautomator dump 的每个 `node`
+         * 都带 `package`，取第一个即可；XML 缺这个属性时为 null（按「不知道」处理）。
+         */
+        val rootPackage: String? = null
     ) {
         /**
          * 与无障碍快照**同形**的 JSON（字段：text/desc/id/cls/bounds/clickable/scrollable/
@@ -195,10 +200,16 @@ internal object ShellUiBackend {
         parser.setInput(StringReader(xml))
         val nodes = ArrayList<UiNodeSummary>(64)
         val stack = ArrayDeque<Int>()
+        var rootPackage: String? = null
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> if (parser.name == "node") {
+                    // 第一个 node 即根窗口，`package` 属性说明这屏属于谁（§7 第 4 条）。
+                    // 后续节点的 package 与根相同（同一窗口），不再覆盖。
+                    if (rootPackage == null) {
+                        rootPackage = parser.getAttributeValue(null, "package")?.takeIf { it.isNotBlank() }
+                    }
                     if (nodes.size >= MAX_NODES) {
                         // 超上限：不再收集，但仍要维护栈，避免父指向错乱
                         stack.addLast(-1)
@@ -234,7 +245,13 @@ internal object ShellUiBackend {
             event = parser.next()
         }
         val kept = nodes.count { informative(it) }
-        return Tree(nodes = nodes, kept = kept, filtered = nodes.size - kept, channelLabel = channelLabel)
+        return Tree(
+            nodes = nodes,
+            kept = kept,
+            filtered = nodes.size - kept,
+            channelLabel = channelLabel,
+            rootPackage = rootPackage
+        )
     }
 
     /** `[l,t][r,b]` → `l,t,r,b`（与无障碍快照的 bounds 格式统一）。 */

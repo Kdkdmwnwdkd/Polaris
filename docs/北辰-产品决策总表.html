@@ -64,12 +64,12 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-06 20:10</p>
+<p class="sub">最后更新 2026-12-06 20:30</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
 仓库里不再出现 <code>xxx-2026-11-28.md</code>、<code>xxx-2026-11-29.md</code> 这种按天分裂的文档。</p>
-<p>最后更新：<strong>2026-12-06 20:10</strong>（§5.2 手抽象、§5.3 流尾心跳两项落地）<br />
+<p>最后更新：<strong>2026-12-06 20:30</strong>（§7 第 3、4 条验完并修掉：裁剪不再先丢失败步、<code>ui_tree</code> 不再交出自身界面）<br />
 文档位置：<code>docs/北辰-产品决策总表.md</code>（HTML 同名，随 md 一起重新生成）</p>
 <p><strong>数字规矩</strong>：凡写进本表的统计数字，必须带指针（哪个文件 / 哪条命令 / 表里哪一行）。<br />
 有指针的会自己过期，没指针的会一直骗人——<strong>改数字时连指针一起改，改不出来就说明这个数字本来就不该写。</strong></p>
@@ -117,7 +117,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 </tr>
 <tr>
 <td>§7 待验证</td>
-<td>七条，都能几十行验完</td>
+<td>七条，已验并修 <strong>2</strong>（第 3、4 条），剩 5 条</td>
 <td>有空再验</td>
 </tr>
 <tr>
@@ -845,12 +845,12 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 <tr>
 <td>3</td>
 <td><code>ContextBudget</code> 裁剪是否优先丢失败步</td>
-<td>已确认代码里 <code>isError</code> <strong>零命中</strong>——成功的和失败的同等对待，失败步会按"早期冗余"丢掉，模型就会重犯</td>
+<td>✅ <strong>2026-12-06 已验并已修</strong>。原实现确如所料：<code>fitToBudget</code> 纯自老向新丢，全仓 <code>isError</code> 零命中，失败步按"早期冗余"先丢。现分两批——不含失败结果的中间段先丢，含失败的留到最后；<strong>不是永久保护</strong>（两批都丢完仍超预算照样丢）。<code>ContextBudgetVerification.kt</code> 新增 5 条判据，变异两处全捕获</td>
 </tr>
 <tr>
 <td>4</td>
 <td><code>ui_tree</code> 是否过滤自身包名</td>
-<td><code>AgentAccessibilityService:431</code> 只有 <code>rootInActiveWindow == null</code> 判断。坐在聊天页时 root 就是我们自己，模型照着我们界面点</td>
+<td>✅ <strong>2026-12-06 已验并已修</strong>。确实只有 <code>rootInActiveWindow == null</code> 判断。现按根节点包名判自身（<code>core/agent/SelfWindow.isSelf</code>），命中时<strong>不返回节点</strong>、只回「前台是北辰自己 + 下一步 ui_launch」；无障碍与调试通道两条路径同口径。11 条判据，变异两处全捕获</td>
 </tr>
 <tr>
 <td>5</td>
@@ -5397,6 +5397,14 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-06</td>
 <td><strong>§5.3 流尾心跳（§2 的强制配套）</strong>。<code>ui/HeartbeatPolicy</code> 零 Android 判定 + <code>ui/HeartbeatRow</code> 计时渲染，12 条判据钉四个边界：19.9 秒不显示 / 跑完立刻收起 / 时钟回拨不出负数 / <strong>秒数按实际值</strong>。阈值常量本身也被断言钉住——调小到 5 秒时，只有那一条会红。<code>ChatScreen</code> 只加 3 行挂载，行数基线 2747 → 2751，理由与真正出路（抽 <code>ChatInputBar</code>）写在 <code>arch-baseline.txt</code></td>
+</tr>
+<tr>
+<td>2026-12-06</td>
+<td><strong>§7 第 3 条：上下文裁剪不再把失败步当冗余先丢</strong>。<code>ContextBudget.fitToBudget</code> 原为纯自老向新，<code>ToolMessage.isError</code> 在裁剪路径上零参与——最早的几次失败尝试最先被折掉，模型于是重走一遍（每次一轮真实计费 + 一串真机操作）。改为两批：不含失败结果的中间段先丢、含失败的排后；<strong>不是永久保护</strong>，两批都丢完仍超预算时照样丢（撑爆比丢一步更糟），这一条也有判据钉着。<code>ContextBudgetVerification</code> 33 → 37 条，变异两处全捕获（回退顺序 2 红 / 永久保护 1 红）</td>
+</tr>
+<tr>
+<td>2026-12-06</td>
+<td><strong>§7 第 4 条：<code>ui_tree</code> 不再把北辰自己的界面交给模型</strong>。原判定只有 <code>rootInActiveWindow == null</code>：用户刚在对话页说完「打开设置」，第一步读到的就是我们自己的按钮，模型照着点；更贵的是<strong>不报错</strong>——一棵看起来完全正常的树，后面每步都建在错的页面上。新增 <code>core/agent/SelfWindow</code>（只认完全相等、空包名不判，11 条判据），命中时不返回节点、只回「前台是北辰自己 + 下一步 ui_launch」；无障碍（<code>AccessibilityNodeInfo.packageName</code>）与调试通道（dump XML 根 <code>node</code> 的 <code>package</code>）同口径。变异两处全捕获（空包名当自身 3 红 / 前缀匹配 2 红）</td>
 </tr>
 </tbody>
 </table></div>

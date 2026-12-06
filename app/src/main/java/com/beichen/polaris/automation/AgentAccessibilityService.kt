@@ -558,11 +558,26 @@ private fun AccessibilityService.ScreenshotResult.toSoftwareBitmap(): Bitmap? =
         nodeCount = 0
         filteredCount = 0
         val arr = buildJsonArray { traverse(root, this) }
-        return UiTreeSnapshot(arr.toString(), nodeCount - filteredCount, filteredCount)
+        return UiTreeSnapshot(
+            json = arr.toString(),
+            kept = nodeCount - filteredCount,
+            filtered = filteredCount,
+            rootPackage = root.packageName?.toString()
+        )
     }
 
-    /** ui_tree 快照：json + 保留节点数 + 被过滤的纯容器节点数。 */
-    data class UiTreeSnapshot(val json: String, val kept: Int, val filtered: Int)
+    /**
+     * ui_tree 快照：json + 保留节点数 + 被过滤的纯容器节点数 + 根节点包名。
+     *
+     * [rootPackage] 是「这屏是谁的」的唯一可靠来源（总表 §7 第 4 条）：拿不到时
+     * （根为空、抓取异常）为 null，调用方按「不知道」处理，不当成自身界面。
+     */
+    data class UiTreeSnapshot(
+        val json: String,
+        val kept: Int,
+        val filtered: Int,
+        val rootPackage: String? = null
+    )
 
     private var nodeCount = 0
     private var filteredCount = 0

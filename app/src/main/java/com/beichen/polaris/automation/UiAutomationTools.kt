@@ -5,6 +5,7 @@ import com.beichen.polaris.automation.shizuku.ShizukuShell
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.AgentTool
 import com.beichen.polaris.core.agent.OcrPseudoTree
+import com.beichen.polaris.core.agent.SelfWindow
 import com.beichen.polaris.core.hand.HandAction
 import com.beichen.polaris.core.hand.HandDeclaration
 import com.beichen.polaris.core.hand.HandDecision
@@ -32,6 +33,15 @@ import kotlinx.serialization.json.jsonPrimitive
  * T03：readOnly 标注——ui_tree 只读；ui_tap/ui_long_press/ui_swipe/ui_input/ui_key/ui_click
  * 均为写操作（真实改变屏幕状态），含任一写操作的批次整批串行。
  */
+
+/**
+ * 自身包名：无障碍在线时用服务真实包名；走调试通道时服务恰好不在线，退回常量。
+ *
+ * 常量与 `applicationId` 一致，且本项目刻意不区分 debug 包名（见 app/build.gradle 注释），
+ * 所以这条兜底在两种变体上都成立。
+ */
+private fun ownPackageName(): String =
+    AutomationBridge.service?.packageName ?: SelfWindow.FALLBACK_OWN_PACKAGE
 
 private fun notReady(): ToolResult =
     ToolResult.fail(
@@ -327,6 +337,10 @@ class UiTreeTool : AgentTool {
                         "② 到「权限中心 → 调试通道」完成一次 Shizuku 授权（需已装 Shizuku）；" +
                         "③ 到「设置 → 调试通道」用配对码连一次无线调试（不需要装任何 App）。"
                 )
+            // §7 第 4 条：调试通道也会把北辰自己的界面 dump 出来，同口径拦掉。
+            if (SelfWindow.isSelf(tree.rootPackage, ownPackageName())) {
+                return ToolResult.ok(code = SelfWindow.CODE, message = SelfWindow.message(), data = "[]")
+            }
             return ToolResult.ok(
                 code = "ui_tree_ok_via_debug",
                 message = "已通过「${tree.channelLabel}」读取界面结构（${tree.json().length} 字符，保留 ${tree.kept} 个有效节点" +
@@ -339,6 +353,13 @@ class UiTreeTool : AgentTool {
             // W-7 P1-1：用带陈旧窗口防护的新版抓取——刚切换窗口时根节点可能没跟上，
             // 会自动轮询等待（≤1.5s），避免模型拿到 [] 或 AgentKit 自己的界面。
             val snap = withContext(Dispatchers.Main) { svc.getFreshUiTreeSnapshot() }
+            // §7 第 4 条：前台是北辰自己（用户刚在对话页说完话、还没切到目标应用时就调用
+            // ui_tree），返回的整棵树都是我们自己的按钮。模型会照着点「新建对话」之类，
+            // 而且它拿到的是**一份看起来完全正常的树**，不会察觉页面错了。
+            // 这里不给节点，只给一句明确的下一步（ui_launch 目标应用）。
+            if (SelfWindow.isSelf(snap.rootPackage, svc.packageName)) {
+                return ToolResult.ok(code = SelfWindow.CODE, message = SelfWindow.message(), data = "[]")
+            }
             // 审批层的高危判定要读这一份文本（ui_tap 只有坐标，看不出点的是什么）。
             // 在这里顺手缓存：模型几乎总是「先 ui_tree 再 ui_tap」，点击时就不用再读一遍。
             UiScreenText.remember(snap.json)
