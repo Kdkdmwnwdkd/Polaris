@@ -24,6 +24,9 @@ VM="$ROOT/app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt"
 # 2026-12-06：错误文案从 ChatViewModel 搬进 core/llm/ErrorText（第十批），
 # 「本地异常必须先于 IOException 判断」这条契约跟着实现走。
 ERRTEXT="$ROOT/core/src/main/java/com/beichen/polaris/core/llm/ErrorText.kt"
+# 2026-12-06：标题生成的规则搬进 ConversationTitler（第十一批），
+# 「本地档不调模型」这条契约跟着实现走；调用位置仍在 VM（先回答、后起标题）。
+TITLER="$ROOT/app/src/main/java/com/beichen/polaris/ui/ConversationTitler.kt"
 # P4-1：本地模型参数（含线程数变更 → 作废绑核结论）已搬到 ModelSettings。
 SETTINGS="$ROOT/app/src/main/java/com/beichen/polaris/ui/ModelSettings.kt"
 SETTING="$ROOT/core/src/main/java/com/beichen/polaris/core/llm/local/LocalLlamaSetting.kt"
@@ -188,9 +191,9 @@ fi
 # 16:08 的标题是「我能回答问题、解释概念、写作、翻译和闲聊」——那是助手回答的第一句：
 # buildTaskClient() 落到轻聊档，lightMessages() 把「你是会话标题生成器…」整条换成
 # LocalChatPrompt，模型自然开始自我介绍。1.5 秒一次前向，换来一个错标题。
-expect "本地档标题直接截取用户首句" "$VM" 'TitleLogic\.clean\(userText\)'
-expect "本地档标题走截取分支" "$VM" '标题（本地截取，未调用模型）'
-reject "标题生成不再等本地引擎空闲（已不调模型）" "$VM" 'LocalLlamaEngine\.isBusy'
+expect "本地档标题直接截取用户首句" "$TITLER" 'TitleLogic\.clean\(userText\)'
+expect "本地档标题走截取分支" "$TITLER" '标题（本地截取，未调用模型）'
+reject "标题生成不再等本地引擎空闲（已不调模型）" "$TITLER" 'LocalLlamaEngine\.isBusy'
 
 echo "[9/10] 停止与状态一致性（「点了停止没反应」「答案原样重复一遍」）"
 # 中断回调：只靠「分块之间查 stop」，慢设备上要等一整块（几百 token）才生效。

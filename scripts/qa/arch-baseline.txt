@@ -237,7 +237,16 @@
 # 顺带 `keyFingerprint` 收成一处：原来 ConnectionProbe 与 401 气泡各算各的，
 # 同一次失败可能显示两种长度——用户会以为是两把 Key。
 # 剩 2853 行。
-lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 2853
+# 2026-12-06 **再下调**（2853 → 2806，第十一批：标题生成拆出 ConversationTitler）：
+# 原本说下一批做「会话列表」，但它的一半（状态迁移）早在 ConversationEditor 里，
+# 另一半（列表 StateFlow）只值 2 行——真正有规则、零判据的是标题生成：
+# 该不该生成（信息量 / 手改过就不覆盖）、本地档不调模型、失败静默、两条路径都用 convId。
+# 四条规则全是「做错也不崩」型，只在真机上表现为「一排新对话」「标题被 AI 改回去」
+# 「本地模型抢 prefill」。搬进 `ui/ConversationTitler`（零 Android，IO 调度器可注入），
+# 13 条 JVM 判据逐条跑；变异三处（去掉手改守卫 / 本地也调模型 / 不做清洗）
+# 分别由 7 条判据红掉。
+# 剩 2806 行。
+lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 2806
 # 2026-11-14 重记（ChatScreen +45）：语音输入的能力预检与编排。
 # 增量分布：
 #   ① 能力预检：约 12 行（含 8 行注释）。系统识别页一旦弹出，用户就进入了一个

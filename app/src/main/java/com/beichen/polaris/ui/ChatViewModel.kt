@@ -2730,67 +2730,20 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     private fun buildTaskClient(): LLMClient = modelCtl.taskClient()
 
     /**
-     * W-26：首轮对话后异步生成 AI 标题（补缺口 #33）。
-     *
-     * 触发条件（全部满足才生成，避免浪费调用）：
-     *  1. 用户消息有信息量（[TitleLogic.worthGenerating]：不是"你好"、不是纯表情）；
-     *  2. 标题仍是默认值 / 早期截取的首条消息文本（用户手动改过就不覆盖）。
-     * 失败静默：标题生成不是主流程，失败保持原标题即可。
-     *
-     * 本地档走截取分支、不花模型调用（理由见下方注释）。
+     * 首轮对话后的 AI 标题。四条触发规则（信息量 / 不覆盖手改 / 本地不调模型 / 失败静默）
+     * 与两种生成路径都在 [ConversationTitler]，那边有 JVM 判据。
      */
-    private fun maybeGenerateTitle(convId: String, userText: String) {
-        if (!TitleLogic.worthGenerating(userText)) return
-        val current = runCatching { conversationStore.load(convId)?.title }.getOrNull().orEmpty()
-        val autoTitle = userText.trim().take(20)
-        if (current.isNotBlank() && current != "新对话" && current != autoTitle) return
+    private val titler = ConversationTitler(
+        scope = viewModelScope,
+        titleOf = { id -> conversationStore.load(id)?.title },
+        rename = { id, title -> conversationStore.rename(id, title) },
+        onRenamed = { refreshConversations() },
+        isLocalProvider = { modelCtl.config.value.providerId == "local-llama" },
+        taskClient = { buildTaskClient() },
+        log = { AgentLogger.i("Chat", it) }
+    )
 
-        // 本地档不调模型，直接截用户第一句。
-        //
-        // 真机 2026-10-29 16:08 生成的标题是「我能回答问题、解释概念、写作、翻译和闲聊」——
-        // **那是助手回答的第一句，不是标题**。原因在链路里：buildTaskClient() 落到的还是
-        // 轻聊档，而 lightMessages() 会把调用方传进来的 SystemMessage（「你是会话标题生成器…」）
-        // 整条丢掉、换成 LocalChatPrompt，模型收到的只剩「用户问：你能干嘛呢」，自然就开始
-        // 介绍自己。一次 1.5 秒的 forward，换来一个错标题。
-        //
-        // 标题不为它花一次模型调用（取首行截 24 字）：省一次前向、省约 1.5 秒，
-        // 而且标题一定对得上用户的问法。真机 15:02 那两个 prefill 互相抢 CPU 的问题
-        // （RSS 4078 MB、整轮 46 秒里标题占 34 秒）也一并消失。
-        if (modelCtl.config.value.providerId == "local-llama") {
-            val quick = TitleLogic.clean(userText) ?: return
-            if (quick == current) return
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching {
-                    conversationStore.rename(convId, quick)
-                    refreshConversations()
-                }
-                AgentLogger.i("Chat", "标题（本地截取，未调用模型）：$quick")
-            }
-            return
-        }
-
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val client = buildTaskClient()
-                val reply = client.chat(
-                    listOf(
-                        SystemMessage(
-                            "你是会话标题生成器。根据用户的第一句话生成 6~12 个字的中文标题，" +
-                                "概括意图即可；只输出标题本身，不要引号、不要标点、不要解释。"
-                        ),
-                        UserMessage(userText.take(1000))
-                    ),
-                    emptyList()
-                )
-                val title = TitleLogic.clean(reply.content) ?: return@launch
-                conversationStore.rename(convId, title)
-                refreshConversations()
-                AgentLogger.i("Chat", "AI 标题生成：$title")
-            }.onFailure {
-                AgentLogger.w("Chat", "AI 标题生成失败（保持原标题）：${it.message}")
-            }
-        }
-    }
+    private fun maybeGenerateTitle(convId: String, userText: String) = titler.maybe(convId, userText)
 
     /**
      * W-23：下载技能包 zip（load_skill 的传输层）。

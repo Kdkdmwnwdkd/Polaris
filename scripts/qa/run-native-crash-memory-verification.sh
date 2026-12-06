@@ -41,6 +41,8 @@ SCREEN=app/src/main/java/com/beichen/polaris/ui/ModelConfigScreen.kt
 LOGGER=core/src/main/java/com/beichen/polaris/core/AgentLogger.kt
 EXPORTER=core/src/main/java/com/beichen/polaris/core/DiagnosticsExporter.kt
 VM=app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt
+# 2026-12-06：标题生成搬进 ConversationTitler（第十一批），W-94 的两条契约跟着实现走。
+TITLER=app/src/main/java/com/beichen/polaris/ui/ConversationTitler.kt
 
 PASS=0
 FAIL=0
@@ -577,8 +579,8 @@ has "$ENGINE" 'val isBusy: Boolean' '对外暴露「引擎是否在跑」，供�
 # W-94：本地档标题不再调模型，也就没有「等引擎空闲」这回事——直接截用户首句。
 # 原来这两条锁的是「等待 + 超时放弃」的兜底文案；现在锁更强的性质：
 # 本地分支一次模型调用都不发，所以既不需要等，也不存在「等太久」。
-hasnt "$VM" 'LocalLlamaEngine.isBusy' '标题生成不再等引擎（本地档已不调模型）'
-has "$VM" '标题（本地截取，未调用模型）' '本地档标题直接截取用户首句'
+hasnt "$TITLER" 'LocalLlamaEngine.isBusy' '标题生成不再等引擎（本地档已不调模型）'
+has "$TITLER" '标题（本地截取，未调用模型）' '本地档标题直接截取用户首句'
 
 echo
 echo "SUMMARY：PASS=$PASS FAIL=$FAIL"
