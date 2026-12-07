@@ -37,6 +37,10 @@
 >   整条即码锚认 `【某某】123456`。要原文须 `include_codes=true`，授权键加 `#codes`
 >   且永不可记忆。顺带修掉「验证码 2026」因年份排除而漏打的真 bug。
 >
+> 顺带：`DEFAULT_SYSTEM_PROMPT` 从 `AgentLoop.kt` 抽成 `DefaultPrompt.kt`。P11 引用了它，
+> 而变异门禁的 prompt 组只编零依赖文件，原来会把 `SystemPromptPlanTest` 编成 unresolved。
+> **本地 `run-all` 不跑变异门禁，本地全绿不等于 CI 绿**——这次是 CI 先红的。
+>
 > §7 至此 7 条里 5 条已验（1/2/3/4/6），还剩两条：第 5 条（`NO_HIDE_DESCENDANTS`）
 > 必须真机——触发一次审批，同时另一路 `ui_tree` 看 JSON 里有没有「允许/拒绝」；
 > 第 7 条（截图/OCR 会不会把金融 App 画面交出去）三条入口都已接 `SensitiveScreenGuard`

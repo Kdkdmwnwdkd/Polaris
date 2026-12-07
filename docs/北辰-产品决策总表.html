@@ -5416,6 +5416,10 @@ commit(action = &quot;退款&quot;)
 </tr>
 <tr>
 <td>2026-12-07</td>
+<td><strong>把默认系统提示从 <code>AgentLoop.kt</code> 抽成 <code>DefaultPrompt.kt</code></strong>。P11 要断言「默认身份段不含时间戳」，而 <code>DEFAULT_SYSTEM_PROMPT</code> 原来和执行态写在同一个文件里——变异门禁的 prompt 组为了编这条测试，得把整个 <code>AgentLoop</code> 拖进来。抽成只含提示文本的单文件后，prompt 组仍是零依赖（<code>PromptSegments</code> + <code>DefaultPrompt</code> + <code>SystemPromptPlan</code>）。这是 CI 先红才发现的：本地 <code>run-all</code> 不跑变异门禁，所以<strong>本地全绿不等于 CI 绿</strong>。</td>
+</tr>
+<tr>
+<td>2026-12-07</td>
 <td><strong>§7 第 6 条：通知验证码默认打码</strong>。<code>NotificationDigest</code> 那条自动上下文早已不存正文（F11），但 <code>device_notifications</code> 仍返回原文。新增 <code>core/agent/OtpMask</code>（关键词锚看<strong>短句</strong>而非字符窗口，避免「验证码已发送，您的快递 1234 到了」误伤；整条即码锚认 <code>【某某】123456</code>），工具默认打码、<code>include_codes=true</code> 才给原文，授权键加 <code>#codes</code> 后缀且永不可记忆。16 条单测 + 7 条授权判据，变异四处全捕获。顺带修掉一个漏打：年份形排除会让「验证码 2026」不打码</td>
 </tr>
 </tbody>
