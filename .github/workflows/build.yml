@@ -538,14 +538,28 @@ jobs:
           name: qa-logs
           path: qa-logs/
           if-no-files-found: ignore
-          retention-days: 7
+          # 2026-12-07：7 → 3 天。免费额度的 Actions storage 只有 0.5 GB，
+          # 而一次构建的 APK 就有 48 MB；日志留三天足够（失败时当期就会看完）。
+          retention-days: 3
 
+      # 2026-12-07：默认不再上传 APK artifact，只有手动触发（workflow_dispatch）才传。
+      #
+      # 触发原因：账号收到「已用 90% Actions storage」告警。查下来 704 个未过期
+      # artifact 共 26.7 GB（含 487 个历史遗留的 app-debug），缓存另有 867 MB，
+      # 而免费额度只有 0.5 GB。单次构建的 APK 就有 47 MB。
+      #
+      # 为什么 main 不需要：包已发到 latest Release（下一步），**Release 资产不计入
+      # Actions storage**，再传一份 artifact 纯属重复占额度。
+      # 为什么分支也不需要：分支构建的价值是「能不能编过」，看不看得到 APK 无所谓；
+      # 真需要包时用 workflow_dispatch 手动跑一次，传 1 天够下载。
       - name: Upload APK
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: app-release
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+          retention-days: 1
 
       # 额外把 APK 发到 latest Release，便于用 ghproxy 等加速镜像直链下载。
       # A 批：只在 main 发布；分支构建只上传 artifact，不碰 latest（否则推修复分支会把用户包换掉）。
