@@ -259,8 +259,10 @@ GROUPS = {
             "com.beichen.polaris.core.runtime.QuotaResolverTest",
         ],
     },
-    # 系统提示的分段决策（2026-11-23）。零依赖组：PromptSegments + SystemPromptPlan
-    # 一行 import 都没有，编 300 行不到两秒。
+    # 系统提示的分段决策（2026-11-23）。零依赖组：PromptSegments + DefaultPrompt
+    # + SystemPromptPlan，一行 import 都没有，编 300 行不到两秒。
+    # （2026-12-07 P11 要断言「默认身份段不含时间戳」，把提示文本从 AgentLoop.kt
+    #  抽成 DefaultPrompt.kt 才编得进来——否则这一组得拖进整个执行态。）
     #
     # 它守的是一条**错了不会报错、只会变慢**的规则：记忆段若混进 FROZEN/SESSION，
     # 每轮记忆一变整段前缀作废，端侧重新 prefill，日志里只有一条 INFO。把它编进
@@ -268,6 +270,7 @@ GROUPS = {
     "prompt": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/PromptSegments.kt",
+            "core/src/main/java/com/beichen/polaris/core/DefaultPrompt.kt",
             "core/src/main/java/com/beichen/polaris/core/SystemPromptPlan.kt",
             "core/src/test/java/com/beichen/polaris/core/SystemPromptPlanTest.kt",
         ],
