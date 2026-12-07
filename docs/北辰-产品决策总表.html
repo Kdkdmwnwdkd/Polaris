@@ -64,12 +64,12 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-06 20:30</p>
+<p class="sub">最后更新 2026-12-07 12:55</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
 仓库里不再出现 <code>xxx-2026-11-28.md</code>、<code>xxx-2026-11-29.md</code> 这种按天分裂的文档。</p>
-<p>最后更新：<strong>2026-12-06 20:30</strong>（§7 第 3、4 条验完并修掉：裁剪不再先丢失败步、<code>ui_tree</code> 不再交出自身界面）<br />
+<p>最后更新：<strong>2026-12-07 12:55</strong>（§7 第 1、2、6 条验完：提示段加时间戳守卫、工具表字节稳定性上 harness、通知验证码默认打码）<br />
 文档位置：<code>docs/北辰-产品决策总表.md</code>（HTML 同名，随 md 一起重新生成）</p>
 <p><strong>数字规矩</strong>：凡写进本表的统计数字，必须带指针（哪个文件 / 哪条命令 / 表里哪一行）。<br />
 有指针的会自己过期，没指针的会一直骗人——<strong>改数字时连指针一起改，改不出来就说明这个数字本来就不该写。</strong></p>
@@ -117,8 +117,8 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 </tr>
 <tr>
 <td>§7 待验证</td>
-<td>七条，已验并修 <strong>2</strong>（第 3、4 条），剩 5 条</td>
-<td>有空再验</td>
+<td>七条，已验并修 <strong>5</strong>（第 1、2、3、4、6 条），只剩第 5 条要真机</td>
+<td>第 5 条在真机上 30 秒可验</td>
 </tr>
 <tr>
 <td>§8 从零做 Agent</td>
@@ -822,7 +822,7 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 </table></div>
 <p>第 3 条的理由：这行在展开时是多余的（下面二十条链自己会说明在干啥），在折叠后却必需（它是唯一的可见入口）。所以不是删掉，是<strong>展开时让位、折叠后归位</strong>——同一个位置，两种状态各取所需。</p>
 <hr />
-<h2>七、待验证（七条，都能几十行验完）</h2>
+<h2>七、待验证（七条，五条已验；第 5 条要真机、第 7 条已实现但接线无判据）</h2>
 <div class="tblwrap"><table>
 <thead>
 <tr>
@@ -835,12 +835,12 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 <tr>
 <td>1</td>
 <td>系统提示里有没有时间戳 / 每轮变化的东西</td>
-<td>差一个 token 前缀，KV 缓存全废，价差 10 倍</td>
+<td>✅ <strong>2026-12-07 已验并补守卫</strong>。现状是对的：拼装早已按 <code>FROZEN / SESSION / TURN</code> 三段分级（<code>SystemPromptPlan</code>），时间类内容只可能在 TURN。但<strong>没有任何判据拦住「往身份段里写今天几号」</strong>——这类错不报错，只让前缀每轮作废。新增 <code>P11</code>（默认身份段不得含时间戳/日期/「今天是」）与 <code>P12</code>（任意 FROZEN 段都不得含；同时反向断言 TURN 段带时间是正常的，判据不能一刀切），12 条用例全绿</td>
 </tr>
 <tr>
 <td>2</td>
 <td>52 个工具的暴露是否每轮重算</td>
-<td>同上。Manus 的做法是"遮蔽而非移除"</td>
+<td>✅ <strong>2026-12-07 已验</strong>。每轮重算是<strong>有意</strong>的（<code>__use_tools</code> 激活新组要立刻体现），真正的风险是「重算出来的字节不稳定」。新增 <code>run-prefix-stability-verification.sh</code>：20 次打乱输入 → 工具名序列与整段 payload 必须逐字节相同；同一 active 连续两次 plan 必须相同；元工具固定在末尾。12 条判据，变异三处全捕获（排序去掉二级键 2 红 / 改用注册序 2 红 / 元工具挪到最前 1 红）</td>
 </tr>
 <tr>
 <td>3</td>
@@ -860,12 +860,12 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 <tr>
 <td>6</td>
 <td>通知正文里的验证码是否已经进了模型上下文</td>
-<td><code>NotificationDigest</code> 会读通知全文，验证码就在里面。Pinky 的做法是读前打码，我们是原样进</td>
+<td>✅ <strong>2026-12-07 已验并已修</strong>。自动上下文那条路早就修了（审计 F11：<code>NotificationSummary</code> 根本不存正文），但 <code>device_notifications</code> 工具仍返回原文。现默认打码（<code>core/agent/OtpMask</code>：关键词锚 = 数字所在短句含「验证码/OTP/verification code」等；整条即码锚 = 删掉数字与括号落款后什么都不剩），要原文须传 <code>include_codes=true</code>，<strong>授权键多一个 <code>#codes</code> 后缀且永不可记忆</strong>——用户为看微信点的那次「本会话不再询问」不会顺带批准「以后可以把验证码原文带出去」。16 条单测 + 7 条授权判据，变异四处全捕获。顺带修掉一个漏打：早前写过 <code>^(19\|20)\d{2}$</code> 年份排除，会让「验证码 2026」不打码</td>
 </tr>
 <tr>
 <td>7</td>
 <td>截图/OCR 是否会把金融 App 的画面交出去</td>
-<td>App 级隐身如果只做 <code>ui_tree</code> 不做截图，等于没做</td>
+<td>⚠️ <strong>已实现，接线无判据</strong>（2026-12-02 App 级隐身落地）：三条读屏入口都接了 <code>SensitiveScreenGuard</code>——<code>ui_tree</code>（<code>UiAutomationTools.kt:324</code>）、<code>ui_screenshot</code>（<code>UiScreenshotTool.kt:50</code>）、OCR（<code>OcrTool.kt:77</code>），名单规则有 <code>SensitiveAppsTest</code>。缺的是「第四个读屏入口忘接」这条：新增 <code>ui_ocr_doc</code> / 录屏之类时不会有人提醒，而表现只是「那个工具能读到银行页面」。</td>
 </tr>
 </tbody>
 </table></div>
@@ -5405,6 +5405,18 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-06</td>
 <td><strong>§7 第 4 条：<code>ui_tree</code> 不再把北辰自己的界面交给模型</strong>。原判定只有 <code>rootInActiveWindow == null</code>：用户刚在对话页说完「打开设置」，第一步读到的就是我们自己的按钮，模型照着点；更贵的是<strong>不报错</strong>——一棵看起来完全正常的树，后面每步都建在错的页面上。新增 <code>core/agent/SelfWindow</code>（只认完全相等、空包名不判，11 条判据），命中时不返回节点、只回「前台是北辰自己 + 下一步 ui_launch」；无障碍（<code>AccessibilityNodeInfo.packageName</code>）与调试通道（dump XML 根 <code>node</code> 的 <code>package</code>）同口径。变异两处全捕获（空包名当自身 3 红 / 前缀匹配 2 红）</td>
+</tr>
+<tr>
+<td>2026-12-07</td>
+<td><strong>§7 第 1 条：给「身份段不许有时间戳」补上判据</strong>。分段分级（<code>FROZEN/SESSION/TURN</code>）本身早就是对的，但没有任何断言拦住「往身份段里写今天几号」——这类错不报错，只让每轮前缀作废、端侧从头 prefill。<code>SystemPromptPlanTest</code> 新增 <code>P11</code>（默认身份段不得含时间戳/日期/「今天是」）与 <code>P12</code>（任意 FROZEN 段都不得含；反向断言 TURN 段带时间是正常的，判据不搞一刀切），10 → 12 条用例</td>
+</tr>
+<tr>
+<td>2026-12-07</td>
+<td><strong>§7 第 2 条：工具表字节稳定性单独立 harness</strong>。新增 <code>run-prefix-stability-verification.sh</code>：20 次打乱输入后工具名序列与整段 payload 必须逐字节相同、同一 active 连续两次 plan 必须相同、元工具固定在末尾、工具表不含时间戳。12 条判据，变异三处全捕获（排序去掉二级键 / 业务工具改用注册序 / 元工具挪到最前）。harness 基线 177 → 178</td>
+</tr>
+<tr>
+<td>2026-12-07</td>
+<td><strong>§7 第 6 条：通知验证码默认打码</strong>。<code>NotificationDigest</code> 那条自动上下文早已不存正文（F11），但 <code>device_notifications</code> 仍返回原文。新增 <code>core/agent/OtpMask</code>（关键词锚看<strong>短句</strong>而非字符窗口，避免「验证码已发送，您的快递 1234 到了」误伤；整条即码锚认 <code>【某某】123456</code>），工具默认打码、<code>include_codes=true</code> 才给原文，授权键加 <code>#codes</code> 后缀且永不可记忆。16 条单测 + 7 条授权判据，变异四处全捕获。顺带修掉一个漏打：年份形排除会让「验证码 2026」不打码</td>
 </tr>
 </tbody>
 </table></div>
