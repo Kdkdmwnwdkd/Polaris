@@ -44,7 +44,12 @@
 > 抽取的连锁反应：`OcrPseudoTreeVerification` B3 原来读 `AgentLoop.kt` 找「src=ocr」，
 > 文件一挪就假红（CI 第二次红）。已改成按内容找定义 `DEFAULT_SYSTEM_PROMPT` 的文件。
 >
-> §7 至此 7 条里 5 条已验（1/2/3/4/6），还剩两条：第 5 条（`NO_HIDE_DESCENDANTS`）
+> **§7 第 7 条也补上了**：三条读屏入口 12-02 就接了 `SensitiveScreenGuard`，缺的是
+> 「第四个入口忘接」。新增 `screen-read-wiring-verification.py`——按 `: AgentTool` 识别入口，
+> 碰读屏 API 的必须自带守卫且排在读之前；四个变异全捕获。harness 178 → 179。
+>
+> §7 至此 7 条里 6 条已验（1/2/3/4/6/7），只剩第 5 条要真机（审批浮层 `NO_HIDE_DESCENDANTS`：
+> 触发一次审批，同时用另一路 `ui_tree` 看 JSON 里有没有「允许/拒绝」）。，还剩两条：第 5 条（`NO_HIDE_DESCENDANTS`）
 > 必须真机——触发一次审批，同时另一路 `ui_tree` 看 JSON 里有没有「允许/拒绝」；
 > 第 7 条（截图/OCR 会不会把金融 App 画面交出去）三条入口都已接 `SensitiveScreenGuard`
 > （`UiAutomationTools:324`、`UiScreenshotTool:50`、`OcrTool:77`），名单规则有单测，

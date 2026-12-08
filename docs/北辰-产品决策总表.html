@@ -117,7 +117,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 </tr>
 <tr>
 <td>§7 待验证</td>
-<td>七条，已验并修 <strong>5</strong>（第 1、2、3、4、6 条），只剩第 5 条要真机</td>
+<td>七条，已验并修 <strong>6</strong>（第 1、2、3、4、6、7 条），只剩第 5 条要真机</td>
 <td>第 5 条在真机上 30 秒可验</td>
 </tr>
 <tr>
@@ -822,7 +822,7 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 </table></div>
 <p>第 3 条的理由：这行在展开时是多余的（下面二十条链自己会说明在干啥），在折叠后却必需（它是唯一的可见入口）。所以不是删掉，是<strong>展开时让位、折叠后归位</strong>——同一个位置，两种状态各取所需。</p>
 <hr />
-<h2>七、待验证（七条，五条已验；第 5 条要真机、第 7 条已实现但接线无判据）</h2>
+<h2>七、待验证（七条，六条已验；只剩第 5 条要真机）</h2>
 <div class="tblwrap"><table>
 <thead>
 <tr>
@@ -865,7 +865,7 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 <tr>
 <td>7</td>
 <td>截图/OCR 是否会把金融 App 的画面交出去</td>
-<td>⚠️ <strong>已实现，接线无判据</strong>（2026-12-02 App 级隐身落地）：三条读屏入口都接了 <code>SensitiveScreenGuard</code>——<code>ui_tree</code>（<code>UiAutomationTools.kt:324</code>）、<code>ui_screenshot</code>（<code>UiScreenshotTool.kt:50</code>）、OCR（<code>OcrTool.kt:77</code>），名单规则有 <code>SensitiveAppsTest</code>。缺的是「第四个读屏入口忘接」这条：新增 <code>ui_ocr_doc</code> / 录屏之类时不会有人提醒，而表现只是「那个工具能读到银行页面」。</td>
+<td>✅ <strong>2026-12-07 已验并补判据</strong>。三条入口（<code>ui_tree</code> / <code>ui_screenshot</code> / OCR）2026-12-02 就接了 <code>SensitiveScreenGuard</code>，名单规则有 <code>SensitiveAppsTest</code>；缺的是「第四个入口忘接」——那不会报错，只表现为「新工具能读到银行页面」。新增 <code>screen-read-wiring-verification.py</code>：扫所有实现 <code>AgentTool</code> 的类（按接口判，不按 Tool 后缀），凡碰读屏 API 的必须自带守卫，且守卫要排在执行读之前。四个变异全捕获。harness 178 → 179</td>
 </tr>
 </tbody>
 </table></div>
@@ -5413,6 +5413,10 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-07</td>
 <td><strong>§7 第 2 条：工具表字节稳定性单独立 harness</strong>。新增 <code>run-prefix-stability-verification.sh</code>：20 次打乱输入后工具名序列与整段 payload 必须逐字节相同、同一 active 连续两次 plan 必须相同、元工具固定在末尾、工具表不含时间戳。12 条判据，变异三处全捕获（排序去掉二级键 / 业务工具改用注册序 / 元工具挪到最前）。harness 基线 177 → 178</td>
+</tr>
+<tr>
+<td>2026-12-07</td>
+<td><strong>§7 第 7 条：给「读屏入口都得过隐身」补上判据</strong>。三条入口 12-02 就接了守卫，缺的从来不是规则而是「第四个入口忘接」——那不会报错，只表现为「新工具能读到银行页面」。新增 <code>screen-read-wiring-verification.py</code>：按 <code>: AgentTool</code> 识别入口（不按 <code>*Tool</code> 后缀，命名习惯不能当判据），凡碰 <code>takeScreenshotViaA11y</code> / <code>rootInActiveWindow</code> / <code>ShellUiBackend.dumpTree</code> 的类必须自带守卫，且守卫要排在 execute 内第一次读之前（构造参数里的注入点不算「读了」）。四个变异全捕获。harness 178 → 179。</td>
 </tr>
 <tr>
 <td>2026-12-07</td>
