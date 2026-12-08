@@ -7,10 +7,7 @@ import com.beichen.polaris.core.AgentTool
 import com.beichen.polaris.core.agent.OcrPseudoTree
 import com.beichen.polaris.core.agent.SelfWindow
 import com.beichen.polaris.core.hand.HandAction
-import com.beichen.polaris.core.hand.HandDeclaration
-import com.beichen.polaris.core.hand.HandDecision
-import com.beichen.polaris.core.hand.HandId
-import com.beichen.polaris.core.hand.HandRouter
+import com.beichen.polaris.core.hand.ShellCommand
 import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
 import kotlinx.coroutines.CancellationException
@@ -77,10 +74,14 @@ private suspend fun runOnService(
     failMsg: String,
     hint: String,
     /**
-     * W-18：无障碍不可用时的兜底命令（走 Shizuku 的 `input`，shell uid 2000）。
-     * null = 该动作没有兜底（如 ui_tree/ui_click 需要读取界面结构，input 做不到）。
+     * 这个工具要做的事，用 [HandAction] 表达。
+     *
+     * 工具不再自己拼 input 命令（例如 `input tap x y`）：那会把「这只手支持哪些动作」散在 5 个文件里，
+     * 而且将来加第三种手（AppFunction）时，每个 lambda 都要再改一次。
+     * 命令怎么生成由 [ShellCommand] 一处回答；null/做不了的动作它会返回 null，
+     * 这里据此回落到原来的失败提示（**做不到就如实失败**，不发注定无效的命令）。
      */
-    shizukuCommand: (() -> String)? = null,
+    action: HandAction? = null,
     /**
      * 动作回执（2026-11-18）：执行后等界面变化，没变就把结果码降级为 `<okCode>_no_effect`。
      *
@@ -98,7 +99,7 @@ private suspend fun runOnService(
     UiScreenText.invalidate()
     val svc = AutomationBridge.service
     if (!AutomationBridge.isReady() || svc == null) {
-        return shizukuFallback(shizukuCommand, okCode, okMsg) ?: notReady()
+        return shizukuFallback(action, okCode, okMsg) ?: notReady()
     }
     return try {
         var ok = false
@@ -115,7 +116,7 @@ private suspend fun runOnService(
             }
         }
         when {
-            !ok -> shizukuFallback(shizukuCommand, okCode, okMsg)
+            !ok -> shizukuFallback(action, okCode, okMsg)
                 ?: ToolResult.fail(code = failCode, message = failMsg, hint = hint)
             changed -> ToolResult.ok(code = okCode, message = okMsg)
             else -> ToolResult.ok(
@@ -129,7 +130,7 @@ private suspend fun runOnService(
         // shizukuFallback**——取消之后还去动设备，比假失败更糟（见 AppControlTools 的 W-7 F1）。
         throw c
     } catch (e: Exception) {
-        shizukuFallback(shizukuCommand, okCode, okMsg)
+        shizukuFallback(action, okCode, okMsg)
             ?: ToolResult.fail(
                 code = "exception",
                 message = "执行异常：${e.message}",
@@ -148,13 +149,12 @@ private suspend fun runOnService(
  * @return 成功返回结果；通道不可用或命令失败返回 null（调用方回落原错误）
  */
 private suspend fun shizukuFallback(
-    command: (() -> String)?,
+    action: HandAction?,
     okCode: String,
     okMsg: String
 ): ToolResult? {
-    if (command == null) return null
+    val cmd = action?.let { ShellCommand.of(it) } ?: return null
     if (ShizukuShell.status() != ShizukuShell.Status.READY) return null
-    val cmd = command()
     val result = withContext(Dispatchers.IO) { ShizukuShell.exec(cmd) }
     return if (result.ok) {
         AgentLogger.i("UiAutomation", "无障碍不可用，已走调试通道：$cmd")
@@ -165,35 +165,15 @@ private suspend fun shizukuFallback(
 }
 
 /**
- * `input text` 的转义（W-18，纯函数）：空格固定转 `%s`（input 命令的约定），
- * 单引号/反斜杠按 shell 单引号规则处理，保证文本原样送进输入框。
- */
-internal fun escapeInputText(raw: String): String {
-    val escaped = raw
-        .replace("\\", "\\\\")
-        .replace("'", "'\\''")
-        .replace(" ", "%s")
-    return "'$escaped'"
-}
-
-/**
- * 这段文本抛开无障碍、单靠调试通道送不送得进去（总表 §5.2 的第一块落地）。
+ * 这段文本抛开无障碍、单靠调试通道送不送得进去（总表 §5.2）。
  *
- * 问路由而不是在这里写字符集：字符白名单只有 `HandRouter.isShellTypeable` 一份，
- * 两处各写一遍就会漂移——真正危险的是漂移之后没人发现，因为
- * `input text 你好` 的表现是**静默不输入**，不是报错。
- *
- * 传「无障碍不可用」是刻意的：要问的问题是「只剩 shell 这一条路时能不能做」，
- * 无障碍能不能用由调用点自己判断（它还要考虑审批、回执等别的事）。
+ * 直接问「命令长什么样」而不是自己写一遍字符集：白名单只有
+ * `HandRouter.isShellTypeable` 一份，包装只有 `ShellCommand.of` 一处。
+ * 两处各写一遍就会漂移，而 `input text 你好` 的表现是**静默不输入**、不是报错，
+ * 漂移之后没人会发现。
  */
 private fun shellCanTypeInput(text: String): Boolean =
-    HandRouter.route(
-        HandAction.TypeText(text),
-        listOf(
-            HandDeclaration(HandId.ACCESSIBILITY, available = false),
-            HandDeclaration(HandId.SHELL, available = true)
-        )
-    ) is HandDecision.Use
+    ShellCommand.of(HandAction.TypeText(text)) != null
 
 private fun intArg(args: JsonObject, key: String): Int? =
     args[key]?.primOrNull()?.contentOrNull?.toIntOrNull()
@@ -428,7 +408,7 @@ class UiTapTool : AgentTool {
             failCode = "tap_failed",
             failMsg = "点击失败（服务可能未激活或坐标无效）",
             hint = "先调 ui_tree 确认界面结构与 bounds 坐标，再用有效坐标重试。",
-            shizukuCommand = { "input tap $x $y" }
+            action = HandAction.Tap(x, y)
         ) { it.tap(x, y) }
     }
 }
@@ -465,7 +445,7 @@ class UiLongPressTool : AgentTool {
             failCode = "long_press_failed",
             failMsg = "长按失败",
             hint = "先调 ui_tree 确认 bounds 坐标后重试。",
-            shizukuCommand = { "input swipe $x $y $x $y 600" }
+            action = HandAction.LongPress(x, y, durationMs = 600)
         ) { it.longPress(x, y) }
     }
 }
@@ -522,7 +502,7 @@ class UiSwipeTool : AgentTool {
             failCode = "swipe_failed",
             failMsg = "滑动失败",
             hint = "确认坐标在屏幕范围内；可先 ui_tree 确认可滚动元素的 bounds。",
-            shizukuCommand = { "input swipe $x1 $y1 $x2 $y2 $dur" }
+            action = HandAction.Swipe(x1, y1, x2, y2, dur)
         ) { it.swipe(x1, y1, x2, y2, dur.toLong()) }
     }
 }
@@ -569,13 +549,9 @@ class UiInputTool : AgentTool {
             failCode = "input_failed",
             failMsg = "输入失败（当前可能没有聚焦的输入框）",
             hint = "先 ui_tree 确认 editable 元素，或先 ui_tap 点一下输入框获取焦点后重试。",
-            // 送不进去就不给兜底命令：给 null 会退化成原来的失败提示，
-            // 那比"发一条注定被静默丢弃的命令"诚实。
-            shizukuCommand = if (canShellType) {
-                { "input text ${escapeInputText(text)}" }
-            } else {
-                null
-            }
+            // 送不进去就没有兜底：ShellCommand 对非 ASCII 返回 null，
+            // 退化成原来的失败提示，比"发一条注定被静默丢弃的命令"诚实。
+            action = HandAction.TypeText(text)
         ) { it.inputText(text) }
     }
 }
@@ -602,21 +578,21 @@ class UiKeyTool : AgentTool {
                 message = "缺少 key",
                 hint = "ui_key 必须提供 key，取值 home/back/recent 之一。"
             )
-        // W-50：系统键同样可以走 shell（input keyevent），无障碍挂掉时不该整条失败
-        val shellKey: String? = when (key.lowercase()) {
-            "home" -> "KEYCODE_HOME"
-            "back" -> "KEYCODE_BACK"
-            "recent", "recents", "overview" -> "KEYCODE_APP_SWITCH"
-            else -> null
+        if (ShellCommand.keyCodeFor(key) == null) {
+            return ToolResult.fail(
+                code = "unknown_key",
+                message = "未知或失败的系统动作：$key",
+                hint = "key 仅支持 home/back/recent；请用受支持的取值重试。"
+            )
         }
-        val fallback: (() -> String)? = shellKey?.let { c -> { "input keyevent $c" } }
+        // W-50：系统键同样可以走 shell（input keyevent），无障碍挂掉时不该整条失败
         return runOnService(
             okCode = "key_ok",
             okMsg = "已执行系统动作：$key",
             failCode = "key_failed",
             failMsg = "未知或失败的系统动作：$key",
             hint = "key 仅支持 home/back/recent；请用受支持的取值重试。",
-            shizukuCommand = fallback
+            action = HandAction.Key(key)
         ) { it.globalAction(key) }
     }
 }

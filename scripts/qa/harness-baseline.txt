@@ -599,4 +599,9 @@
 #   （无障碍截图 / rootInActiveWindow / 调试通道 dumpTree）的必须自带 SensitiveScreenGuard，
 #   且守卫要排在执行读之前。四个变异全捕获（删 OCR 守卫 / 守卫挪到读后 / 新增不带 Tool
 #   后缀的入口 / 新增假 Tool）。这条不编译，纯结构判定，所以跑得比 Kotlin harness 快一个量级。
-179
+# 2026-12-07：179 → 180（新增 run-hand-seam-verification.sh，总表 §5.2 第二块）。
+#   验的是「工具只说动作、命令只在 ShellCommand 一处生成」：app 层不得出现 input 命令字面量、
+#   调 runOnService 的工具必须显式给 action、ShellCommand.of 必须逐支返回该返回的东西
+#   （Tap/LongPress/Swipe/TypeText/Key 不许 null，TapNode/ReadTree 不许非 null，不许 else 兜底）。
+#   五个变异全捕获（命令字面量回潮 / 删 action / 加 else / LongPress 改 null / TapNode 发命令）。
+180

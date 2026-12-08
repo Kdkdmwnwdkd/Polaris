@@ -31,6 +31,15 @@ sealed interface HandAction {
     /** 按屏幕坐标点击（坐标来自 `ui_tree` 的 bounds 中心点）。 */
     data class Tap(val x: Int, val y: Int) : HandAction
 
+    /**
+     * 按屏幕坐标长按。
+     *
+     * 单列而不复用 [Swipe]（起止点相同、带时长）：两者在**语义**上不是一件事，
+     * 长按是否生效可以靠后续界面变化判断，滑动不行。混成一个会让以后
+     * 「长按要抖动、滑动不要抖动」这类差别无处安放。
+     */
+    data class LongPress(val x: Int, val y: Int, val durationMs: Int = 600) : HandAction
+
     /** 按屏幕坐标滑动。 */
     data class Swipe(
         val fromX: Int,

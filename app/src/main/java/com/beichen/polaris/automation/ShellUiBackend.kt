@@ -2,6 +2,8 @@ package com.beichen.polaris.automation
 
 import android.util.Xml
 import com.beichen.polaris.core.AgentLogger
+import com.beichen.polaris.core.hand.HandAction
+import com.beichen.polaris.core.hand.ShellCommand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonArray
@@ -171,8 +173,12 @@ internal object ShellUiBackend {
         val cy = (bounds[1] + bounds[3]) / 2
         val channel = withContext(Dispatchers.IO) { ShellChannels.active() }
             ?: return ClickOutcome(false, result.candidates, "无可用调试通道")
+        // 命令仍由 ShellCommand 生成：这里是「调试通道这只手」的实现，
+        // 但它不该成为第二处拼命令的地方——否则以后改命令格式要记得改两个文件。
+        val cmd = ShellCommand.of(HandAction.Tap(cx, cy))
+            ?: return ClickOutcome(false, result.candidates, "调试通道不支持按坐标点击")
         val out = withContext(Dispatchers.IO) {
-            runCatching { channel.exec("input tap $cx $cy", 10) }.getOrNull()
+            runCatching { channel.exec(cmd, 10) }.getOrNull()
         }
         return if (out?.ok == true) {
             AgentLogger.i(TAG, "${channel.label} 点击 ($cx,$cy) 策略=${result.strategy}")
@@ -181,7 +187,7 @@ internal object ShellUiBackend {
             ClickOutcome(
                 false,
                 result.candidates,
-                out?.startError ?: out?.stderr?.take(120) ?: "input tap 执行失败"
+                out?.startError ?: out?.stderr?.take(120) ?: "按坐标点击执行失败"
             )
         }
     }
