@@ -114,7 +114,9 @@ POOL_GROUPS = {
         ("会话检索工具名", "conversation_search"),
         ("计算器工具名", "calculator"),
         ("片段提取纯函数", "snippetAround"),
-        ("input 文本转义", "escapeInputText"),
+        # 2026-12-07：转义函数从 app 层搬进 core/hand/ShellCommand.kt（§5.2 第二块），
+        # 原条目盯的字符串已经不存在。改成盯那个类——命令生成必须真的编进包里。
+        ("手 seam 命令生成", "Lcom/beichen/polaris/core/hand/ShellCommand;"),
     ],
     "W17 定时任务（pool 池条目精确匹配）": [
         ("Workflow 模型", "Lcom/beichen/polaris/workflow/Workflow;"),

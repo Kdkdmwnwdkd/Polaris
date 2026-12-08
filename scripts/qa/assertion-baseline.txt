@@ -118,7 +118,7 @@ text scripts/qa/W46Verification.kt 1
 # 不能拿来给「用文本断言冒充行为断言」开后门。
 text scripts/qa/run-native-crash-memory-verification.sh 88
 text scripts/qa/run-vulkan-backend-verification.sh 53
-text scripts/qa/run-wiring-verification.sh 40
+text scripts/qa/run-wiring-verification.sh 41
 text scripts/qa/run-resource-plan-verification.sh 27
 text scripts/qa/run-ssh-backend-verification.sh 23
 text scripts/qa/run-approval-tier-verification.sh 24
@@ -165,4 +165,11 @@ text scripts/qa/run-skill-controller-verification.sh 19
 # 就是这次要修的那类 bug（额度共用漏写）。这条只能看源码：两份判断都在同一层，
 # 行为上只有「某一类文件走了错路径」才暴露，而那时已经上线。
 # 条目已在文件列表原位改为 635（第 29 行附近），总量 1776 → 1777。
-text __TOTAL__ 1777
+text __TOTAL__ 1778
+# 2026-12-07：1777 → 1778，run-wiring 40 → 41。
+#   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
+#   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。
+#   拆成两条：① `ui_key` 仍把动作交给手；② 那只手确实会发 keyevent。
+#   两条都是「某文件里必须出现/不得出现某串」——没有行为函数可调（`ShellCommand.of`
+#   的行为由 `ShellCommandTest` 17 条覆盖），所以只能看源码，这是正当的 +1。
+1778
