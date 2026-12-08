@@ -49,11 +49,26 @@
 > 碰读屏 API 的必须自带守卫且排在读之前；四个变异全捕获。harness 178 → 179。
 >
 > §7 至此 7 条里 6 条已验（1/2/3/4/6/7），只剩第 5 条要真机（审批浮层 `NO_HIDE_DESCENDANTS`：
-> 触发一次审批，同时用另一路 `ui_tree` 看 JSON 里有没有「允许/拒绝」）。，还剩两条：第 5 条（`NO_HIDE_DESCENDANTS`）
-> 必须真机——触发一次审批，同时另一路 `ui_tree` 看 JSON 里有没有「允许/拒绝」；
-> 第 7 条（截图/OCR 会不会把金融 App 画面交出去）三条入口都已接 `SensitiveScreenGuard`
-> （`UiAutomationTools:324`、`UiScreenshotTool:50`、`OcrTool:77`），名单规则有单测，
-> 但**没有任何判据拦住「将来新增第四个读屏入口忘了接」**——这正是该条要防的形态。
+> 触发一次审批，同时用另一路 `ui_tree` 看 JSON 里有没有「允许/拒绝」）。
+>
+> **▶ 2026-12-07 §5.2 第二块 + §9.6 第 3 条（手 seam 收完、接口优先）**：
+> 命令生成也收进 seam。修前五个工具各写 `shizukuCommand = { "input tap $x $y" }`，
+> 「这只手支持哪些动作」散在 5 个文件里；而 `input text 你好` 是**静默丢弃**，代码里看不出来。
+> 新增 `core/hand/ShellCommand.kt`：`HandAction → 命令` 一处生成（`TapNode/ReadTree` 明确 null），
+> `escape()`/`keyCodeFor()` 也搬进来；`runOnService(action = …)` 取代 lambda；
+> `LongPress` 单列（长按是否生效可判断，滑动不行）。**接口层 1/2 → 2/2。**
+>
+> 判据 `hand-seam-verification.py`（不编译，纯结构）四条：app 层不得出现 `input` 命令字面量 /
+> 调 `runOnService` 必须显式给 `action` / `ShellCommand.of` 逐支返回该返回的且不许 `else` 兜底 /
+> `app_launch` 的 `uri` 与 DeepLink 措辞不得被删。六个变异全捕获。harness 179 → 180。
+>
+> §9.6 第 3 条「接口优先、UI 兜底」：`deepLink` 原来全库零命中。`app_launch` 加 `uri`；
+> 新增 `core/agent/LaunchRoute.kt` 纯函数定优先级 **DeepLink > 指定组件 > Launcher**
+> （三种选错的真机表现都不是报错：按 Launcher 开＝停在首页但报成功、应用名当 uri＝启动异常、
+> 空串当 uri＝同一个异常）。10 条单测；系统提示加一句「已知 DeepLink 就传 uri 直达」。
+>
+> §9.6 第 2 条（终止原因枚举）其实 11 月就做了：`TurnExit`（R5，7 个值，含 `unknown` 兜底），
+> 只是总表没登记——这次一并记上。
 
 > **▶ 2026-12-06 总表补齐（文档动作，代码零改动）**：`docs/北辰-产品决策总表.md`
 > 的变更记录停在 12-02 09:50，之后 10 件事（App 级隐身、意图回声、记忆导出、
