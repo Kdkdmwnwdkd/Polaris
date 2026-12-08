@@ -604,4 +604,10 @@
 #   调 runOnService 的工具必须显式给 action、ShellCommand.of 必须逐支返回该返回的东西
 #   （Tap/LongPress/Swipe/TypeText/Key 不许 null，TapNode/ReadTree 不许非 null，不许 else 兜底）。
 #   五个变异全捕获（命令字面量回潮 / 删 action / 加 else / LongPress 改 null / TapNode 发命令）。
-180
+
+# 2026-12-08：180 → 181（新增 run-stop-summary-verification.sh，总表 §11.21.7 可中断性）。
+#   验的是「用户点停止后那句摘要会不会骗人」：拿不到工具定义必须按写算（与 onInterrupt
+#   的默认值方向相反）、写失败不许说「已生效」、被中断的写必须单独报「不确定」、
+#   只读被中断不许提。14 条行为断言，三处变异全捕获（未知按只读 / 失败算生效 /
+#   halted 仍说没改）。这句说错不崩不报错，只会让用户默默少看一眼——所以它需要判据。
+181

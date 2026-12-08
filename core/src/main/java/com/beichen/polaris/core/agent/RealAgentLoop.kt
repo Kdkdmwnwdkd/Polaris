@@ -641,7 +641,7 @@ class RealAgentLoop(
                 AgentLogger.i("AgentLoop", "shouldContinue 返回 false，本轮中途收尾")
                 hooks.beforeStop()
                 status.set(TurnExit.Stopped)
-                messages.add(AssistantMessage("⏹ 已根据请求停止。"))
+                messages.add(AssistantMessage(StopSummary.ofTurn(messages, priorMessages.size) { registry.get(it)?.let(ToolBudget::readOnlyOf) }))
                 return turnResult()
             }
         }

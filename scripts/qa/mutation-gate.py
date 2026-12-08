@@ -158,6 +158,19 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.automation.ScreenChangeReceiptTest"],
     },
+    # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
+    # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
+    # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
+    # 混进大组会让每条变异多编几百行，而它自己跑一遍不到两秒。
+    "stop": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/StopSummaryTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.StopSummaryTest"],
+    },
     # 运行时并发原语（P1 第一轮）。零依赖组：只 import kotlinx.coroutines（classpath
     # 已有），不 import android.*——两级并发（(session,source) 互斥 + backend 许可）
     # 与代次号都是纯机制，脱离 Android 在 JVM 上逐条验证。这就是 v4 §3.2 的「地基」。
@@ -1526,6 +1539,45 @@ MUTATIONS = [
         "old": "                images = turn.user.images,\n                fileNames = turn.user.fileNames,",
         "new": "                images = emptyList(),\n                fileNames = emptyList(),",
         "expect": ["切回会话时逐轮重建也带附件"],
+    },
+    # ---------------- 停止语（§11.21.7，2026-12-08） ----------------
+    {
+        # 未知工具按只读：摘要就会说「没有改动任何东西」，而它其实可能是 MCP 写操作。
+        # 这是本文最危险的方向——`onInterrupt` 的默认值是 true，照抄过来正好反了。
+        "id": "SS1 拿不到工具定义时按只读算（把承诺说成「没动过」）",
+        "group": "stop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+        "old": "        Step(name, readOnly ?: false, ok)",
+        "new": "        Step(name, readOnly ?: true, ok)",
+        "expect": ["拿不到工具定义时按写处理"],
+    },
+    {
+        # 失败也算生效：写工具报错时用户会被告知「改动已生效」并去核对一件没发生的事，
+        # 真有别的改动时反而漏看。
+        "id": "SS2 写失败也算成已生效",
+        "group": "stop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+        "old": "        val wrote = steps.filter { !it.readOnly && it.ok }",
+        "new": "        val wrote = steps.filter { !it.readOnly }",
+        "expect": ["写失败不许说已生效"],
+    },
+    {
+        # 「没有改动任何东西」与后面的 ⚠️ 打架：用户只读到前半句，于是不去核对。
+        "id": "SS3 有被中断的写时仍说「没有改动任何东西」（自相矛盾）",
+        "group": "stop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+        "old": '                    sb.append(if (haltedWrite.isEmpty()) "，没有改动任何东西。" else "。")',
+        "new": '                    sb.append("，没有改动任何东西。")',
+        "expect": ["被中断的写单独报不确定"],
+    },
+    {
+        # 觉得「提示太长」把最后那句删掉：用户彻底不知道要去核对。
+        "id": "SS4 被中断的写被静默丢弃（最该核对的那句消失）",
+        "group": "stop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+        "old": "        if (haltedWrite.isNotEmpty()) {",
+        "new": "        if (false) {",
+        "expect": ["被中断的写单独报不确定", "只有被中断的写时不许说啥也没改"],
     },
 ]
 
