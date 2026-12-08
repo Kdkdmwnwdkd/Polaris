@@ -5416,6 +5416,10 @@ commit(action = &quot;退款&quot;)
 </tr>
 <tr>
 <td>2026-12-07</td>
+<td><strong>第二次 CI 红：断言钉死了旧文件路径</strong>。抽走提示文本后，<code>OcrPseudoTreeVerification</code> 的 B3 还在读 <code>core/AgentLoop.kt</code> 找「src=ocr」，于是报「系统提示没交代」——<strong>功能没坏，是判据的位置假设坏了</strong>。改成按内容找「定义 <code>DEFAULT_SYSTEM_PROMPT</code> 的那个文件」再读，挪文件不再假红。这类假红最坏的修法是把路径改成新文件名：看着还在守，实际已退化成「某文件里有没有这几个字」。</td>
+</tr>
+<tr>
+<td>2026-12-07</td>
 <td><strong>把默认系统提示从 <code>AgentLoop.kt</code> 抽成 <code>DefaultPrompt.kt</code></strong>。P11 要断言「默认身份段不含时间戳」，而 <code>DEFAULT_SYSTEM_PROMPT</code> 原来和执行态写在同一个文件里——变异门禁的 prompt 组为了编这条测试，得把整个 <code>AgentLoop</code> 拖进来。抽成只含提示文本的单文件后，prompt 组仍是零依赖（<code>PromptSegments</code> + <code>DefaultPrompt</code> + <code>SystemPromptPlan</code>）。这是 CI 先红才发现的：本地 <code>run-all</code> 不跑变异门禁，所以<strong>本地全绿不等于 CI 绿</strong>。</td>
 </tr>
 <tr>

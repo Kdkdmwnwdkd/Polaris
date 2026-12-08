@@ -59,6 +59,25 @@ private fun read(path: String): String {
     return f.readText()
 }
 
+/**
+ * 定义默认系统提示的源文件。**按内容找，不按路径找**。
+ *
+ * 2026-12-07 提示文本从 `AgentLoop.kt` 抽到 `DefaultPrompt.kt`（P11 要断言默认身份段），
+ * B3 钉着旧路径，CI 上直接假红。这类断言的假红最坏的地方是修法：把路径改成新文件名，
+ * 看起来还在守，实际已经退化成「某个文件里有没有这几个字」。
+ */
+private fun defaultPromptSource(): String {
+    val hit = File("core/src/main/java/com/beichen/polaris/core")
+        .walkTopDown()
+        .filter { it.isFile && it.name.endsWith(".kt") }
+        .firstOrNull { f ->
+            f.readText().lineSequence()
+                .any { it.trimStart().startsWith("const val DEFAULT_SYSTEM_PROMPT") }
+        }
+    assertTrue("找不到定义 DEFAULT_SYSTEM_PROMPT 的源文件（被改名或挪出 core？）", hit != null)
+    return hit!!.path
+}
+
 /* ------------------------------ 被测数据的构造 ------------------------------ */
 
 private fun line(text: String, l: Int, t: Int, r: Int, b: Int) = OcrPseudoTree.Line(text, l, t, r, b)
@@ -251,7 +270,11 @@ fun main() {
     check("B3 降级结果带独立结果码，系统提示交代了 src=ocr") {
         val ui = read("app/src/main/java/com/beichen/polaris/automation/UiAutomationTools.kt")
         assertTrue("缺少 ui_tree_ok_ocr 结果码", "ui_tree_ok_ocr" in ui)
-        val prompt = read("core/src/main/java/com/beichen/polaris/core/AgentLoop.kt")
+        // 提示文本 2026-12-07 从 AgentLoop.kt 抽成了 DefaultPrompt.kt（P11 要断言默认
+        // 身份段）。断言不能钉文件路径：挪一次就假红一次，而假红的修法通常是「把路径改
+        // 成新的」——这条判据看起来还活着，实际已经退化成「某文件里有没有这几个字」。
+        // 改成先按内容找「定义 DEFAULT_SYSTEM_PROMPT 的那个文件」，再读它。
+        val prompt = read(defaultPromptSource())
         assertTrue("系统提示没交代 src=ocr 时不能用 ui_click", "src=ocr" in prompt)
     }
 
