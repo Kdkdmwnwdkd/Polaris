@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import com.beichen.polaris.core.AgentTool
+import com.beichen.polaris.core.agent.LaunchPlanner
+import com.beichen.polaris.core.agent.LaunchRoute
 import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolRegistry
 import com.beichen.polaris.core.tool.ActivityTargets
@@ -353,12 +356,21 @@ class AppLaunchTool(private val context: Context) : AgentTool {
     override val name = "app_launch"
     override val description =
         "启动任意已安装应用。target 传应用名（如「快手」）或包名（如 com.smile.gifmaker），支持模糊匹配；" +
-            "若已知具体 Activity，可传 activity 直接按组件启动。启动后会自动等待并确认前台切换，未确认时会明确提示。"
+            "若已知具体 Activity，可传 activity 直接按组件启动。" +
+            "**能直达时优先传 uri（DeepLink，如 weixin://、alipays://platformapi/…、intent://…）**——" +
+            "它比「启动后在界面上点过去」少好几步，也更不容易点错；" +
+            "uri 与 activity 同时给时以 uri 为准。启动后会自动等待并确认前台切换，未确认时会明确提示。"
     override val systemPrompt =
         "用 app_launch 打开目标应用（零权限）。操作任意应用的第一步就是它。" + APPCONTROL_ROUTINE
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("target", "string", "要启动的应用名称或包名"),
-        JsonSchema.prop("activity", "string", "可选，指定要启动的 Activity 全类名（如 com.x.MainActivity）")
+        JsonSchema.prop("activity", "string", "可选，指定要启动的 Activity 全类名（如 com.x.MainActivity）"),
+        JsonSchema.prop(
+            "uri",
+            "string",
+            "可选，DeepLink（如 weixin://、alipays://platformapi/startapp?…、intent://…#Intent;…;end）。" +
+                "已知目标页面的链接时优先用它；不是链接的字符串会被忽略。"
+        )
     )
 
     /** 写操作：启动应用、真实改变设备前台状态，必须串行执行。 */
@@ -372,6 +384,7 @@ class AppLaunchTool(private val context: Context) : AgentTool {
                 hint = "app_launch 必须提供 target（应用名或包名，如「快手」或 com.smile.gifmaker）。"
             )
         val activity = args["activity"]?.primOrNull()?.contentOrNull
+        val uri = args["uri"]?.primOrNull()?.contentOrNull
 
         // W-7 审核 F1：不用裸 runCatching——它会连 CancellationException 一起吞进
         // getOrElse，把用户按「停止」转成 launch_error 假失败。改用取消安全包装
@@ -381,7 +394,7 @@ class AppLaunchTool(private val context: Context) : AgentTool {
             block = {
                 val apps = loadLaunchableApps(context)
                 when (val r = resolveAppTargetWithDict(target, apps)) {
-                    is AppResolution.Unique -> launchResolved(r.entry, activity)
+                    is AppResolution.Unique -> launchResolved(r.entry, activity, uri)
                     is AppResolution.Ambiguous -> ToolResult.fail(
                         code = "ambiguous_target",
                         message = "「$target」匹配到 ${r.candidates.size} 个应用，请指定准确包名。",
@@ -405,19 +418,44 @@ class AppLaunchTool(private val context: Context) : AgentTool {
         )
     }
 
-    /** 真正执行启动：优先按指定组件，其次 getLaunchIntentForPackage。 */
-    private suspend fun launchResolved(entry: AppEntry, activity: String?): ToolResult {
+    /**
+     * 真正执行启动：**DeepLink > 指定组件 > Launcher 入口**（排序见 `LaunchPlanner`）。
+     *
+     * 排序做成显式的纯函数，是因为三种选错的真机表现全都不是报错：
+     * 有 uri 却按 Launcher 开 → 停在首页，模型以为直达了；把应用名当 uri → 启动异常。
+     */
+    private suspend fun launchResolved(entry: AppEntry, activity: String?, uri: String?): ToolResult {
         val pm = context.packageManager
-        val intent = if (!activity.isNullOrBlank()) {
+        val route = LaunchPlanner.plan(uri, activity, entry.packageName)
+        if (route is LaunchRoute.DeepLink) {
+            // 先确认这个包真的注册了这条链接。直接 startActivity 会抛
+            // ActivityNotFoundException，报出来变成「启动异常」——而实际原因
+            // 是「这个 App 没注册这个 scheme」，两件事的处置办法完全不同。
+            val deep = Intent(Intent.ACTION_VIEW, Uri.parse(route.uri)).apply {
+                setPackage(entry.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (pm.resolveActivity(deep, 0) == null) {
+                return ToolResult.fail(
+                    code = "deeplink_unresolved",
+                    message = "「${entry.label}」没有注册这个链接：${route.uri.take(120)}",
+                    hint = "该 App 可能不认这个 scheme/域名，或链接拼写有误。可去掉 uri 改用普通启动，" +
+                        "再用 ui_tree 在界面上点到目标页；不要重复发同一条链接。"
+                )
+            }
+            return launchWithConfirmation(entry) { context.startActivity(deep) }
+        }
+        val className = (route as? LaunchRoute.Component)?.className ?: activity
+        val intent = if (!className.isNullOrBlank()) {
             // 2026-11-22 真机：模型给的是 `Settings$AccessibilitySettings`（少了 `Activity`），
             // 组件不存在 → launch_error。按候选顺序挑第一个真能解析的（生成规则见 ActivityTargets）。
-            val picked = ActivityTargets.candidates(activity).firstOrNull { c ->
+            val picked = ActivityTargets.candidates(className).firstOrNull { c ->
                 try {
                     pm.getActivityInfo(ComponentName(entry.packageName, c), 0); true
                 } catch (e: PackageManager.NameNotFoundException) {
                     false
                 }
-            } ?: activity
+            } ?: className
             Intent().setComponent(ComponentName(entry.packageName, picked))
         } else {
             pm.getLaunchIntentForPackage(entry.packageName)
