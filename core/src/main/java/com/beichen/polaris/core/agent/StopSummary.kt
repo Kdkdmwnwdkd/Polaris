@@ -1,8 +1,5 @@
 package com.beichen.polaris.core.agent
 
-import com.beichen.polaris.core.ChatMessage
-import com.beichen.polaris.core.ToolMessage
-
 /**
  * 停止时给用户的一句话总结（总表 §11.21.7「可中断性」的最小可交付）。
  *
@@ -66,12 +63,22 @@ object StopSummary {
      * @param haltedWrite 被中断的**写**工具名（[ToolCallOutcome.Unknown]）。
      *   只读工具被中断不传——它确定没发生什么，提一句只会制造焦虑。
      */
-    fun line(steps: List<Step>, haltedWrite: List<String> = emptyList()): String {
+    fun line(steps: List<Step>, haltedWrite: List<String> = emptyList()): String =
+        PREFIX + body(steps, haltedWrite)
+
+    /**
+     * 摘要正文（**不含** [PREFIX]）。
+     *
+     * 为什么要有不带前缀的版本：调用方可能已经有自己的开头（例如聊天页那句
+     * 「⏹ 已停止。以上是停止前已生成的部分」），再拼一个前缀会出现两个 ⏹。
+     * 前缀是识别用的固定串，正文才是内容，两者分开由调用方决定怎么合。
+     */
+    fun body(steps: List<Step>, haltedWrite: List<String> = emptyList()): String {
         val wrote = steps.filter { !it.readOnly && it.ok }
         val failed = steps.filter { !it.readOnly && !it.ok }
         val readOnlyCount = steps.count { it.readOnly }
 
-        val sb = StringBuilder(PREFIX)
+        val sb = StringBuilder()
 
         when {
             // 一步没跑：连工具都没选，或第一轮就被停。这时候「什么都没改」是确定的。
@@ -114,25 +121,6 @@ object StopSummary {
                 .append("」在执行中被中断，是否已生效不确定，建议先看一眼当前界面。")
         }
         return sb.toString()
-    }
-
-    /**
-     * 从本回合的消息里生成停止语。
-     *
-     * 只扫 [historyCount] 之后的 ToolMessage：`messages` 里混着多轮历史，靠「全部 ToolMessage」
-     * 会把上一轮做过的事算进来——用户看到「3 步改动已生效」，其实这一轮只查了一页。
-     *
-     * @param readOnlyOf 工具名 → 是否只读；**返回 null 表示拿不到定义**，按写处理（见 [stepOf]）
-     */
-    fun ofTurn(
-        messages: List<ChatMessage>,
-        historyCount: Int,
-        readOnlyOf: (String) -> Boolean?,
-    ): String {
-        val steps = messages.drop(historyCount)
-            .filterIsInstance<ToolMessage>()
-            .map { stepOf(it.name, readOnlyOf(it.name), ok = !it.isError) }
-        return line(steps)
     }
 
     /**

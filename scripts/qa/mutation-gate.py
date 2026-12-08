@@ -158,6 +158,19 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.automation.ScreenChangeReceiptTest"],
     },
+    # 停止摘要的接线层（app/ui）。与 core 的 stop 组分开：那边守措辞，这边守归类
+    # （被中断 vs 失败、cancelled vs cancelled_unknown、转圈中的卡算哪一类）。
+    "notice": {
+        "sources": [
+            "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+            "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "app/src/test/java/com/beichen/polaris/ui/StopNoticeTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.ui.StopNoticeTest"],
+    },
     # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
     # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
     # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
@@ -1578,6 +1591,36 @@ MUTATIONS = [
         "old": "        if (haltedWrite.isNotEmpty()) {",
         "new": "        if (false) {",
         "expect": ["被中断的写单独报不确定", "只有被中断的写时不许说啥也没改"],
+    },
+    # ---------------- 停止摘要的归类（app/ui，2026-12-08） ----------------
+    {
+        # 把 cancelled_unknown 也当成「确定没发生」：摘要里连提都不提，
+        # 而它恰恰是唯一需要用户去看一眼的那一步。
+        "id": "SN1 把「写可能已生效」当成「确定没发生」",
+        "group": "notice",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+        "old": 'CODE.find(item.result)?.groupValues?.get(1) == "cancelled_unknown" -> halted += name',
+        "new": 'CODE.find(item.result)?.groupValues?.get(1) != null -> halted += name',
+        "expect": ["中断的只读不报不确定也不算失败"],
+    },
+    {
+        # 还在转圈的写卡直接忽略：终态事件没到（取消竞态/进程被杀），
+        # 用户看到「没有改动任何东西」，而它可能已经点了提交。
+        "id": "SN2 还在转圈的写卡被忽略",
+        "group": "notice",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+        "old": "                item.running -> if (readOnly != true) halted += name",
+        "new": "                item.running -> Unit",
+        "expect": ["还在转圈的写卡报不确定"],
+    },
+    {
+        # 失败当成功：写工具报错时说「改动已生效」，用户去核对一件没发生的事。
+        "id": "SN3 写卡报错也被当成成功",
+        "group": "notice",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+        "old": "                else -> steps += StopSummary.stepOf(name, readOnly, ok = !item.isError)",
+        "new": "                else -> steps += StopSummary.stepOf(name, readOnly, ok = true)",
+        "expect": ["写卡业务失败不说已生效"],
     },
 ]
 

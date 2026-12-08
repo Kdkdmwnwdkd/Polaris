@@ -2232,7 +2232,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                         // 文案也必须与事实一致：原来写「已完成的历史保留」，但实际连
                         // 已流式生成的正文本都被丢了——用户看到"保留"却找不到内容，比丢内容更糟。
                         val partial = partialDraft?.trim()
-                        val stopText = if (!partial.isNullOrBlank()) {
+                        val stopText = (if (!partial.isNullOrBlank()) {
                             val partialItem = UiItem.Assistant(
                                 partial,
                                 timeMs = System.currentTimeMillis()
@@ -2241,7 +2241,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                             "⏹ 已停止。以上是停止前已生成的部分，可基于它继续提问。"
                         } else {
                             "⏹ 已停止。本次没有生成任何内容。"
-                        }
+                        }) + "\n" + StopNotice.of(messages.value.takeLastWhile { it !is UiItem.User }) { n -> registry.get(n)?.let { com.beichen.polaris.core.agent.ToolBudget.readOnlyOf(it) } }
                         val stopItem = UiItem.Assistant(
                             stopText,
                             timeMs = System.currentTimeMillis(), synthetic = true

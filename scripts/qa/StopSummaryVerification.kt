@@ -14,9 +14,6 @@
  * 运行方式见 scripts/qa/run-stop-summary-verification.sh。
  */
 
-import com.beichen.polaris.core.SystemMessage
-import com.beichen.polaris.core.ToolMessage
-import com.beichen.polaris.core.UserMessage
 import com.beichen.polaris.core.agent.StopSummary
 
 /* ------------------------------ 迷你断言框架 ------------------------------ */
@@ -158,24 +155,6 @@ fun main() {
         cases.forEach {
             if (!it.startsWith(StopSummary.PREFIX)) throw AssertionError("前缀缺失：$it")
         }
-    }
-
-    // —— 入口：从消息里取「本回合」 ——
-    check("ofTurn 只算本回合，不把历史里的写操作算进来") {
-        val msgs = listOf(
-            SystemMessage("s"),
-            ToolMessage("old", "pay_confirm", content = "ok"),
-            UserMessage("这一轮"),
-            ToolMessage("new", "ui_tree", content = "ok"),
-        )
-        val line = StopSummary.ofTurn(msgs, historyCount = 2) { n -> n == "ui_tree" }
-        has("ofTurn", line, "1 步查看")
-        lacks("ofTurn", line, "已生效")
-    }
-
-    check("ofTurn 拿不到定义时仍按写处理") {
-        val msgs = listOf(UserMessage("x"), ToolMessage("1", "ui_tap", content = "ok"))
-        has("ofTurn-unknown", StopSummary.ofTurn(msgs, 0) { null }, "已生效")
     }
 
     println()

@@ -1,7 +1,5 @@
 package com.beichen.polaris.core.agent
 
-import com.beichen.polaris.core.ToolMessage
-import com.beichen.polaris.core.UserMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -161,26 +159,5 @@ class StopSummaryTest {
             StopSummary.line(listOf(step("z", false, ok = false))),
         )
         cases.forEach { assertTrue(it, it.startsWith(StopSummary.PREFIX)) }
-    }
-
-    // —— 入口：从消息里取「本回合」——
-
-    @Test
-    fun `ofTurn 只算本回合，不把历史里的写操作算进来`() {
-        val msgs = listOf(
-            UserMessage("历史"),
-            ToolMessage("old", "pay_confirm", content = "ok"),
-            UserMessage("这一轮"),
-            ToolMessage("new", "ui_tree", content = "ok"),
-        )
-        val line = StopSummary.ofTurn(msgs, historyCount = 2) { n -> n == "ui_tree" }
-        assertTrue(line, line.contains("1 步查看"))
-        assertFalse(line, line.contains("已生效"))
-    }
-
-    @Test
-    fun `ofTurn 拿不到定义时仍按写处理`() {
-        val msgs = listOf(UserMessage("x"), ToolMessage("1", "ui_tap", content = "ok"))
-        assertTrue(StopSummary.ofTurn(msgs, 0) { null }.contains("已生效"))
     }
 }

@@ -4732,7 +4732,7 @@ commit(action = &quot;退款&quot;)
 <p>这相当于数据库的 savepoint。有了它，"长任务"才敢交给它——因为<strong>随时可以后悔，才敢开始</strong>。</p>
 <p><strong>已做（2026-12-08）：只做了这句话的前半截，但正好是最缺的那半截。</strong></p>
 <p>"退到最近 safePoint"需要回滚能力，我们还没有；已有的只是「能不能确定停下时发生了什么」——<code>ToolCallOutcome</code> 三分支（<code>Completed</code> / <code>Interrupted</code> 只读确定未完成 / <code>Unknown</code> 写可能已生效）从 T01 起就在。真正缺的是<strong>把这三个分支翻译成用户能懂的一句话</strong>：原来不管前面做过什么，停止语都是同一句「⏹ 已根据请求停止。」</p>
-<p>现在 <code>core/agent/StopSummary.kt</code>（零 Android）按本回合已定案的调用生成摘要：</p>
+<p>现在 <code>core/agent/StopSummary.kt</code>（零 Android，只管措辞）配 <code>ui/StopNotice.kt</code>（只管归类）生成摘要——<strong>接在 <code>ChatViewModel</code> 的取消分支上</strong>，不是 loop 里那条 <code>shouldContinue</code> 分支：后者生产上零调用（用户点停止走 <code>Job.cancel()</code>，见 <code>AgentLoop</code> 的 R-19 注释），写在那儿等于写一段永远不执行的话。事实来自 <code>_messages</code> 里本回合的工具卡（按 <code>ToolCall.id</code> 上屏）：</p>
 <div class="tblwrap"><table>
 <thead>
 <tr>
@@ -4769,7 +4769,7 @@ commit(action = &quot;退款&quot;)
 <li><strong>失败 ≠ 生效</strong>。写工具报错要说"没成功"，否则用户会去核对一件没发生的事。</li>
 <li><strong>被中断的写单独一句</strong>，绝不能并进"没有改动"。把它并进去是这一条最严重的错法：一句话里同时说"什么都没动"和"某步可能已生效"，用户只会读到前半句。</li>
 </ol>
-<p>判据：单测 16 条 + harness 16 条，变异门禁新增 <code>stop</code> 组三条（未知按只读 / 失败算生效 / 被中断的写仍走"没改动"分支），全部靶向精确（每条红 2 条相关断言）。<strong>尚未做的</strong>：<code>safePoint</code> 标记与"退回"本身——那要有可逆能力（§11.21.3 的撤销窗口）才谈得上，不在这一轮的射程内。</p>
+<p>判据：单测 24 条（措辞 14 + 归类 10）+ harness 14 条；变异门禁新增 <code>stop</code> 组四条（未知按只读 / 失败算生效 / 被中断的写仍说"没改动" / 被中断的写静默丢弃）与 <code>notice</code> 组三条（把"可能已生效"当"确定没发生" / 转圈中的写卡被忽略 / 报错当成功），七条全部靶向精确。两处「归类」真机才会现形，所以单独成组：<code>cancelled_unknown</code> 是 <code>cancelled</code> 的前缀，顺序反一次，「可能已生效」就永远读成「确定没发生」，而代码看起来完全正常。<strong>尚未做的</strong>：<code>safePoint</code> 标记与"退回"本身——那要有可逆能力（§11.21.3 的撤销窗口）才谈得上，不在这一轮的射程内。</p>
 <h4>11.21.8 先验跨设备：一台学会，两台会用</h4>
 <p>外设架构的自然红利。但要说准，不能吹：</p>
 <div class="tblwrap"><table>
@@ -5487,7 +5487,7 @@ commit(action = &quot;退款&quot;)
 </tr>
 <tr>
 <td>2026-12-08</td>
-<td><strong>§11.21.7 可中断性（第一格）：停止时不再只说「已停止」</strong>。判定层其实早在 T01 就完整（<code>Interrupted</code> 只读确定未完成 / <code>Unknown</code> 写可能已生效），缺的是把它翻译成用户能懂的一句话——原来点停止不管前面做过什么，都是同一句「⏹ 已根据请求停止。」。新增 <code>core/agent/StopSummary.kt</code>（零 Android，用 <code>ofTurn</code> 从本回合消息里取步）：只读过说「没有改动任何东西」，写成功说「N 步改动已生效（名字）+ 要撤回说一声」，写失败说「没成功」（不写成已生效），被中断的写单独一句「是否已生效不确定，建议先看一眼当前界面」。三条口径都是「错了不报错、只让人默默少看一眼」的那类，其中<strong>拿不到工具定义按写算</strong>与 <code>onInterrupt</code> 的 <code>?: true</code> 方向相反——那边判事实，这边是承诺。16 条单测 + 16 条 harness，变异门禁新增 <code>stop</code> 组三条全捕获；<code>RealAgentLoop</code> 净增 0 行（1386 ≤ 冻结 1388）。<strong>safePoint 与「退回」仍未做</strong>：那要先有可逆能力（§11.21.3）</td>
+<td><strong>§11.21.7 可中断性（第一格）：停止时不再只说「已停止」</strong>。判定层其实早在 T01 就完整（<code>Interrupted</code> 只读确定未完成 / <code>Unknown</code> 写可能已生效），缺的是把它翻译成用户能懂的一句话——原来点停止不管前面做过什么，都是同一句「⏹ 已停止。本次没有生成任何内容。」。新增 <code>core/agent/StopSummary.kt</code>（零 Android，只管措辞）+ <code>ui/StopNotice.kt</code>（把工具卡归类成"成功/失败/被中断"），接在 <code>ChatViewModel</code> 的取消分支上（<code>shouldContinue</code> 那条 loop 分支生产上零调用，写那儿等于死代码）：只读过说「没有改动任何东西」，写成功说「N 步改动已生效（名字）+ 要撤回说一声」，写失败说「没成功」（不写成已生效），被中断的写单独一句「是否已生效不确定，建议先看一眼当前界面」。三条口径都是「错了不报错、只让人默默少看一眼」的那类，其中<strong>拿不到工具定义按写算</strong>与 <code>onInterrupt</code> 的 <code>?: true</code> 方向相反——那边判事实，这边是承诺。单测 24 条 + harness 14 条；变异门禁新增 <code>stop</code> 组四条 + <code>notice</code> 组三条全捕获；<code>ChatViewModel</code> 与 <code>RealAgentLoop</code> 均净增 0 行（2785 = 冻结上限 / 1386 ≤ 1388）。<strong>safePoint 与「退回」仍未做</strong>：那要先有可逆能力（§11.21.3）</td>
 </tr>
 </tbody>
 </table></div>
