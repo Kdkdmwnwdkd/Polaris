@@ -368,6 +368,26 @@ class RegistryToolExecutor(
             GuardVerdict.Allow -> Unit
         }
 
+        // §11.21.1 第二段：用户批的是那份计划，不是一张空白支票。
+        // 计划外的出界动作在这里拦下——否则「用户只批了查订单，模型顺手把款付了」
+        // 在代码层面完全合法，只能靠 prompt 求它别这样。
+        // 两个不拦：只读工具（没有外部效果）、无文案调用（坐标点击判不出对象，不假装判得出）。
+        //
+        // `readOnly` 用 runCatching 包住：老工具没实现这个属性时 getter 会抛
+        // AbstractMethodError（R6-13 的 LegacyTool 就是这种）。护栏要降级，不能因此
+        // 把整个调用打断——判不出就按「写」走一遍门，而空文案本来就不拦。
+        if (!runCatching { tool.readOnly }.getOrDefault(false)) {
+            val action = Playbook.actionOf(call.arguments)
+            ActivePlaybook.gate(action)?.let { (msg, hint) ->
+                AgentLogger.w("Tool", "计划外拦截 ${call.name}：$action")
+                return ToolCallOutcome.Completed(
+                    toolMessageOf(call, ToolResult.fail("plan_out_of_scope", msg, hint)),
+                    emptyList(),
+                    code = "plan_out_of_scope"
+                )
+            }
+        }
+
         // W-79：审批判定从「工具级布尔」细化到「参数级」——shell_run 的 `ls` 不该弹窗，
         // `rm -rf` 必须弹。默认实现仍返回 needsApproval，其余工具行为不变。
         if (tool.needsApprovalFor(call.arguments)) {

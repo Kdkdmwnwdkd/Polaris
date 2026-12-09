@@ -89,7 +89,7 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 #   跨应用审批浮层把状态放进了两个进程级 object，而清单没跟上。
 #   **这条漏登记是 CI 的 B4 判据抓出来的**，本地编译与行为 harness 都没看见：
 #   前者只证明代码能跑，后者只证明这两个对象各自对；「有没有登记」只能静态查。
-check("A1 清单条数为 34", len(entries) == 34, f"实际 {len(entries)}")
+check("A1 清单条数为 35", len(entries) == 35, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

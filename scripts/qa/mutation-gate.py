@@ -199,6 +199,18 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.RehearsalTest"],
     },
+    # 执行期守门（§11.21.1 第二段，2026-12-09）。编译闭包 = Playbook + Rehearsal + 词表。
+    # 它守的是「批准之后有没有真的被约束住」：这一层坏了没有异常、没有日志，
+    # 只是「用户批了查订单、模型顺手付了款」在代码层面完全合法。
+    "playbook": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/PlaybookTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.PlaybookTest"],
+    },
     # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
     # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
     # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
@@ -1753,6 +1765,45 @@ MUTATIONS = [
         "old": "        val pit = pits?.pitAt(site.ifEmpty { fingerprint })",
         "new": "        val pit = pits?.pitAt(fingerprint)",
         "expect": ["拦截文案按位置键"],
+    },
+    # ---------------- 执行期守门（§11.21.1 第二段，2026-12-09） ----------------
+    {
+        # 空计划也拦：用户批了个空计划，之后干什么都被拒——比不拦更难排查。
+        "id": "PB1 空计划也拦（批了空计划就成了一张永久拒绝）",
+        "group": "playbook",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "        if (steps.isEmpty()) return null",
+        "new": "        if (false) return null",
+        "expect": ["空计划不拦"],
+    },
+    {
+        # 只比整句、不比词：计划写「完成支付」而按钮叫「立即支付」就被误拦，
+        # 计划一批准就开始弹窗，用户很快学会闭眼点同意。
+        "id": "PB2 只比整句不比词（计划写付款、按钮叫支付就误拦）",
+        "group": "playbook",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "        if (steps.any { it.contains(word) }) return null",
+        "new": "        if (false) return null",
+        "expect": ["计划里的词与按钮文案对得上"],
+    },
+    {
+        # 过期放行但不清理：剧本留在内存里，下一次 gate 又走一遍 expired 分支——
+        # 行为上无害，但 steps() 仍报着旧计划，UI 会显示「计划执行中」。
+        "id": "PB3 过期只放行不清理（剧本赖在内存里）",
+        "group": "playbook",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "            current = null\n            return null",
+        "new": "            return null",
+        "expect": ["过期的剧本"],
+    },
+    {
+        # 新计划不覆盖旧计划：用户重新批了一份确实要付款的计划，点确认支付仍被旧剧本拦。
+        "id": "PB4 新计划不覆盖旧计划（重新批准也解不开旧锁）",
+        "group": "playbook",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "        current = if (steps.isEmpty()) null else Playbook(steps, System.currentTimeMillis())",
+        "new": "        current = current ?: if (steps.isEmpty()) null else Playbook(steps, System.currentTimeMillis())",
+        "expect": ["新计划覆盖旧计划"],
     },
 ]
 

@@ -4,6 +4,7 @@ import com.beichen.polaris.core.llm.primOrNull
 import com.beichen.polaris.core.AgentTool
 import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
+import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.agent.Rehearsal
 import kotlinx.serialization.json.JsonObject
@@ -120,11 +121,16 @@ class PlanTool(
         val shown = listOfNotNull(summary, result.headline()).joinToString("　")
         val decision = broker.propose(shown, result.cardLines(), timeoutSec)
         return when (decision) {
-            is PlanBroker.Decision.Approved -> ToolResult.ok(
-                code = "plan_approved",
-                message = "用户已批准计划（${steps.size} 步），按这份计划执行",
-                data = result.brief()
-            )
+            is PlanBroker.Decision.Approved -> {
+                // §11.21.1 第二段：批准即上锁。之后计划外的出界动作会被
+                // `ToolExecutor` 拦下——「不再重新规划」从一句话变成一条约束。
+                ActivePlaybook.start(steps.map { it.text })
+                ToolResult.ok(
+                    code = "plan_approved",
+                    message = "用户已批准计划（${steps.size} 步），按这份计划执行",
+                    data = result.brief()
+                )
+            }
 
             is PlanBroker.Decision.Rejected -> ToolResult.fail(
                 code = "plan_rejected",

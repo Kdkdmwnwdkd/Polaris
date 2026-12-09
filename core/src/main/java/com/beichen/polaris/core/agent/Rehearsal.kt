@@ -146,6 +146,15 @@ object Rehearsal {
     }.toList()
 
     /**
+     * 文案里命中的出界词；没命中返回 `null`。
+     *
+     * 抽成函数是因为有两个调用方：演练时判「这一步会不会出界」，
+     * 执行期 [Playbook] 判「这次动作算不算出界」。两处各抄一份表，
+     * 迟早会走偏——而走偏的方向恰好是「执行期漏报」。
+     */
+    fun outOfBoundsWord(text: String): String? = OUT_OF_BOUNDS.firstOrNull { text.contains(it) }
+
+    /**
      * **不可撤**的词：做了就回不到原样，或者回去的成本很高。
      *
      * 与出界有重叠（注销既是出界也不可撤），[of] 里一步只取最高档，不重复报。
@@ -230,7 +239,7 @@ object Rehearsal {
         val screen = screenText?.takeIf { it.isNotBlank() }
         steps.forEach { s ->
             // 一步只报最高档：出界 > 不可撤 > 未定位。
-            val out = OUT_OF_BOUNDS.firstOrNull { s.text.contains(it) }
+            val out = outOfBoundsWord(s.text)
             val irre = IRREVERSIBLE.firstOrNull { s.text.contains(it) }
             if (out != null) {
                 risks += Risk(s.index, Kind.OUT_OF_BOUNDS, out)

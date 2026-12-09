@@ -18,6 +18,7 @@ import com.beichen.polaris.pet.PetState
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.CompletionNotifier
 import com.beichen.polaris.core.CrashLogger
+import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.build.BuildEngine
@@ -261,6 +262,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "计划审批挂起 ↔ 对话页计划卡片",
                 reset = { PlanBroker.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "ActivePlaybook",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "已批准的计划 ↔ 执行期的出界动作守门",
+                reset = { ActivePlaybook.reset() }
             )
         )
 

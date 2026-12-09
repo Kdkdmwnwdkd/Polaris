@@ -348,6 +348,8 @@ class RealAgentLoop(
         images: List<String> = emptyList(),
         priorMessages: List<ChatMessage> = emptyList()
     ): List<ChatMessage> {
+        // §11.21.1：一次请求 = 一份授权。旧回合批的计划不该在新回合继续当闸门。
+        ActivePlaybook.reset()
         // R5：turnId **无条件**生成。
         //
         // 改造前 turnId 只在有日志时生成（`journal.begin(newTurnId())`），没日志的
