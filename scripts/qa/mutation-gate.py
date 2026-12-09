@@ -221,6 +221,18 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.effects.EffectsTest"],
     },
+    # 回滚诚实性（§11.21.3，2026-12-09）。编译闭包 = 备份仓 + 原子写 + 文本 diff。
+    # 这一组的坏法全是「装成功」：不报错、不崩溃，只是界面说「已回滚」而事实不是，
+    # 或者把用户点错的那一版永久吞掉。所以变异全部指向「哪一步的校验被省掉」。
+    "restore": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+            "core/src/main/java/com/beichen/polaris/core/workspace/TextDiff.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/test/java/com/beichen/polaris/core/workspace/RestoreHonestyTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.workspace.RestoreHonestyTest"],
+    },
     # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
     # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
     # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
@@ -1881,6 +1893,73 @@ MUTATIONS = [
         "old": "            .filter { it.second.length == top }",
         "new": "            .filter { true }",
         "expect": ["一句话里出现两条规则"],
+    },
+    # ---- 回滚诚实性（§11.21.3）--------------------------------------------------
+    {
+        # 回滚前不留副本：状态「干净」了，但用户点错一次就永久丢掉刚写的那版。
+        # 这是这一组里最贵的一条——它不报错，只是把人存的字吞掉。
+        "id": "RS1 回滚前不留副本（撤销本身撤不回来）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        if (keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_UNDO)",
+        "new": "        if (false && keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_UNDO)",
+        "expect": ["回滚本身也能被撤回"],
+    },
+    {
+        # 删除不看返回值：文件还在（或根本不是普通文件），界面照样说「已回滚」。
+        "id": "RS2 删除不校验（删不掉也报成功）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "            if (target.exists() && !target.delete()) return@runCatching RestoreResult.DELETE_FAILED\n            return@runCatching if (target.exists()) RestoreResult.DELETE_FAILED else RestoreResult.OK",
+        "new": "            if (target.exists()) target.delete()\n            return@runCatching RestoreResult.OK",
+        "expect": ["删除失败要报失败"],
+    },
+    {
+        # 写回后不回读：写半截/根本没写也报成功，用户以为改动没了，其实文件是坏的。
+        "id": "RS3 写回后不校验（半截文件也报成功）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        if (!contentEquals(target, src)) return@runCatching RestoreResult.VERIFY_FAILED",
+        "new": "        if (false) return@runCatching RestoreResult.VERIFY_FAILED",
+        "expect": ["写回后校验不通过"],
+    },
+    {
+        # 撤销副本混进整组回滚：多退一步（退到回滚前又退回去），而且「改过几次」变成假的。
+        "id": "RS4 撤销副本被当成历史落点（整组回滚多退一步）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        val targets = list().filter { it.relPath == relPath && it.kind == KIND_WRITE }",
+        "new": "        val targets = list().filter { it.relPath == relPath }",
+        "expect": ["撤销副本不参与整组回滚"],
+    },
+    {
+        # 备份记录不在也返回 OK：用户以为回滚了，其实什么都没发生。
+        "id": "RS5 备份不在也报成功",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        if (!meta.isFile) return@runCatching RestoreResult.NO_BACKUP",
+        "new": "        if (!meta.isFile) return@runCatching RestoreResult.OK",
+        "expect": ["备份不在了要报"],
+    },
+    {
+        # 撤销副本标成 write：界面把它当成一次改动，用户看到「回滚完改过 4 次」。
+        "id": "RS6 撤销副本标成写前备份（界面次数变假）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        if (keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_UNDO)",
+        "new": "        if (keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_WRITE)",
+        "expect": ["撤销副本不参与整组回滚"],
+    },
+    {
+        # 不看 copyTo 的结果：写不进去也往下走，最后靠比对器兜底——
+        # 但比对器只判「像不像」，报出来的原因会从「写不进去」变成「校验不一致」，
+        # 用户被指去查文件内容，而真正的问题是文件被占着。
+        "id": "RS7 不检查写回是否成功（原因报错成校验失败）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        val copied = runCatching { src.copyTo(target, overwrite = true) }.isSuccess",
+        "new": "        val copied = true",
+        "expect": ["写回失败要报 COPY_FAILED"],
     },
 ]
 

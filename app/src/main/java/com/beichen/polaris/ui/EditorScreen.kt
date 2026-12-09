@@ -265,7 +265,7 @@ fun EditorScreen() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "共 ${backupGroups.size} 个文件、${backupGroups.sumOf { it.changeCount }} 次改动",
+                                "共 ${backupGroups.size} 个文件、${backupGroups.sumOf { g -> g.backups.count { it.kind == FileBackupStore.KIND_WRITE } }} 次改动",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
@@ -295,7 +295,9 @@ fun EditorScreen() {
                                             buildString {
                                                 append(CheckpointStore.formatTime(g.latestTimeMs))
                                                 append(" · ")
-                                                append("被改动 ${g.changeCount} 次")
+                                                // 只数「写前备份」：撤销副本（KIND_UNDO）不是一次改动，
+                                                // 把它算进去会出现「回滚完反而显示改过 4 次」。
+                                                append("被改动 ${g.backups.count { it.kind == FileBackupStore.KIND_WRITE }} 次")
                                                 append(" · ")
                                                 append(if (g.backups.last().existedBefore) "可退回最初内容" else "原本不存在（回滚将删除）")
                                             },
@@ -305,11 +307,19 @@ fun EditorScreen() {
                                     }
                                     AkTextButton(text = "回滚本文件", onClick = {
                                         val store = FileBackupStoreFactory.default(context)
+                                        val expected = g.backups.count { it.kind == FileBackupStore.KIND_WRITE }
                                         val n = store.restoreFile(g.relPath)
                                         refresh()
                                         Toast.makeText(
                                             context,
-                                            if (n > 0) "已回滚 ${g.relPath}（$n 处）" else "回滚失败",
+                                            // 部分成功要说部分成功：一句「回滚失败」既说不清现在是什么状态，
+                                            // 也说不出下一步该干什么。
+                                            when {
+                                                expected == 0 -> "没有可回滚的改动"
+                                                n >= expected -> "已回滚 ${g.relPath}（$n 处）"
+                                                n > 0 -> "只回滚了 $n/$expected 处，其余写回失败"
+                                                else -> "回滚失败：备份内容读不出或文件被占用"
+                                            },
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     })
@@ -324,7 +334,16 @@ fun EditorScreen() {
                                             buildString {
                                                 append(CheckpointStore.formatTime(b.timeMs))
                                                 append(" · ")
-                                                append(if (b.existedBefore) "旧内容 ${b.sizeBytes}B" else "新建文件（回滚将删除）")
+                                                append(
+                                                    when {
+                                                        // 回滚前留的那份：写清它是干什么的，否则用户会以为
+                                                        // 「我回滚了，怎么还多出一次改动」。
+                                                        b.kind == FileBackupStore.KIND_UNDO ->
+                                                            "撤销前的版本 ${b.sizeBytes}B"
+                                                        b.existedBefore -> "旧内容 ${b.sizeBytes}B"
+                                                        else -> "新建文件（回滚将删除）"
+                                                    }
+                                                )
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -339,12 +358,14 @@ fun EditorScreen() {
                                             }
                                         })
                                         AkTextButton(text = "回滚", onClick = {
-                                            val ok = FileBackupStoreFactory.default(context).restore(b.id)
-                                            if (ok) {
+                                            // 回滚本身也是一次改动：store 会在写回前给当前内容留一份副本，
+                                            // 所以这一下点错了也还能再撤回来（KIND_UNDO）。
+                                            val r = FileBackupStoreFactory.default(context).restoreDetailed(b.id)
+                                            if (r.ok) {
                                                 refresh()
                                                 Toast.makeText(context, "已回滚 ${b.relPath}", Toast.LENGTH_SHORT).show()
                                             } else {
-                                                Toast.makeText(context, "回滚失败", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, r.label(), Toast.LENGTH_LONG).show()
                                             }
                                         })
                                     }
