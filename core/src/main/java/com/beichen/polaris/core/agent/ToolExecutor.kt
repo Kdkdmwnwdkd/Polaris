@@ -14,6 +14,7 @@ import com.beichen.polaris.core.ToolPart
 import com.beichen.polaris.core.ToolRegistry
 import com.beichen.polaris.core.ToolResult
 import com.beichen.polaris.core.formatToolResult
+import com.beichen.polaris.core.effects.Effects
 import com.beichen.polaris.core.isTransientFailureCode
 import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.truncateToolResult
@@ -504,6 +505,10 @@ class RegistryToolExecutor(
             runCatching { tool.needsApprovalFor(call.arguments) }.getOrDefault(tool.needsApproval)
         )
         AgentLogger.toolCall(call.name, call.arguments.toString().take(300), logSensitive)
+        // §11.21.4：执行前的后果预演。审批卡上已经给用户看过了，这里留一条日志，
+        // 让「为什么这一步把别的 App 弄坏了」事后能对上账——出问题时日志是唯一证据。
+        Effects.note(Effects.of(Playbook.actionOf(call.arguments), ToolBudget.readOnlyOf(tool)))
+            ?.let { AgentLogger.i("Tool", "后果预演 ${call.name}：$it") }
         return try {
             val start = System.currentTimeMillis()
             // R2 第二层：工具级预算。null = 本层超时（工具内部自己抛的

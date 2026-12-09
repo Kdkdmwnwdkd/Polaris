@@ -4781,6 +4781,40 @@ commit(action = &quot;退款&quot;)
 </table></div>
 <p>这些<strong>不能靠模型推理</strong>（它会编得很像真的）。只能靠一张人工维护 + 观察积累的<strong>依赖图</strong>，查询是确定性的：<code>effectsOf(action) -&gt; [受影响对象]</code>。</p>
 <p>产品上就一句话：点之前告诉你"这个动作还会顺带影响 X、Y"。用户最恨的不是失败，是"我只想干 A，你怎么把 B 弄坏了"。</p>
+<p><strong>已做（2026-12-09）：规则表 + 两个说话的位置。</strong></p>
+<p><code>core/effects/Effects.kt</code> 是一张确定性映射：<code>of(动作文案) -&gt; [受影响对象]</code>，零推理、零 Android。九条规则覆盖卸载 / 退出 / 注销 / 清数据 / 清缓存 / 退款 / 取消订单 / 撤权限 / 解绑。</p>
+<p>两个落点，对应两种路径：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>路径</th>
+<th>位置</th>
+<th>用户看到</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>先提计划</td>
+<td><code>PlanTool</code> 的步骤行</td>
+<td>「3. 点「确认退款」　还会顺带：运费险用掉、优惠券不退、积分扣回」</td>
+</tr>
+<tr>
+<td>直接执行</td>
+<td><code>ApprovalPreview</code> 的审批正文</td>
+<td>正文下另起一行同一句</td>
+</tr>
+</tbody>
+</table></div>
+<p>口径三条，都是为了不把功能做成噪音：</p>
+<ul>
+<li><strong>最具体优先</strong>：一句话里出现「清除应用数据」和「清除缓存」，只报前者（长词赢）。</li>
+<li><strong>排除词</strong>：点「退款详情」「退款政策说明」不是退款；搜索框里打「退款」更不是。</li>
+<li><strong>只读不查</strong>：只读调用没有外部效果，查了就是假提示。</li>
+</ul>
+<p><strong>这张表最容易的烂法是「写了永远不响」。</strong> 规则词写偏一个字，整条永远匹配不上——不报错、不崩溃，只是用户再也看不到提示。所以第一组判据不是查得准，而是 <code>EffectsTest</code> 里有一张<strong>独立的人话例句表</strong>：每条规则一句，且规则表与例句表必须一一对应（新增规则不写例句，测试直接红）。例句刻意不复用规则词——拿实现拼句子永远能命中，等于拿实现当答案。</p>
+<p><strong>修的时候踩到一个值得记的坑：</strong> 「最具体优先」第一版写成 <code>maxOfOrNull { it.second }</code>，比的是 <strong>String 字典序</strong>。「清除应用数据」按 Unicode 排在「清除缓存」后面，于是一句话里两条规则都命中时，报的是<strong>较不具体</strong>的那条。类型没报错、逻辑看着对，错的是比较的维度——现在只比长度，<code>EF7</code> 这条变异守着它。</p>
+<p>判据：单测 26 条 + harness 20 条；变异组 <code>effects</code> 七条全部 CAUGHT（卸载要求对象词 / 只读也查 / 空提示 / 不排序 / 排除词失效 / 不归一空格大小写 / 不取最具体规则）。</p>
+<p><strong>未做：</strong> ① 依赖图仍是人工表，没有「观察积累」那一半——现在只能靠人往里加；② 键里没有包名，两个 App 都叫「退款」会共用一条规则（同 §11.21.2 的数据源问题）；③ <code>shell_run</code> 的 <code>command</code> 不在 <code>Playbook.actionOf</code> 的取词字段里，<code>rm -rf</code> 这类命令暂时查不到后果——要等参数解析接上命令语义。</p>
 <h4>11.21.5 成本可见：每一步花了多少钱、多少电、多少时间</h4>
 <p>手机 agent 有一笔隐形账，用户从来不知道：这轮花了 0.3 元 token、掉了 6% 电、用了 40MB 流量、耗时 2 分 10 秒。</p>
 <p>显示出来会带来一个副产品，比成本本身更值钱：<strong>两档报价</strong>。</p>
@@ -4898,6 +4932,7 @@ commit(action = &quot;退款&quot;)
 <li><strong>可中断必须最先</strong>：不能干净地停，演练到一半也没法退。</li>
 <li><strong>两段式的第一段已落地</strong>（2026-12-09）：<code>plan_propose</code> 现在要求带「」的目标先只读确认，没验的计划不会提交给用户；风险清单按文案判，写在计划卡片的步骤行上。</li>
 <li>坑地图要攒，越早开越好，但可以先只记不查。</li>
+<li><strong>后果预演已落地（2026-12-09）</strong>：<code>core/effects/Effects.kt</code> 的规则表 + <code>PlanTool</code> 卡片行 + <code>ApprovalPreview</code> 审批正文。仍缺两半：依赖图没有「观察积累」，键里没有包名（与坑图同一个数据源问题）。</li>
 <li>跨设备最后：前面七条都在单机上成立，它只是放大器。</li>
 </ul>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
@@ -5590,6 +5625,10 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-09</td>
 <td><strong>§11.21.1 第二段：批准之后只在计划内动手</strong>。第一段把「不要重新规划」写进简报——是请求不是闸门，模型仍可在批准后顺手点「确认支付」。新增 <code>core/agent/Playbook.kt</code>（零 Android）：只批了查订单就点付款 → <code>ToolExecutor</code> 在执行前拦下（<code>plan_out_of_scope</code>），提示只能重新提计划。三个口径钉死：不做同义词合并（「付款」不认「支付」，合并会把「查看付款记录」当成覆盖了付款）/ 坐标点击不拦（判不出对象就不假装判得出）/ TTL 30 分钟且新计划覆盖旧的（否则旧剧本半小时后拦住用户真正想做的事）。12 条单测 + 12 条 harness，<code>playbook</code> 组四条全捕获；harness 基线 182 → 183。<strong>未做</strong>：逐步比对进度（需要屏幕证据，硬做会让进度在两个猜测之间跳，误报比不报更糟）</td>
+</tr>
+<tr>
+<td>2026-12-09</td>
+<td><strong>§11.21.4 后果预演：点之前告诉你还会顺带弄坏什么</strong>。手机上一个动作的连带影响比电脑大——同一个账号登了几十个 App、共享一套权限。新增 <code>core/effects/Effects.kt</code>（零 Android）：确定性规则表 <code>of(动作文案) -&gt; [受影响对象]</code>，九条规则覆盖卸载/退出/注销/清数据/清缓存/退款/取消订单/撤权限/解绑。两个落点：计划走 <code>PlanTool</code> 的步骤行，直接执行走 <code>ApprovalPreview</code> 的审批正文（审批是「点之前」最后一处能说话的地方）。三条口径防噪音：最具体优先（长词赢）、排除词（点「退款详情」不是退款）、只读不查。<strong>这张表最容易的烂法是「写了永远不响」</strong>——规则词写偏一个字，整条永远匹配不上，不报错、不崩溃。所以第一组判据不是查得准，而是 <code>EffectsTest</code> 里一张<strong>独立人话例句表</strong>（每条规则一句，规则表与例句表一一对应，新增规则不写例句直接红；例句不复用规则词，否则等于拿实现当答案）。顺手修一个真错：「最具体优先」第一版用 <code>maxOfOrNull { it.second }</code> 比 <strong>String 字典序</strong>，「清除应用数据」排在「清除缓存」后面，两条都命中时反而报较不具体的那条。现只比长度，<code>EF7</code> 守。26 条单测 + 20 条 harness，<code>effects</code> 组七条变异全捕获；harness 基线 183 → 184。<strong>未做</strong>：依赖图仍是人工表（没有观察积累）；键里没有包名；<code>shell_run</code> 的 command 不在取词字段里，<code>rm -rf</code> 暂时查不到后果</td>
 </tr>
 </tbody>
 </table></div>

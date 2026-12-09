@@ -202,6 +202,8 @@ DEPS="$STDLIB:$COROUTINES:$SER_JSON:$SER_CORE"
 # kotlinx.coroutines（CoreApplicationEnvironment），只放进 -classpath 不够。
 COMPILER_CP="$KOTLINC:$STDLIB:$TROVE:$JB_ANN${KREFLECT:+:$KREFLECT}:$DEPS"
 
+# §11.21.4 起 ApprovalPreview 依赖 Effects + Playbook.actionOf（后果预演），
+# 闭包补四个纯 Kotlin 文件：Effects / Playbook / Rehearsal / UiDangerWords。
 java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -classpath "$DEPS" -d "$OUT" -nowarn \
   "$CORE/AgentContract.kt" \
@@ -212,6 +214,10 @@ java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   "$SEAMS" \
   "$EGRESS" \
   "$CORE/agent/ApprovalPreview.kt" \
+  "$CORE/effects/Effects.kt" \
+  "$CORE/agent/Playbook.kt" \
+  "$CORE/agent/Rehearsal.kt" \
+  "$CORE/agent/UiDangerWords.kt" \
   scripts/qa/AgentSeamsVerification.kt \
   2>&1 | grep -v '^warning:' | head -25
 

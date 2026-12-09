@@ -211,6 +211,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.PlaybookTest"],
     },
+    # 后果预演（§11.21.4，2026-12-09）。零依赖组：Effects.kt 只用 stdlib，编译闭包
+    # = 一个源文件。它唯一的坏法是「规则永远匹配不上」——不报错、不崩溃，只是用户
+    # 再也看不到「这一步还会顺带弄坏什么」。所以变异全部指向「哪条规则/哪个分支配错」。
+    "effects": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+            "core/src/test/java/com/beichen/polaris/core/effects/EffectsTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.effects.EffectsTest"],
+    },
     # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
     # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
     # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
@@ -1804,6 +1814,73 @@ MUTATIONS = [
         "old": "        current = if (steps.isEmpty()) null else Playbook(steps, System.currentTimeMillis())",
         "new": "        current = current ?: if (steps.isEmpty()) null else Playbook(steps, System.currentTimeMillis())",
         "expect": ["新计划覆盖旧计划"],
+    },
+    # ---- 后果预演（§11.21.4）--------------------------------------------------
+    {
+        # 「卸载」要求后面还必须跟「应用」：按钮上就印着「卸载」两个字，
+        # 对象名在标题栏——加了这个条件，最常见的那种按钮反而漏报。
+        "id": "EF1 卸载要求对象词（按钮只写「卸载」就漏报）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "            anyOf = listOf(\"卸载\"),\n            notWith = listOf(",
+        "new": "            anyOf = listOf(\"卸载\"),\n            with = listOf(\"应用\"),\n            notWith = listOf(",
+        "expect": ["卸载应用"],
+    },
+    {
+        # 只读动作也查：搜索框里打「退款」就弹「运费险用掉」。假提示比没提示贵——
+        # 用户被假报三次之后，真的那次也不看。
+        "id": "EF2 只读动作也查后果（搜索词被当成点击）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        if (readOnly) return emptyList()",
+        "new": "        if (false) return emptyList()",
+        "expect": ["只读调用不查后果"],
+    },
+    {
+        # 没有后果时返回空串而不是 null：卡片上会多出一行空的「还会顺带：」。
+        "id": "EF3 无后果时返回空串（卡片多一行空提示）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        if (hits.isEmpty()) return null",
+        "new": "        if (hits.isEmpty()) return \"\"",
+        "expect": ["没有后果时不产生空提示行"],
+    },
+    {
+        # 不按 Kind 排序：规则表里的书写顺序会漏到用户眼前，「会坏的」和「会丢的」混着排。
+        "id": "EF4 不按 Kind 排序（会坏的混在会丢的后面）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        val parts = hits.sortedBy { it.effect.kind.ordinal }.map { it.effect.what }",
+        "new": "        val parts = hits.map { it.effect.what }",
+        "expect": ["提示按"],
+    },
+    {
+        # 排除词失效：点「退款详情」「退款政策」都报「运费险用掉」。
+        "id": "EF5 排除词失效（点退款详情也报后果）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        if (rule.notWith.any { text.contains(it) }) return null",
+        "new": "        if (false) return null",
+        "expect": ["退款详情不是退款"],
+    },
+    {
+        # 不归一空格与大小写：「清除 App 数据」匹配不上「清除app数据」。
+        "id": "EF6 不归一空格/大小写（中英混写的按钮不认）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        raw.lowercase().replace(Regex(\"\"\"\\s+\"\"\"), \"\")",
+        "new": "        raw.trim()",
+        "expect": ["中英混写"],
+    },
+    {
+        # 不按长度取最高分：所有命中的规则一起报，「清除应用数据并清除缓存」会
+        # 同时报出清数据与清缓存两套后果。
+        "id": "EF7 不取最具体的规则（相近规则一起报）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "            .filter { it.second.length == top }",
+        "new": "            .filter { true }",
+        "expect": ["一句话里出现两条规则"],
     },
 ]
 

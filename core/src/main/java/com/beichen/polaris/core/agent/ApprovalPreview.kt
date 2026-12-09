@@ -1,5 +1,6 @@
 package com.beichen.polaris.core.agent
 
+import com.beichen.polaris.core.effects.Effects
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -74,7 +75,24 @@ object ApprovalPreview {
      */
     fun of(toolName: String, args: JsonObject, limit: Int = DEFAULT_LIMIT): String {
         val human = if (toolName == BATCH_TOOL) batchSummary(args) else simpleSummary(toolName, args)
-        return of(human ?: args.toString(), limit)
+        val base = human ?: args.toString()
+        // §11.21.4：审批卡是「点之前」最后一处能跟用户说话的地方。
+        // 后果写在正文后面，不是弹第二个窗——问两遍会让人直接点允许。
+        val note = Effects.note(Effects.of(actionText(toolName, args)))
+        return of(if (note == null) base else "$base\n$note", limit)
+    }
+
+    /** 这次审批会作用到哪些对象：单步取参数里的文案，批处理把每步的文案拼起来。 */
+    private fun actionText(toolName: String, args: JsonObject): String {
+        if (toolName != BATCH_TOOL) return Playbook.actionOf(args)
+        val steps = args["steps"] as? JsonArray ?: return ""
+        // 只取 click 的文案。input 里的字是**搜索词**：在搜索框里打「退款」不会退款，
+        // 拼进来会让每一次「搜索退款政策」都弹一句「运费险用掉」——假提示比没提示贵。
+        return steps.joinToString(" ") { el ->
+            val step = el as? JsonObject ?: return@joinToString ""
+            val action = (step["action"] as? JsonPrimitive)?.contentOrNull?.trim()
+            if (action == "click") Playbook.actionOf(step) else ""
+        }
     }
 
     private const val BATCH_TOOL = "ui_batch"

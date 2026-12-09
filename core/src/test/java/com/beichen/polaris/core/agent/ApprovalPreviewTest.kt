@@ -82,4 +82,48 @@ class ApprovalPreviewTest {
         val args = obj("""{"x":933,"y":1931}""")
         assertEquals("点击屏幕上的 (933, 1931)", ApprovalPreview.of("ui_tap", args))
     }
+
+    // ---- 后果预演（§11.21.4）：审批是「点之前」最后一处能说话的地方 -------------
+
+    @Test
+    fun `批准退款之前要先看到它还会带走什么`() {
+        val args = obj("""{"text":"确认退款","x":540,"y":1200}""")
+        val text = ApprovalPreview.of("ui_tap", args)
+        assertTrue("要点出运费险，实际：$text", text.contains("运费险用掉"))
+        assertTrue("要点出优惠券，实际：$text", text.contains("优惠券不退"))
+    }
+
+    @Test
+    fun `后果写在正文后面，正文不被挤掉`() {
+        val args = obj("""{"text":"确认退款","x":540,"y":1200}""")
+        val text = ApprovalPreview.of("ui_tap", args)
+        assertTrue("坐标要先说，实际：$text", text.startsWith("点击屏幕上的 (540, 1200)"))
+        assertTrue("后果另起一行，实际：$text", text.contains("\n还会顺带："))
+    }
+
+    @Test
+    fun `点开退款详情不该报后果——它没有外部效果`() {
+        val args = obj("""{"text":"退款详情","x":540,"y":1200}""")
+        val text = ApprovalPreview.of("ui_tap", args)
+        assertTrue("不该出现后果行，实际：$text", !text.contains("还会顺带"))
+    }
+
+    @Test
+    fun `批处理只认点击的文案，搜索词不算动作`() {
+        val args = obj(
+            """{"steps":[
+                 {"action":"click","text":"确认退款"},
+                 {"action":"input","text":"退款政策"}
+               ]}"""
+        )
+        val text = ApprovalPreview.of("ui_batch", args)
+        assertTrue("click 的后果要报，实际：$text", text.contains("运费险用掉"))
+    }
+
+    @Test
+    fun `批处理里只有输入退款时什么都不报`() {
+        val args = obj("""{"steps":[{"action":"input","text":"退款政策"}]}""")
+        val text = ApprovalPreview.of("ui_batch", args)
+        assertTrue("搜索不是动作，实际：$text", !text.contains("还会顺带"))
+    }
 }

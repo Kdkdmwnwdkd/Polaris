@@ -7,6 +7,7 @@ import com.beichen.polaris.core.ToolResult
 import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.agent.Rehearsal
+import com.beichen.polaris.core.effects.Effects
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -119,7 +120,14 @@ class PlanTool(
         }
 
         val shown = listOfNotNull(summary, result.headline()).joinToString("　")
-        val decision = broker.propose(shown, result.cardLines(), timeoutSec)
+        // §11.21.4：后果预演写进对应步骤行。只查「」里的目标，不查整句——
+        // 计划是给人看的人话，「告诉用户退款会扣积分」这种句子提到退款，但不会做退款。
+        // 没标「」的步骤不查：没有明确界面目标，后果无从谈起；宁可漏，不可把解释报成动作。
+        val lines = result.cardLines().mapIndexed { i, line ->
+            val note = result.steps.getOrNull(i)?.anchor?.let { Effects.note(Effects.of(it)) }
+            if (note == null) line else "$line　$note"
+        }
+        val decision = broker.propose(shown, lines, timeoutSec)
         return when (decision) {
             is PlanBroker.Decision.Approved -> {
                 // §11.21.1 第二段：批准即上锁。之后计划外的出界动作会被
