@@ -4614,6 +4614,47 @@ commit(action = &quot;退款&quot;)
 </ul>
 <p>跟 §11.19.3「意图回声」的区别：回声是复述<strong>目标</strong>（"我要退的是哪一单"），演练是复述<strong>路径</strong>（"我打算怎么退，哪一步会出边界"）。回声是一句话，演练是一张表。<strong>回声防理解错，演练防路径错。</strong></p>
 <p>成本：首次任务多一轮推理。只对"首次做的任务"和"含边界外动作的任务"开，熟路径直接走。</p>
+<p><strong>已做（2026-12-09）：第一段真的看了界面，不再只是"说一遍计划"。</strong></p>
+<p>仓库里早有 <code>plan_propose</code>（W-25），但它只收一段自然语言步骤——模型完全可以在没打开过任何页面的情况下写「第 5 步点确认退款」，用户看到的是<strong>一句没有依据的话</strong>。</p>
+<p>现在 <code>core/agent/Rehearsal.kt</code>（零 Android）给 <code>plan_propose</code> 加了前置闸门：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>步骤里用「」标出的目标，必须先只读确认</td>
+<td>有锚点才谈得上演练；不标就没法验</td>
+</tr>
+<tr>
+<td>没验的计划<strong>不提交用户批准</strong>，退回让模型 <code>ui_tree</code></td>
+<td>宁可多一轮，也不让用户以为它看过了</td>
+</tr>
+<tr>
+<td>工具自己能读到屏幕时，锚点在屏上就算验过</td>
+<td>唯一不靠模型自报的证据</td>
+</tr>
+<tr>
+<td>跨页目标仍要模型回填 <code>verified</code>（<code>1=ok,2=missing</code>）</td>
+<td>工具看不到还没打开的那一页</td>
+</tr>
+<tr>
+<td>出界/不可撤按<strong>文案关键词</strong>判，不靠模型自评</td>
+<td>§3.2 的实证：自报 70–75%，实际 20–35%</td>
+</tr>
+</tbody>
+</table></div>
+<p>风险清单直接写进计划卡片的步骤行（不新增 UI）：<code>点「确认退款」　⚠️ 出界·确认退款</code>。三档：<strong>出界</strong>（对外发生/花钱）、<strong>不可撤</strong>（卸载、清空、注销）、<strong>未定位</strong>（演练时没找到）。</p>
+<p>两处口径容易做反，都已钉住：</p>
+<ol>
+<li><strong>「确认」单独不算出界</strong>。它每个页面都有，命中率接近 100%，算进去等于每步弹窗，用户会学会闭眼点允许，防护归零。只认带对象的「确认退款 / 确认订单 / 确认删除」。</li>
+<li><strong>「申请退款」是边界内，「确认退款」才出界</strong>。前者商家还没处理、可撤；后者钱真出去。把前者也报警，用户每退一单都被多问一次。</li>
+</ol>
+<p>批准后给模型的简报必须写三件事：<strong>不要重新规划</strong>（用户批的是这一份）、<strong>未定位的先重定位</strong>（找不到就停，不许盲点）、<strong>出界的到点先确认</strong>（批准计划 ≠ 批准把钱付出去）。</p>
+<p>判据：单测 25 条 + harness 22 条，变异门禁新增 <code>rehearsal</code> 组六条（屏幕证据不优先 / 申请退款误报 / 闸门恒开 / 未定位静默丢 / 一步报两条 / 简报不禁止重规划）全部靶向精确。<strong>尚未做的</strong>：真的按计划逐步执行并逐步比对（现在是把简报交给模型，靠它照做）。</p>
 <h4>11.21.2 坑地图：失败不是日志，是雷区坐标</h4>
 <p>现在说"失败轨迹进库"。但进了库也只是躺在那。要让它<strong>可查、可定位、可预警</strong>。</p>
 <p>一个"坑"只有三个属性：</p>
@@ -4807,6 +4848,7 @@ commit(action = &quot;退款&quot;)
 </code></pre>
 <ul>
 <li><strong>可中断必须最先</strong>：不能干净地停，演练到一半也没法退。</li>
+<li><strong>两段式的第一段已落地</strong>（2026-12-09）：<code>plan_propose</code> 现在要求带「」的目标先只读确认，没验的计划不会提交给用户；风险清单按文案判，写在计划卡片的步骤行上。</li>
 <li>坑地图要攒，越早开越好，但可以先只记不查。</li>
 <li>跨设备最后：前面七条都在单机上成立，它只是放大器。</li>
 </ul>
@@ -5488,6 +5530,10 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-08</td>
 <td><strong>§11.21.7 可中断性（第一格）：停止时不再只说「已停止」</strong>。判定层其实早在 T01 就完整（<code>Interrupted</code> 只读确定未完成 / <code>Unknown</code> 写可能已生效），缺的是把它翻译成用户能懂的一句话——原来点停止不管前面做过什么，都是同一句「⏹ 已停止。本次没有生成任何内容。」。新增 <code>core/agent/StopSummary.kt</code>（零 Android，只管措辞）+ <code>ui/StopNotice.kt</code>（把工具卡归类成"成功/失败/被中断"），接在 <code>ChatViewModel</code> 的取消分支上（<code>shouldContinue</code> 那条 loop 分支生产上零调用，写那儿等于死代码）：只读过说「没有改动任何东西」，写成功说「N 步改动已生效（名字）+ 要撤回说一声」，写失败说「没成功」（不写成已生效），被中断的写单独一句「是否已生效不确定，建议先看一眼当前界面」。三条口径都是「错了不报错、只让人默默少看一眼」的那类，其中<strong>拿不到工具定义按写算</strong>与 <code>onInterrupt</code> 的 <code>?: true</code> 方向相反——那边判事实，这边是承诺。单测 24 条 + harness 14 条；变异门禁新增 <code>stop</code> 组四条 + <code>notice</code> 组三条全捕获；<code>ChatViewModel</code> 与 <code>RealAgentLoop</code> 均净增 0 行（2785 = 冻结上限 / 1386 ≤ 1388）。<strong>safePoint 与「退回」仍未做</strong>：那要先有可逆能力（§11.21.3）</td>
+</tr>
+<tr>
+<td>2026-12-09</td>
+<td><strong>§11.21.1 两段式执行（第一段）：计划先看过界面，再给用户批</strong>。<code>plan_propose</code> 原来只收自然语言步骤，模型可以没打开过任何页面就写「第 5 步点确认退款」。新增 <code>core/agent/Rehearsal.kt</code>（零 Android）：带「」目标的步骤必须先只读确认，没验的计划不提交批准（退回 <code>ui_tree</code>）；工具能读屏时锚点在屏上自动算验过（唯一不靠自报的证据），跨页目标由模型回填 <code>verified</code>。出界/不可撤按文案关键词判（资金词复用 <code>UiDangerWords</code>），三档写进计划卡片步骤行。两处口径钉死：「确认」单独不算出界（每页都有，算进去等于每步弹窗）；「申请退款」边界内、「确认退款」才出界。批准后简报强制三件事：不重新规划、未定位先重找、出界到点确认。25 条单测 + 22 条 harness，新增 <code>rehearsal</code> 变异组六条全捕获；harness 基线 181 → 182。<strong>未做</strong>：按计划逐步执行并逐步比对</td>
 </tr>
 </tbody>
 </table></div>

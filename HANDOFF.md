@@ -265,8 +265,12 @@
 ## 0. 三十秒版本
 
 **北辰（Polaris）**是一个跑在 Android 手机上的本地 AI Agent：Kotlin + Jetpack Compose，
-两个 Gradle 模块（`:core` 内核 / `:app` 界面装配），891 个提交，约 10.3 万行生产代码，
-149 个 QA runner。原创实现，参考开源项目只读思路、不抄代码。
+两个 Gradle 模块（`:core` 内核 / `:app` 界面装配），约 11.7 万行生产代码，
+182 个 QA runner（2026-12-09 实测）。原创实现，参考开源项目只读思路、不抄代码。
+
+> 数字都带得回命令：`find core/src/main app/src/main -name '*.kt' | xargs wc -l`、
+> `ls scripts/qa/run-*.sh | grep -v run-all.sh | wc -l`。沙箱是浅克隆，
+> 提交数不写死——要看去 `git log`。
 
 **刚做完的三件事**（都在 `main` 上）：
 
@@ -281,6 +285,12 @@
 都已落地。后台任务自动续跑也已落地（判定表在 `core/agent/AutoResumePolicy.kt`，
 熔断上限 2 次、窗口 24 小时，设计见 `docs/specs/auto-resume-spec-v1.md`）。
 全量 QA 与门禁以 `scripts/qa/run-all.sh` 的当前输出为准。
+
+**2026-12-09 最新一轮**：总表 §11.21.1「两段式执行」的第一段落地——
+`plan_propose` 现在要求带「」的界面目标先只读确认（工具能读屏时自己验），
+没演练的计划不提交用户批准；出界/不可撤按文案关键词判，写进计划卡片步骤行。
+实现 `core/agent/Rehearsal.kt`（零 Android），判据 25 条单测 + 22 条 harness +
+变异组 `rehearsal` 六条。**未做**：按计划逐步执行并逐步比对。
 
 **下一步**：**真机手测**——按 `docs/qa/真机矩阵-v1.md` 的
 **I1–I3**（桌宠审批卡，2026-11-18 新增，最优先）→ **H5**（锁屏拦截）→ P11/P12/P13/P14
@@ -1043,7 +1053,19 @@ P2/P9 两条，正好是「改了工具面缓存却不动」的那一对。
 
 ---
 
-## 5. 环境与工具链（今天刚踩完的两个坑）
+## 5. 环境与工具链（踩过的坑）
+
+### 5.0 人工做变异后必须重新编译，否则 harness 读到旧 class（2026-12-09 踩）
+
+症状：手工把 `Rehearsal.kt` 改坏跑了一遍单测（确认能红），还原源码后单跑 harness
+却仍然红，而且红的正是刚变异的那几条。
+
+根因：harness 的 classpath 指向 `build/` 里的 Gradle 产物；手工跑单测时编译进去的是
+**变异版**，还原源码后没有重新 `:core:compileDebugKotlin`，产物还是坏的。
+`mutation-gate.py` 自己用 `kotlinc` 编到临时目录，所以它不受影响——差别就在这。
+
+规矩：**手工变异验证完，先 `./gradlew :core:compileDebugKotlin`（或跑一次单测），
+再跑 harness。** 否则会花十分钟去查一个不存在的逻辑错误。
 
 ### 5.1 没有 Android SDK
 

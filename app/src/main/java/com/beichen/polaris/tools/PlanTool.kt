@@ -5,58 +5,81 @@ import com.beichen.polaris.core.AgentTool
 import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
 import com.beichen.polaris.core.agent.PlanBroker
+import com.beichen.polaris.core.agent.Rehearsal
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * plan_propose（W-25，缺口 #58 / #62）：提交多步计划，等用户批准后再执行。
+ * plan_propose（W-25，缺口 #58 / #62）：**先演练、再提交计划、用户批准后才执行**。
  *
- * ## 什么时候用
- * - **PLAN 模式**（设置页可开）：每个需要 3 步以上的任务，先提交计划，不得直接动手；
- * - **AUTO 模式**：遇到破坏性/不可逆操作（批量删文件、装/卸应用、连续点按）时建议先计划。
+ * ## 两段式（总表 §11.21.1）
+ * - 第一段只读：步骤里用「」标出的目标，必须先 `ui_tree` 确认存在，结果回填 `verified`；
+ * - 第二段执行：批准后按同一份计划走，不再重新规划。
+ *
+ * 为什么要有第一段：模型完全可以在没打开过任何页面的情况下写「第 5 步点确认退款」。
+ * 用户看到的是一句没有依据的话，走到第 5 步才发现按钮不存在。演练把「路不通」
+ * 提前到批准之前，代价只是首次任务多一轮只读推理。
+ *
+ * ## 风险不靠模型自评
+ * 出界/不可撤由 [Rehearsal] 按文案关键词判，与 `UiDangerWords` 同源。总表 §3.2 的
+ * 实证是模型自报成功率 70–75%、实际 20–35%——让它自己说「这步危险吗」必然漏报。
  *
  * ## 为什么必须真的挂起
  * 若只返回「计划已提交」，模型会自己继续干，用户根本来不及看。这里挂起等待
- * （[PlanBroker]），批准才返回 `plan_approved`，拒绝返回 `plan_rejected` 并带原因，
- * 模型据此重新规划。
+ * （[PlanBroker]），批准才返回 `plan_approved`，拒绝返回 `plan_rejected` 并带原因。
  *
  * ## 超时的安全侧默认
- * 300 秒无响应 → `plan_timeout`，明确告诉模型**未获批准，不得执行破坏性步骤**；
- * 只允许做只读探查（读文件、看界面）后再次提交。
+ * 300 秒无响应 → `plan_timeout`，明确告诉模型**未获批准，不得执行破坏性步骤**。
  */
 class PlanTool(
     private val broker: PlanBroker = PlanBroker,
     /** PLAN 模式是否开启：影响系统提示的强度（工具本身始终可调）。 */
     private val planModeEnabled: () -> Boolean = { false },
+    /**
+     * 当前屏幕文案（无障碍树 JSON），可为 null。
+     *
+     * 用它做**屏幕证据**：锚点在屏上就自动算已验证，不再采信模型自报。
+     * 拿不到（无障碍没开）时退回自报，不因为读不到屏就不让提计划。
+     */
+    private val screenText: suspend () -> String? = { null },
     private val timeoutSec: Int = 300
 ) : AgentTool {
 
     override val name = "plan_propose"
 
     override val description =
-        "提交一份多步计划并等待用户批准。多数情况下先计划再动手能避免跑偏；" +
-            "批准后才开始执行，被拒绝时按用户意见重新规划。"
+        "提交一份多步计划并等待用户批准。步骤里要点的界面目标用「」标出，先用 ui_tree " +
+            "只读确认存在，把结果写进 verified 再提交；批准后按这份计划执行。被拒绝时按用户意见重规划。"
 
     /**
      * 系统提示随模式变化：
-     *  - PLAN 模式：强指令——3 步以上的任务必须先提计划，不得直接动手；
+     *  - PLAN 模式：强指令——3 步以上的任务必须先提计划，且先演练再提交；
      *  - AUTO 模式：温和建议——破坏性操作前建议先计划。
      */
     override val systemPrompt: String
         get() = if (planModeEnabled()) {
             "当前是「先计划后执行」模式：任何需要 3 步以上、或会改变设备/文件状态的任务，" +
                 "**必须先调用 plan_propose 提交计划并等用户批准**，批准前只能做只读探查" +
-                "（read_file / ui_tree / web_search 等）。被拒绝就按用户意见修改后重新提交；" +
-                "超时视为未批准，不得执行破坏性步骤。"
+                "（read_file / ui_tree / web_search 等）。要点的界面目标用「」标出来" +
+                "（如「确认退款」），先用 ui_tree 只读确认它确实在屏幕上，再带 verified " +
+                "（`1=ok,2=missing`）提交——没演练的计划不会提交给用户。被拒绝就按用户意见" +
+                "修改后重新提交；超时视为未批准，不得执行破坏性步骤。"
         } else {
             "遇到破坏性/不可逆操作（批量删除、安装卸载应用、连续点按），建议先 plan_propose " +
-                "让用户确认；普通任务直接做，不用每步都计划。"
+                "让用户确认；界面目标用「」标出并先只读确认（verified），普通任务直接做。"
         }
 
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("summary", "string", "一句话说明要做什么（≤200 字）"),
-        JsonSchema.prop("steps", "string", "执行步骤，每行一条（可带 1. 2. 前缀，会自动清洗）"),
+        JsonSchema.prop(
+            "steps", "string",
+            "执行步骤，每行一条（可带 1. 2. 前缀）。要点的界面目标用「」标出，如：点「确认退款」"
+        ),
+        JsonSchema.prop(
+            "verified", "string",
+            "只读演练结果：1=ok,2=missing,3=skip。带「」的步骤必须先验，否则计划不会提交给用户"
+        ),
         required = listOf("summary", "steps")
     )
 
@@ -68,9 +91,10 @@ class PlanTool(
 
     override suspend fun execute(args: JsonObject): ToolResult {
         val summary = args["summary"]?.primOrNull()?.contentOrNull.orEmpty().trim()
-        val steps = PlanLogic.parseSteps(args["steps"]?.primOrNull()?.contentOrNull.orEmpty())
+        val rawSteps = args["steps"]?.primOrNull()?.contentOrNull.orEmpty()
+        val steps = Rehearsal.parse(rawSteps)
 
-        PlanLogic.validate(summary, steps)?.let {
+        PlanLogic.validate(summary, steps.map { it.text })?.let {
             return ToolResult.fail(
                 code = "bad_plan", message = it,
                 hint = "summary 一句话说清目标；steps 每行一条、动词开头（如「读取 config.json」），" +
@@ -78,12 +102,28 @@ class PlanTool(
             )
         }
 
-        val decision = broker.propose(summary, steps, timeoutSec)
+        val verified = Rehearsal.parseVerified(args["verified"]?.primOrNull()?.contentOrNull)
+        // 读屏失败不影响提计划：证据缺失时退回模型自报（并在 data 里说明没验到）。
+        val screen = runCatching { screenText() }.getOrNull()
+        val result = Rehearsal.of(steps, verified, screen)
+
+        // 第一段没走完：不挂起、不惊动用户，退回去让它先把界面看一眼。
+        // 这里用 ok 而不是 fail：计划本身没错，缺的是一步只读验证。
+        if (result.blocked) {
+            return ToolResult.ok(
+                code = "rehearsal_required",
+                message = "计划还没先看过界面，暂未提交用户批准（${result.needsRehearsal.size} 步待确认）",
+                data = Rehearsal.rehearsalRequest(result)
+            )
+        }
+
+        val shown = listOfNotNull(summary, result.headline()).joinToString("　")
+        val decision = broker.propose(shown, result.cardLines(), timeoutSec)
         return when (decision) {
             is PlanBroker.Decision.Approved -> ToolResult.ok(
                 code = "plan_approved",
-                message = "用户已批准计划（${steps.size} 步），开始执行",
-                data = steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
+                message = "用户已批准计划（${steps.size} 步），按这份计划执行",
+                data = result.brief()
             )
 
             is PlanBroker.Decision.Rejected -> ToolResult.fail(

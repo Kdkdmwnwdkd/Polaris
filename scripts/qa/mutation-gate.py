@@ -171,6 +171,17 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.ui.StopNoticeTest"],
     },
+    # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
+    # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
+    # 与审批/存储无关，单独成组每条变异不到两秒。
+    "rehearsal": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/RehearsalTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.RehearsalTest"],
+    },
     # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
     # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
     # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
@@ -1621,6 +1632,63 @@ MUTATIONS = [
         "old": "                else -> steps += StopSummary.stepOf(name, readOnly, ok = !item.isError)",
         "new": "                else -> steps += StopSummary.stepOf(name, readOnly, ok = true)",
         "expect": ["写卡业务失败不说已生效"],
+    },
+    # ---------------- 两段式演练（§11.21.1，2026-12-09） ----------------
+    {
+        # 屏幕证据被当成摆设：工具明明读到了，仍要模型自报——于是「先看一遍」
+        # 退化成「模型说看过了」。
+        "id": "RH1 屏幕证据不优先（工具看到了也不算）",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": "                    screen != null && screen.contains(anchor) -> Unit",
+        "new": "                    false -> Unit",
+        "expect": ["屏幕里有的锚点自动算已演练"],
+    },
+    {
+        # 「退款」一律算出界：用户每退一单都被多问一次，很快就学会闭眼点批准，
+        # 防护反而归零。
+        "id": "RH2 把申请退款也算出界（过度报警）",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": '        add("确认退款")',
+        "new": '        add("退款")',
+        "expect": ["申请退款是边界内，确认退款才出界"],
+    },
+    {
+        # 闸门恒开：没演练的计划照样提交用户批准，用户以为它看过了。
+        "id": "RH3 没演练也放行",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": "        val blocked: Boolean get() = needsRehearsal.isNotEmpty()",
+        "new": "        val blocked: Boolean get() = false",
+        "expect": ["有锚点没验证就挡住"],
+    },
+    {
+        # 找不到目标被静默吞掉：用户批准时不知道第 3 步的按钮根本不存在。
+        "id": "RH4 未定位被静默丢弃",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": "                    s.index in verified.missing -> risks += Risk(s.index, Kind.UNLOCATED, anchor)",
+        "new": "                    s.index in verified.missing -> Unit",
+        "expect": ["找不到目标要单独报未定位"],
+    },
+    {
+        # 一步报两条：同一行出现两个 ⚠️，卡片变吵，用户开始扫读而不是逐条看。
+        "id": "RH5 一步同时报出界与不可撤",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": "            } else if (irre != null) {",
+        "new": "            }\n            if (irre != null) {",
+        "expect": ["一步只报最高档"],
+    },
+    {
+        # 简报不写「不要重新规划」：模型会按自己的理解重排步骤，用户批的那份作废。
+        "id": "RH6 简报不禁止重新规划",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": '                .append("不要重新规划、不要合并或跳过步骤。\\n")',
+        "new": '                .append("按顺序执行。\\n")',
+        "expect": ["简报要求不重新规划"],
     },
 ]
 
