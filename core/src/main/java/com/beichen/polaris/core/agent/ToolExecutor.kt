@@ -507,8 +507,13 @@ class RegistryToolExecutor(
         AgentLogger.toolCall(call.name, call.arguments.toString().take(300), logSensitive)
         // §11.21.4：执行前的后果预演。审批卡上已经给用户看过了，这里留一条日志，
         // 让「为什么这一步把别的 App 弄坏了」事后能对上账——出问题时日志是唯一证据。
-        Effects.note(Effects.of(Playbook.actionOf(call.arguments), ToolBudget.readOnlyOf(tool)))
-            ?.let { AgentLogger.i("Tool", "后果预演 ${call.name}：$it") }
+        // 带上规则 id：文案将来会被改写，规则名是稳定的，排障时按它查。
+        Effects.of(Playbook.actionOf(call.arguments), ToolBudget.readOnlyOf(tool))
+            .takeIf { it.isNotEmpty() }
+            ?.let { hits ->
+                val rules = hits.map { it.rule }.distinct().joinToString(",")
+                AgentLogger.i("Tool", "后果预演 ${call.name}：${Effects.note(hits)}（规则 $rules）")
+            }
         return try {
             val start = System.currentTimeMillis()
             // R2 第二层：工具级预算。null = 本层超时（工具内部自己抛的

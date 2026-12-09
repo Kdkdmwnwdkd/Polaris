@@ -67,8 +67,8 @@ object Effects {
         val effects: List<Effect>
     )
 
-    /** 一条命中：[rule] 是规则 id，[word] 是实际命中的主词（判据与日志用）。 */
-    data class Hit(val rule: String, val word: String, val effect: Effect)
+    /** 一条命中：[rule] 是规则 id。不记命中的词——它只用来算「具体度」，记下来没人读。 */
+    data class Hit(val rule: String, val effect: Effect)
 
     /**
      * 规则表。**新增一条必须同时在 `EffectsTest.FIXTURES` 里写一句自然例句**，
@@ -182,7 +182,7 @@ object Effects {
 
         return scored.asSequence()
             .filter { it.second.length == top }
-            .flatMap { (rule, word) -> rule.effects.asSequence().map { Hit(rule.id, word, it) } }
+            .flatMap { (rule, _) -> rule.effects.asSequence().map { Hit(rule.id, it) } }
             .distinctBy { it.effect.what }
             .toList()
     }
