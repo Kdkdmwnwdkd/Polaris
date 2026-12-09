@@ -83,6 +83,14 @@ class ApprovalPreviewTest {
         assertEquals("点击屏幕上的 (933, 1931)", ApprovalPreview.of("ui_tap", args))
     }
 
+    @Test
+    fun `带文案的点击要说清点的是哪个按钮`() {
+        // 正文只有一对坐标时，「还会顺带：运费险用掉」就成了没头没尾的一句——
+        // 用户看到的是「点 (540,1200)」，不知道那是退款按钮。
+        val args = obj("""{"text":"确认退款","x":540,"y":1200}""")
+        assertEquals("点击「确认退款」(540, 1200)", ApprovalPreview.of("ui_tap", args).lines().first())
+    }
+
     // ---- 后果预演（§11.21.4）：审批是「点之前」最后一处能说话的地方 -------------
 
     @Test
@@ -97,7 +105,7 @@ class ApprovalPreviewTest {
     fun `后果写在正文后面，正文不被挤掉`() {
         val args = obj("""{"text":"确认退款","x":540,"y":1200}""")
         val text = ApprovalPreview.of("ui_tap", args)
-        assertTrue("坐标要先说，实际：$text", text.startsWith("点击屏幕上的 (540, 1200)"))
+        assertTrue("正文要先说，实际：$text", text.startsWith("点击「确认退款」"))
         assertTrue("后果另起一行，实际：$text", text.contains("\n还会顺带："))
     }
 

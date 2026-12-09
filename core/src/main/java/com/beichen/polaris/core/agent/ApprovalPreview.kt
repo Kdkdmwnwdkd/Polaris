@@ -114,7 +114,16 @@ object ApprovalPreview {
         "ui_tap", "ui_click" -> {
             val x = (args["x"] as? JsonPrimitive)?.contentOrNull
             val y = (args["y"] as? JsonPrimitive)?.contentOrNull
-            if (x != null && y != null) "点击屏幕上的 ($x, $y)" else null
+            val text = Playbook.actionOf(args)
+            // 带文案时把文案写进来：正文若只有一对坐标，用户看不出自己批的是哪个按钮，
+            // 而后面的后果预演（§11.21.4）就会变成「点 (540,1200)，还会顺带用掉运费险」
+            // ——说了后果，没说是什么事。
+            when {
+                text.isNotEmpty() && x != null && y != null -> "点击「${text.take(30)}」($x, $y)"
+                text.isNotEmpty() -> "点击「${text.take(30)}」"
+                x != null && y != null -> "点击屏幕上的 ($x, $y)"
+                else -> null
+            }
         }
         else -> null
     }
