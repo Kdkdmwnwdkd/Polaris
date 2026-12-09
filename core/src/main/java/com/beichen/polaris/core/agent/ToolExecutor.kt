@@ -15,6 +15,7 @@ import com.beichen.polaris.core.ToolRegistry
 import com.beichen.polaris.core.ToolResult
 import com.beichen.polaris.core.formatToolResult
 import com.beichen.polaris.core.isTransientFailureCode
+import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.truncateToolResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -349,7 +350,10 @@ class RegistryToolExecutor(
 
         // T04：失败熔断 + 指纹去重——命中则直接回错误结果，不走真实执行
         val fingerprint = failureGuard.fingerprint(call.name, call.arguments)
-        when (val verdict = failureGuard.check(fingerprint, duplicateInBatch)) {
+        // 坑图的「位置」：与指纹分开算。指纹含坐标与订单号，换个点按位置就变，
+        // 拿它当位置会让同一个按钮永远攒不到第二次（详见 PitSite 类注释）。
+        val site = PitSite.of(call.name, call.arguments)
+        when (val verdict = failureGuard.check(fingerprint, duplicateInBatch, site)) {
             is GuardVerdict.Blocked -> {
                 AgentLogger.w("Tool", "熔断拦截 ${call.name}：${verdict.message}")
                 return ToolCallOutcome.Completed(
@@ -532,7 +536,8 @@ class RegistryToolExecutor(
                 // 给人看的那份得保留原文，否则「点的是哪个按钮」看不出来。
                 tool = call.name,
                 code = result.code,
-                sample = call.arguments.toString().take(160)
+                sample = call.arguments.toString().take(160),
+                site = site
             )
             // T02 + T06：统一契约格式化 + 单结果截断（UI 与模型历史共用同一份文本）
             val text = truncateToolResult(formatToolResult(result), maxResultChars)
@@ -550,7 +555,8 @@ class RegistryToolExecutor(
             failureGuard.onExecuted(
                 fingerprint, failed = true,
                 tool = call.name, code = "exception",
-                sample = call.arguments.toString().take(160)
+                sample = call.arguments.toString().take(160),
+                site = site
             )
             AgentLogger.e("Tool", "${call.name} 执行异常", e)
             ToolCallOutcome.Completed(
@@ -593,7 +599,8 @@ class RegistryToolExecutor(
             fingerprint, failed = true, transient = readOnly,
             // 只读超时被 transient 挡在坑图之外（环境问题不是坑）；写超时会记进来。
             tool = toolName, code = "timeout",
-            sample = call.arguments.toString().take(160)
+            sample = call.arguments.toString().take(160),
+            site = PitSite.of(call.name, call.arguments)
         )
         AgentLogger.w(
             "Tool",

@@ -113,7 +113,18 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
      * @param fingerprint [fingerprint] 的返回值。
      * @param duplicateInBatch 同一批次内更早时刻是否已出现过同指纹调用。
      */
-    fun check(fingerprint: String, duplicateInBatch: Boolean): GuardVerdict {
+    fun check(
+        fingerprint: String,
+        duplicateInBatch: Boolean,
+        /**
+         * 粗位置键（[com.beichen.polaris.core.pit.PitSite]），只用于给坑图**查**记录。
+         *
+         * 与 [fingerprint] 的区别是本质的：指纹含坐标与订单号，换一次点按位置就变，
+         * 于是「这个按钮历史上错过 5 次」永远查不到。判定仍只看 [fingerprint]——
+         * 位置键绝不参与是否拦截（见 `PitBook` 类注释的 W-8）。
+         */
+        site: String = ""
+    ): GuardVerdict {
         if (duplicateInBatch) {
             return GuardVerdict.Blocked(
                 code = "duplicate_in_batch",
@@ -126,7 +137,7 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
             return GuardVerdict.Blocked(
                 code = "requires_changed_call",
                 message = "同一调用已失败 ${st.failures} 次，请修改参数。",
-                hint = changedCallHint(fingerprint, st.failures)
+                hint = changedCallHint(fingerprint, st.failures, site)
             )
         }
         return GuardVerdict.Allow
@@ -145,8 +156,12 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
      * 两个数字都留着是有意的：「本轮 3 次」说明模型刚才在打转，「历史 47 次」说明
      * 这不是它今天手气差，而是这条路本来就不通——后者才是让它换路的理由。
      */
-    private fun changedCallHint(fingerprint: String, failures: Int): String {
-        val pit = pits?.pitAt(fingerprint) ?: return "上次相同参数以失败告终，请改变参数或换一个工具后重试。"
+    private fun changedCallHint(fingerprint: String, failures: Int, site: String): String {
+        // 先按位置键查（那才是「同一个地方」），查不到再退回细指纹——
+        // 存量的老记录是按指纹落的，退回去才不至于让它们一夜之间消失。
+        val pit = pits?.pitAt(site.ifEmpty { fingerprint })
+            ?: pits?.pitAt(fingerprint)
+            ?: return "上次相同参数以失败告终，请改变参数或换一个工具后重试。"
         return buildString {
             append("上次相同参数以失败告终。本轮已失败 $failures 次，这个位置历史累计失败 ${pit.hits} 次")
             if (pit.code.isNotEmpty()) append("，最近一次结果码 ${pit.code}")
@@ -178,7 +193,12 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
         transient: Boolean = false,
         tool: String = "",
         code: String = "",
-        sample: String = ""
+        sample: String = "",
+        /**
+         * 粗位置键（`PitSite.of(...)`）。空串时退回 [fingerprint]——存量调用点与
+         * harness 不必改，行为等同「按细指纹记」，只是那种记法攒不出频率。
+         */
+        site: String = ""
     ) {
         if (transient) return
         val cur = states[fingerprint] ?: FailureState()
@@ -190,7 +210,7 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
             // 坑图：只在「真的失败」时记，且瞬时故障已在上面 return 掉。
             // 注意这是**单向**的——坑图绝不会回流影响 [check] 的判定，
             // 否则就等于把 W-8 修掉的那个「跨会话永久毒化」原样装回来。
-            if (tool.isNotEmpty()) pits?.onFailed(tool, fingerprint, code, sample)
+            if (tool.isNotEmpty()) pits?.onFailed(tool, site.ifEmpty { fingerprint }, code, sample)
         } else {
             // 成功清指纹：调用已被证明可工作，允许后续原样重试
             states.remove(fingerprint)

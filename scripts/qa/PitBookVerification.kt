@@ -6,11 +6,15 @@
  *  - `warnFor` 到阈值才提（把 `>=` 改成 `>` 或去掉阈值立刻红）；
  *  - 落盘可读回（删掉 persist 立刻红）；
  *  - 容量淘汰「错得少且久未出现」的，而不是最老的；
- *  - **坑图绝不回流熔断**——这是本次改动最重要的一条边界，见下。
+ *  - **坑图绝不回流熔断**——这是本次改动最重要的一条边界，见下；
+ *  - 位置键（`PitSite`）把「同一按钮的不同坐标」合成一条——否则永远攒不到阈值。
  */
 import com.beichen.polaris.core.FailureGuard
 import com.beichen.polaris.core.GuardVerdict
 import com.beichen.polaris.core.pit.PitBook
+import com.beichen.polaris.core.pit.PitSite
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.File
 
 private var pass = 0
@@ -161,6 +165,51 @@ fun main() {
             "坑图不得回流污染熔断（否则就是 W-8 重演：跨会话永久挡死）",
             guard.check(fp, duplicateInBatch = false) is GuardVerdict.Allow
         )
+        d.deleteRecursively()
+    }
+
+    check("同一按钮换坐标：指纹不同，坑图仍累加（位置键的意义）") {
+        val d = tmpDir("site")
+        val book = PitBook(File(d, "pits.json"))
+        val guard = FailureGuard(book)
+        // 同一个「确认」按钮，三次点按落在三个相邻像素上：指纹必然不同，
+        // 但用户眼里这是同一个地方——坑图必须合成一条，否则永远到不了 WARN_HITS。
+        fun tapArgs(x: Int) = buildJsonObject {
+            put("text", "确认")
+            put("x", x)
+            put("y", 1200)
+        }
+        val site = PitSite.of("ui_tap", tapArgs(540))
+        repeat(3) { i ->
+            val fp = guard.fingerprint("ui_tap", tapArgs(540 + i))
+            guard.onExecuted(fp, failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = site)
+        }
+        assertEquals("应是同一条坑", 1, book.size())
+        assertEquals("三次都该累加", 3, book.snapshot().first().hits)
+        assertTrue("这才是预警能响的前提", book.warnFor(site) != null)
+        d.deleteRecursively()
+    }
+
+    check("拦截文案按位置键取历史次数（不是按本轮指纹）") {
+        val d = tmpDir("hint")
+        val book = PitBook(File(d, "pits.json"))
+        val guard = FailureGuard(book)
+        val site = "ui_tap#确认"
+        // 历史上这个位置在别的坐标/别的批次错过 5 次
+        repeat(5) { i ->
+            guard.onExecuted("old-fp-$i", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = site)
+        }
+        // 本轮同一个指纹错 2 次 → 触发熔断
+        repeat(2) {
+            guard.onExecuted("cur-fp", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = site)
+        }
+        val verdict = guard.check("cur-fp", duplicateInBatch = false, site = site)
+        assertTrue("应被拦下", verdict is GuardVerdict.Blocked)
+        val hint = (verdict as GuardVerdict.Blocked).hint
+        // 取数字而不是匹配整句：整句匹配只证明「写了这句话」，取数字才证明
+        // 报的是**这个位置**的真实次数（7 = 历史 5 + 本轮 2，不是本轮指纹的 2）。
+        val reported = Regex("""历史累计失败 (\d+) 次""").find(hint)?.groupValues?.get(1)?.toIntOrNull()
+        assertEquals("文案要报出这个位置的历史累计次数，实际：$hint", 7, reported)
         d.deleteRecursively()
     }
 

@@ -171,6 +171,23 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.ui.StopNoticeTest"],
     },
+    # 坑图位置键（§11.21.2，2026-12-09）。零 Android 组：PitSite / PitBook / FailureGuard
+    # 三个源文件都只依赖 stdlib + 序列化。它守的是「位置算得对不对、算出来有没有被用上」——
+    # 这两件事坏了都不报错，只让坑图安静地攒不到阈值（WARN_HITS=3 永远够不到）。
+    "pit": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitSiteTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitBookSiteTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.pit.PitSiteTest",
+            "com.beichen.polaris.core.pit.PitBookSiteTest",
+        ],
+    },
     # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
     # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
     # 与审批/存储无关，单独成组每条变异不到两秒。
@@ -1689,6 +1706,53 @@ MUTATIONS = [
         "old": '                .append("不要重新规划、不要合并或跳过步骤。\\n")',
         "new": '                .append("按顺序执行。\\n")',
         "expect": ["简报要求不重新规划"],
+    },
+    # ---------------- 坑图位置键（§11.21.2，2026-12-09） ----------------
+    {
+        # 只抹 9 位以上：订单号（12 位）还会被抹，但手机号/验证码（6-8 位）不会，
+        # 于是「同一列表项」每隔几次就成了新坑。
+        "id": "PS1 只抹超长数字（6-8 位的单号/验证码留在键里）",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "    private val LONG_DIGITS = Regex(\"\"\"\\d{4,}\"\"\")",
+        "new": "    private val LONG_DIGITS = Regex(\"\"\"\\d{9,}\"\"\")",
+        "expect": ["验证码是变量"],
+    },
+    {
+        # 坐标直接用原值：像素抖动就是新位置，坑永远攒不到 3 次。
+        "id": "PS2 坐标不进网格（像素抖动即新坑）",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": '        return "@${Math.floorDiv(x, GRID) * GRID},${Math.floorDiv(y, GRID) * GRID}"',
+        "new": '        return "@$x,$y"',
+        "expect": ["只有坐标时按一百像素网格"],
+    },
+    {
+        # 金额不整串抹：`￥89.00` 变成 `￥#.#`，看起来还像金额，等于白抹。
+        "id": "PS3 金额不整串抹（留下 ￥#.# 的半截）",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        if (MONEY.matches(s) || DATE.matches(s) || CLOCK.matches(s)) return \"#\"",
+        "new": "        if (DATE.matches(s) || CLOCK.matches(s)) return \"#\"",
+        "expect": ["整串金额整个抹掉"],
+    },
+    {
+        # 位置键算了但没传下去：坑图退回按指纹记，换坐标就是新坑。
+        "id": "PS4 位置键算出来却不传给坑图",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+        "old": "            if (tool.isNotEmpty()) pits?.onFailed(tool, site.ifEmpty { fingerprint }, code, sample)",
+        "new": "            if (tool.isNotEmpty()) pits?.onFailed(tool, fingerprint, code, sample)",
+        "expect": ["同一按钮换坐标"],
+    },
+    {
+        # 拦截文案仍按指纹查历史：换了参数就查不到，模型只能看到「本轮 2 次」。
+        "id": "PS5 拦截文案仍按指纹查历史",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+        "old": "        val pit = pits?.pitAt(site.ifEmpty { fingerprint })",
+        "new": "        val pit = pits?.pitAt(fingerprint)",
+        "expect": ["拦截文案按位置键"],
     },
 ]
 

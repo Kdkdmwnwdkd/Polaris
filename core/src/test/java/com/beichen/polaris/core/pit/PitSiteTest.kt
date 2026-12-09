@@ -1,0 +1,122 @@
+package com.beichen.polaris.core.pit
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 坑图位置键（[PitSite]）。
+ *
+ * 这些断言都在守同一件事：**用户眼里的「这里」只有一处，键就只能有一个。**
+ * 键一旦跟着坐标或订单号漂，`PitBook.WARN_HITS = 3` 就永远够不到，坑图看着能用、
+ * 实际一条都不会响——而这种坏法不报错、不崩溃，只是安静地什么都不做。
+ */
+class PitSiteTest {
+
+    private fun args(vararg kv: Pair<String, Any>): JsonObject = buildJsonObject {
+        kv.forEach { (k, v) -> when (v) {
+            is Int -> put(k, v)
+            else -> put(k, v.toString())
+        } }
+    }
+
+    @Test
+    fun `文案优先：同一按钮不同坐标是同一个位置`() {
+        val a = PitSite.of("ui_tap", args("text" to "确认", "x" to 540, "y" to 1200))
+        val b = PitSite.of("ui_tap", args("text" to "确认", "x" to 541, "y" to 1201))
+        assertEquals("ui_tap#确认", a)
+        assertEquals(a, b)
+    }
+
+    @Test
+    fun `订单号是变量：换了单号仍是同一个位置`() {
+        val a = PitSite.of("ui_tap", args("text" to "订单 20261127001"))
+        val b = PitSite.of("ui_tap", args("text" to "订单 20261127002"))
+        assertEquals("ui_tap#订单 #", a)
+        assertEquals(a, b)
+    }
+
+    @Test
+    fun `验证码是变量：六位数字也抹（4 位门槛而不是 9 位）`() {
+        // 阈值定在 4 位是有原因的：验证码 6 位、手机号 11 位、短单号 8 位都在这一侧；
+        // 而定到 9 位就会把「验证码 123456」留成六个数字，同一个输入框每次都算新坑。
+        assertEquals("验证码 #", PitSite.scrub("验证码 123456"))
+    }
+
+    @Test
+    fun `整串金额整个抹掉`() {
+        assertEquals("#", PitSite.scrub("￥89.00"))
+        assertEquals("#", PitSite.scrub("$1,299"))
+        assertEquals("#", PitSite.scrub("89 元"))
+        // 键里不该留下任何金额痕迹：`￥#.#` 看着还像个金额，等于白抹。
+        assertEquals("ui_tap#", PitSite.of("ui_tap", args("text" to "￥89.00")))
+    }
+
+    @Test
+    fun `日期与时刻整个抹掉`() {
+        assertEquals("#", PitSite.scrub("2026-12-09"))
+        assertEquals("#", PitSite.scrub("2026年12月9日"))
+        assertEquals("#", PitSite.scrub("09:30"))
+    }
+
+    @Test
+    fun `短数字保留——它本身有辨识意义`() {
+        assertEquals("确认 3 项", PitSite.scrub("确认 3 项"))
+    }
+
+    @Test
+    fun `无文案时用资源 id`() {
+        assertEquals("ui_tap#@btn_ok", PitSite.of("ui_tap", args("resource_id" to "btn_ok")))
+    }
+
+    @Test
+    fun `只有坐标时按一百像素网格`() {
+        assertEquals("ui_tap#@500,1200", PitSite.of("ui_tap", args("x" to 540, "y" to 1240)))
+        // 同一格里的抖动必须合并
+        assertEquals(
+            PitSite.of("ui_tap", args("x" to 540, "y" to 1240)),
+            PitSite.of("ui_tap", args("x" to 599, "y" to 1299))
+        )
+        // 跨格必须分开：这是「网格」而不是「全合并」
+        assertNotEquals(
+            PitSite.of("ui_tap", args("x" to 540, "y" to 1240)),
+            PitSite.of("ui_tap", args("x" to 640, "y" to 1240))
+        )
+    }
+
+    @Test
+    fun `无参工具的位置就是工具本身`() {
+        assertEquals("ui_tree#", PitSite.of("ui_tree", JsonObject(emptyMap())))
+    }
+
+    @Test
+    fun `空白文案不算锚点，退回 id`() {
+        assertEquals("ui_tap#@btn_ok", PitSite.of("ui_tap", args("text" to "   ", "id" to "btn_ok")))
+    }
+
+    @Test
+    fun `超长文案截断到上限`() {
+        val long = "很长的一段按钮说明文字".repeat(6)
+        val key = PitSite.of("ui_tap", args("text" to long))
+        assertEquals("ui_tap#".length + PitSite.MAX_ANCHOR, key.length)
+    }
+
+    @Test
+    fun `不同工具即便文案相同也分开`() {
+        assertNotEquals(
+            PitSite.of("ui_tap", args("text" to "确认")),
+            PitSite.of("ui_long_press", args("text" to "确认"))
+        )
+    }
+
+    @Test
+    fun `抹数字这件事是可查的——判据不靠肉眼`() {
+        assertTrue(PitSite.hasVariableDigits("订单 20261127001"))
+        assertFalse(PitSite.hasVariableDigits("确认 3 项"))
+    }
+}
