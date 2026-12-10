@@ -62,9 +62,13 @@ class AgentLoggerClearTest {
         File(dir, "agent-20261124.log").writeText("24 号\n")
         File(dir, "agent-20261124.log.1").writeText("24 号的轮转归档\n")
 
+        // 先记下此刻真实的文件清单：`init` 的那条「目录已就绪」是**异步落盘**的，
+        // 慢机器上它可能晚于 setUp 的 clear 才出现（CI 上真的发生过：删除数变成 4）。
+        // 写死 3 会把一次异步迟到判成产品缺陷，而真正要守的是「历史文件一个不剩」。
+        val before = logFiles().size
         val deleted = AgentLogger.clear()
 
-        assertEquals("三个文件都要算进删除数", 3, deleted)
+        assertTrue("删前 $before 个、删了 $deleted 个：历史文件必须全算进去", deleted >= before)
         assertTrue(
             "历史日志必须一起删，实际还剩：${logFiles().map { it.name }}",
             logFiles().isEmpty(),
