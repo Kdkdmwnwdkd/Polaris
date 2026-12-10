@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,11 +54,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.sp
+import com.beichen.polaris.core.undo.UndoEligible
+import com.beichen.polaris.core.undo.UndoOffer
+import com.beichen.polaris.core.undo.UndoTake
+import com.beichen.polaris.core.undo.UndoWindow
 import com.beichen.polaris.core.workspace.CheckpointStore
 import com.beichen.polaris.core.workspace.FileBackupStore
 import com.beichen.polaris.core.workspace.FileBackupStoreFactory
 import com.beichen.polaris.core.workspace.TextDiff
 import com.beichen.polaris.core.workspace.WorkspaceStore
+import kotlinx.coroutines.delay
 
 /**
  * 编辑器页（调研文档「第 6 步：编辑器 + Git 检查点」直译）。
@@ -81,15 +87,137 @@ fun EditorScreen() {
     var newName by remember { mutableStateOf("") }
     var cpLabel by remember { mutableStateOf("") }
 
+    // §11.21.3 后半：保存 / 删除之后不问，直接做，但给一个真的能按的撤销气泡。
+    // 窗口逻辑全在 core/undo（零 Android），这里只负责显示与倒计时。
+    val undoWindow = remember { UndoWindow() }
+    var undoOffer by remember { mutableStateOf<UndoOffer?>(null) }
+    var undoNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    // 上一次撤销没成功 → 这次保存前先问一句（「退化成事前问」的落点）
+    var askBeforeSave by remember { mutableStateOf(false) }
+    // 编辑器里有未保存的修改时点撤销 → 先问一句，否则刚打的字会被静默吞掉
+    var askBeforeUndo by remember { mutableStateOf(false) }
+
     fun refresh() {
         tree = WorkspaceStore.listTree(context)
         checkpoints = CheckpointStore.list(context)
         backupGroups = FileBackupStoreFactory.default(context).grouped()
     }
 
+    /** 保存并开撤销窗口；供保存按钮与「上次没撤回来」的确认弹层共用。 */
+    fun saveNow(file: String) {
+        val store = FileBackupStoreFactory.default(context)
+        // 保存前先留副本。
+        //
+        // 以前编辑器保存**根本不产生备份**（只有 agent 的 write_file 才走 backupHook），
+        // 也就是说：用户在编辑器里手改一次、保存，上一版就永久没了，备份列表里也找不到。
+        // 这里补上的正是那份缺失的副本——没有它，后面的「撤销」按钮就是个装饰。
+        val before = store.backupBeforeWrite(file)
+        if (!WorkspaceStore.write(context, file, editorText)) {
+            Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()
+            return
+        }
+        dirty = false
+        refresh()
+        // 传的是**动作**（"保存"），不是文件名：文件叫「支付记录.txt」不该被拦。
+        val canUndo = UndoEligible.canOffer(
+            text = "保存",
+            outbound = false,
+            localReversible = true,
+            hasBackup = before != null
+        )
+        val offer = if (canUndo) undoWindow.offer(before, "保存 $file", System.currentTimeMillis()) else null
+        undoOffer = offer
+        if (offer == null) {
+            // 没副本就不给按钮：给了也撤不回来，那才是骗人。
+            Toast.makeText(context, "已保存 $file（没留到副本，撤不回来）", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** 真正执行一次撤销，并把五档结果分开说清。 */
+    fun performUndo() {
+        var result: FileBackupStore.RestoreResult? = null
+        val taken = undoWindow.take(System.currentTimeMillis()) { id ->
+            FileBackupStoreFactory.default(context).restoreDetailed(id).also { result = it }.ok
+        }
+        undoOffer = undoWindow.peek(System.currentTimeMillis())
+        when (taken) {
+            is UndoTake.Undone -> {
+                // 内容回到旧版后必须重读，否则编辑器里显示的还是刚保存的那一版。
+                current?.let { f -> editorText = WorkspaceStore.read(context, f) ?: "" }
+                dirty = false
+                refresh()
+                Toast.makeText(context, "已撤销：${taken.label}", Toast.LENGTH_SHORT).show()
+            }
+            is UndoTake.Failed -> {
+                val detail = result?.label()
+                Toast.makeText(
+                    context,
+                    if (detail != null) "${taken.reason}（${detail}）" else taken.reason,
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            UndoTake.TooLate ->
+                Toast.makeText(context, "已超过 15 秒，按保存处理", Toast.LENGTH_SHORT).show()
+            UndoTake.Nothing -> Unit
+        }
+    }
+
+    /** 点「撤销」的入口：编辑器有未保存修改时先问，避免把刚打的字一起吞掉。 */
+    fun undoNowRun() {
+        // 这跟「撤错对象」是同一类错——不报错，只是用户刚写的东西没了。
+        if (dirty) {
+            askBeforeUndo = true
+            return
+        }
+        performUndo()
+    }
+
+    // 倒计时：每 200ms 推进一次，到点由 UndoWindow 自己置 EXPIRED，气泡随之消失。
+    // key 用备份 id：新动作会让旧 effect 结束、新 effect 从头计时。
+    LaunchedEffect(undoOffer?.backupId) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            undoNow = now
+            val alive = undoWindow.peek(now)
+            undoOffer = alive
+            if (alive == null) break
+            delay(200)
+        }
+    }
+
     // D 批：差异弹层放在最外层，与备份列表的嵌套层级解耦
     diffTarget?.let { d ->
         BackupDiffDialog(diff = d, onDismiss = { diffTarget = null })
+    }
+
+    if (askBeforeSave) {
+        AkConfirmDialog(
+            title = "上次撤销没成功",
+            message = "上一版内容没能还原。这次保存会直接覆盖当前文件——先确认一下再继续。",
+            confirmText = "仍然保存",
+            onConfirm = {
+                askBeforeSave = false
+                undoWindow.acknowledge()
+                current?.let { saveNow(it) }
+            },
+            onDismiss = { askBeforeSave = false }
+        )
+    }
+
+    if (askBeforeUndo) {
+        AkConfirmDialog(
+            title = "撤销会丢掉刚改的内容",
+            message = "你在保存之后又改过这个文件，还没保存。撤销会把它恢复成上一版——刚改的那段会没有。",
+            confirmText = "丢弃并撤销",
+            danger = true,
+            onConfirm = {
+                askBeforeUndo = false
+                // 不在这里清 dirty：撤销成功会重读文件并自然清掉；
+                // 撤销失败时那点未保存的修改还在编辑器里，脏标记也该留着。
+                performUndo()
+            },
+            onDismiss = { askBeforeUndo = false }
+        )
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -99,6 +227,42 @@ fun EditorScreen() {
             actionDescription = "返回列表",
             onAction = { current = null; dirty = false }
         )
+
+        // 撤销气泡放在最外层：列表态也要能撤（删除文件后已经退回列表了）。
+        // 显示条件由 UndoWindow 决定（到点自己 EXPIRED），这里只管画。
+        undoOffer?.let { o ->
+            val seconds = ((o.remainingMs(undoNow) + 999) / 1000).toInt()
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AgentSpacing.space5, vertical = AgentSpacing.space2)
+            ) {
+                Row(
+                    Modifier.padding(
+                        start = AgentSpacing.space3,
+                        end = AgentSpacing.space2,
+                        top = 2.dp,
+                        bottom = 2.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${o.label} · ${seconds} 秒内可撤",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AkTextButton(text = "撤销", onClick = { undoNowRun() })
+                    AkTextButton(text = "不用", onClick = {
+                        // 主动关掉等同接受窗口到点：之后不可再撤，责任才清。
+                        undoWindow.dismiss()
+                        undoOffer = undoWindow.peek(System.currentTimeMillis())
+                    })
+                }
+            }
+        }
 
         val open = current
         if (open == null) {
@@ -136,6 +300,10 @@ fun EditorScreen() {
                                     onOpen = {
                                         val t = WorkspaceStore.read(context, entry.path)
                                         if (t != null) {
+                                            // 换了文件就关掉旧气泡：它撤的是上一个文件，
+                                            // 留着会让「撤销」变成撤错对象（不报错，只是撤错）。
+                                            undoWindow.dismiss()
+                                            undoOffer = null
                                             current = entry.path; editorText = t; dirty = false
                                         } else {
                                             Toast.makeText(context, "无法读取 ${entry.path}", Toast.LENGTH_SHORT).show()
@@ -422,10 +590,10 @@ fun EditorScreen() {
                     AkPrimaryButton(
                         text = "保存",
                         onClick = {
-                            if (WorkspaceStore.write(context, open, editorText)) {
-                                dirty = false; refresh()
-                                Toast.makeText(context, "已保存 $open", Toast.LENGTH_SHORT).show()
-                            } else Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()
+                            // 上一次撤销没成功 → 这次覆盖前先问一句。
+                            // 这就是「还原失败就退化成事前问」：不是每次都问，
+                            // 只在真的出过「撤不回来」之后问。
+                            if (undoWindow.needsAsk) askBeforeSave = true else saveNow(open)
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -443,9 +611,22 @@ fun EditorScreen() {
                 Spacer(Modifier.height(AgentSpacing.space2))
                 Row(horizontalArrangement = Arrangement.spacedBy(AgentSpacing.space2)) {
                     AkTextButton(text = "删除此文件", tint = MaterialTheme.colorScheme.error, onClick = {
+                        // 删除同样先留副本：恢复 = 把这份副本写回去，走同一条撤销通道。
+                        val before = FileBackupStoreFactory.default(context).backupBeforeWrite(open)
                         WorkspaceStore.delete(context, open)
                         current = null; dirty = false; refresh()
-                        Toast.makeText(context, "已删除 $open", Toast.LENGTH_SHORT).show()
+                        val canUndo = UndoEligible.canOffer(
+                            text = "删除",
+                            outbound = false,
+                            localReversible = true,
+                            hasBackup = before != null
+                        )
+                        val offer =
+                            if (canUndo) undoWindow.offer(before, "删除 $open", System.currentTimeMillis()) else null
+                        undoOffer = offer
+                        if (offer == null) {
+                            Toast.makeText(context, "已删除 $open（没留到副本，撤不回来）", Toast.LENGTH_LONG).show()
+                        }
                     })
                 }
             }

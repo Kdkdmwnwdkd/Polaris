@@ -233,6 +233,26 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.workspace.RestoreHonestyTest"],
     },
+    # 事后撤窗口（§11.21.3 后半，2026-12-10）。零 Android 组：窗口状态机 + 资格判定，
+    # 编译闭包只有两个源文件与两个测试。
+    #
+    # 这一组守的是「撤销这两个字会不会变成一句空话」：
+    #   · 超时还能撤 → 责任不清（用户以为已经认可，按钮却还在）；
+    #   · 撤失败说成功 → 文件没变，用户以为变了；
+    #   · 新动作之后还能撤旧动作 → 撤错对象，且没有任何提示。
+    # 三种都不报错、不崩溃，只是用户对自己手机状态的认知与事实不一致。
+    "undo": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+            "core/src/main/java/com/beichen/polaris/core/undo/UndoEligible.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/UndoWindowTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/UndoEligibleTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.undo.UndoWindowTest",
+            "com.beichen.polaris.core.undo.UndoEligibleTest",
+        ],
+    },
     # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
     # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
     # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
@@ -1960,6 +1980,82 @@ MUTATIONS = [
         "old": "        val copied = runCatching { src.copyTo(target, overwrite = true) }.isSuccess",
         "new": "        val copied = true",
         "expect": ["写回失败要报 COPY_FAILED"],
+    },
+    # ---- 事后撤窗口（§11.21.3 后半）-----------------------------------------------
+    {
+        # 边界从 >= 改成 >：15.000 秒时窗口还活着。差一毫秒不影响体验，
+        # 但它让「超时即接受」变成一条无法被钉住的模糊规则。
+        "id": "UW1 超时边界写成 >（差一毫秒还能撤）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        if (o.phase == UndoPhase.OFFERED && nowMs >= o.expiresAtMs) {",
+        "new": "        if (o.phase == UndoPhase.OFFERED && nowMs > o.expiresAtMs) {",
+        "expect": ["差一毫秒还能撤"],
+    },
+    {
+        # 过期也能撤：用户看到气泡消失、以为已经接受，文件却还能被改回去——责任不清。
+        "id": "UW2 过期后仍允许撤销（责任不清）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        if (!o.open) return UndoTake.TooLate",
+        "new": "        if (false) return UndoTake.TooLate",
+        "expect": ["超时之后按撤销"],
+    },
+    {
+        # 失败不置 needsAsk：下次保存继续默默覆盖。总表要的「退化成事前问」就没了。
+        "id": "UW3 撤销失败不要求下次事前问",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "            needsAsk = true",
+        "new": "            needsAsk = false",
+        "expect": ["撤销失败不许说撤销了"],
+    },
+    {
+        # 新动作不顶掉旧窗口：用户保存两次，按撤销撤的是第一次——撤错对象，且不报错。
+        "id": "UW4 新动作不顶掉旧窗口（撤错对象）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        current = offer\n        return offer",
+        "new": "        if (current == null) current = offer\n        return offer",
+        "expect": ["新动作顶掉旧窗口"],
+    },
+    {
+        # 没备份也开窗：按钮是真的，按下去必然失败，用户得到一句「没撤回来」。
+        # 一开始就不给按钮，比给了再失败好。
+        "id": "UW5 没留到副本也开窗（给一个必然失败的按钮）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        if (id.isEmpty()) return null",
+        "new": "        if (false) return null",
+        "expect": ["没留到副本就不开窗"],
+    },
+    {
+        # 失败也说 Undone：最直接的「装成功」——文件没变，提示说撤回来了。
+        "id": "UW6 撤销失败也报成功",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        return if (ok) {",
+        "new": "        return if (true) {",
+        "expect": ["撤销失败不许说撤销了"],
+    },
+    {
+        # 黑名单漏掉「支付」：付款失败重试会留下日志副本，hasBackup=true，
+        # 于是界面给「确认支付」开一个 15 秒撤销气泡，而钱已经出去了。
+        "id": "UW7 黑名单漏掉「支付」（给付款开撤销窗）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoEligible.kt",
+        "old": "        \"付款\", \"支付\", \"转账\", \"下单\", \"提交订单\", \"购买\",",
+        "new": "        \"付款\", \"转账\", \"下单\", \"提交订单\", \"购买\",",
+        "expect": ["付款就算有副本也不许开撤销窗口"],
+    },
+    {
+        # 不看有没有副本：资格判定说「可以撤」，窗口一开就必然失败。
+        "id": "UW8 资格判定不看有没有副本",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoEligible.kt",
+        "old": "        if (!hasBackup) return \"没留到副本，撤不回来\"",
+        "new": "        if (false) return \"没留到副本，撤不回来\"",
+        "expect": ["没副本就不可撤"],
     },
 ]
 
