@@ -253,6 +253,19 @@ GROUPS = {
             "com.beichen.polaris.core.undo.UndoEligibleTest",
         ],
     },
+    # 「永远别忘」（§11.21.6，2026-12-10）。编译闭包 = 记忆仓 + 原子写 + 自动抽取。
+    # 组的坏法全是「钉了等于没钉」：只改内存不落盘、冲突时照样被顶掉、
+    # 钉住顺手把失效条目复活、不存在的 id 也报成功。它们都不崩，只是用户
+    # 那句「这条永远别忘」被当成了耳旁风。
+    "mempin": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt",
+            "app/src/test/java/com/beichen/polaris/memory/MemoryPinnedTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.memory.MemoryPinnedTest"],
+    },
     # 成本小票（§11.21.5，2026-12-10）。编译闭包 = 小票 + 价表。
     # 这一组的坏法全是「说错话」：把未知算成免费、把美元当元、把 0 秒说成瞬间完成。
     # 它们都不崩、不报错，只是让用户按一个错的数量级去判断「值不值」。
@@ -2047,6 +2060,52 @@ MUTATIONS = [
         "old": "        if (cny < TINY_CNY) return \"费用不到 1 分钱\"",
         "new": "        if (cny < 0.0) return \"费用不到 1 分钱\"",
         "expect": ["三厘钱不说成 0 点 00 元"],
+    },
+    # ---- 永远别忘（§11.21.6）------------------------------------------------------
+    {
+        # 只改内存不落盘：界面当场显示「永远别忘」，重启后它又变回可淘汰。
+        "id": "MP1 钉住不落盘（重启即失效）",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "                if (old.pinned != pinned) {\n                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())\n                    persist()\n                }",
+        "new": "                if (old.pinned != pinned) {\n                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())\n                }",
+        "expect": ["默认不钉"],
+    },
+    {
+        # 冲突时不再跳过 pinned：用户说「永远别忘」，下一次同义改写就把它标失效。
+        "id": "MP2 钉住的条目照样被新事实顶掉",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            if (!old.isActive || old.pinned || old.kind != kind) return@forEachIndexed",
+        "new": "            if (!old.isActive || old.kind != kind) return@forEachIndexed",
+        "expect": ["钉住的条目不被新事实取代"],
+    },
+    {
+        # 钉住顺手复活：用户要的是「别再拿它回答」，不是「重新用它」。
+        "id": "MP3 钉住把已失效条目复活",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())",
+        "new": "                    items[idx] = old.copy(pinned = pinned, invalidAt = 0, updatedAt = System.currentTimeMillis())",
+        "expect": ["钉住不复活已失效的条目"],
+    },
+    {
+        # 不存在的 id 也报成功：界面不刷新也不提示，用户以为钉住了。
+        "id": "MP4 钉不存在的 id 也报成功",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            val idx = items.indexOfFirst { it.id == id }\n            if (idx < 0) {\n                false\n            } else {\n                val old = items[idx]\n                // 已是目标状态就直接返回",
+        "new": "            val idx = items.indexOfFirst { it.id == id }\n            if (idx < 0) {\n                true\n            } else {\n                val old = items[idx]\n                // 已是目标状态就直接返回",
+        "expect": ["钉不存在的 id 返回 false"],
+    },
+    {
+        # 幂等判断去掉：点两下就把它顶到列表最前，用户看到「我没改，它却跳了位置」。
+        "id": "MP5 重复钉同一边也刷新时间",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "                if (old.pinned != pinned) {",
+        "new": "                if (true) {",
+        "expect": ["重复钉同一边界不改更新时间"],
     },
     # ---- 事后撤窗口（§11.21.3 后半）-----------------------------------------------
     {

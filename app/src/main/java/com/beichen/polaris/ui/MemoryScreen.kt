@@ -270,6 +270,14 @@ fun MemoryScreen(vm: MemoryBankContract) {
                             editSalience = selected.salience
                             editTags = selected.tags.joinToString(", ")
                             showEdit = true
+                        },
+                        onTogglePin = {
+                            // §11.21.6「标永远别忘」：这里只切 pinned，不碰内容。
+                            // 失败（已被别处删掉）要说出来，不能假装成功——否则用户
+                            // 会以为钉住了，下次淘汰时它照样消失。
+                            if (!vm.setMemoryPinned(selected.id, !selected.pinned)) {
+                                Toast.makeText(context, "这条记忆已经不在了", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     )
                 }
@@ -809,7 +817,8 @@ private fun MemoryDetailCard(
     item: MemoryItem,
     maxHeight: Dp,
     onForget: () -> Unit,
-    onEdit: () -> Unit = {}
+    onEdit: () -> Unit = {},
+    onTogglePin: () -> Unit = {}
 ) {
     val ak = LocalAkColors
     AkGroupCard(
@@ -833,6 +842,13 @@ private fun MemoryDetailCard(
                     content = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.weight(1f))
+                // §11.21.6：钉住 / 解钉。文案用「永远别忘」而不是「置顶」——
+                // 用户关心的是「它别被淘汰」，不是「它排在第一个」。
+                AkTextButton(
+                    text = if (item.pinned) "取消置顶" else "永远别忘",
+                    onClick = onTogglePin,
+                    tint = if (item.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 // hotfix31：编辑入口（真机反馈「可以点开可以看还可以管」）
                 AkTextButton(text = "编辑", onClick = onEdit)
                 AkTextButton(text = "忘记", onClick = onForget, tint = MaterialTheme.colorScheme.error)
@@ -843,6 +859,8 @@ private fun MemoryDetailCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             val meta = buildList {
+                // 置顶排在最前：它是这一条与其它条最本质的差别，不该埋在标签后面。
+                if (item.pinned) add("永远别忘")
                 if (item.tags.isNotEmpty()) add("#${item.tags.joinToString(" #")}")
                 add("重要度 ${item.salience}")
                 add(formatMemoryTime(item.createdAt))

@@ -4944,6 +4944,33 @@ commit(action = &quot;退款&quot;)
 </tbody>
 </table></div>
 <p>还有一个被忽略的作用：<strong>它是唯一能让"用久了变好"被用户感知到的机制。</strong> 没有这一页，用户永远不知道它在学，只会觉得"有时候挺灵有时候不灵"。</p>
+<p><strong>已做（2026-12-10）：补上「改」里一直缺的那一项——标「永远别忘」。</strong></p>
+<p>看 / 改 / 导出三件事早就在记忆页上：图谱与列表两种看法、点开看全文、编辑（内容 / 重要度 / 标签）、忘掉、清空、导出 Markdown。唯独「标永远别忘」只有数据层有——<code>pinned</code> 从 §11.5 起就参与三条规则：不进时间衰减、容量满时不被淘汰、新事实与它冲突时<strong>不覆盖</strong>（宁可两条并存）。</p>
+<p>问题是<strong>只有写入那一刻能钉</strong>。用户看着一条早就存在的记忆（比如「身份证放第二个抽屉」），界面上没有任何入口把它变成「永远别忘」——数据层有这条路，界面没有，等于没有。现在补上 <code>MemoryStore.setPinned(id, pinned)</code> 与详情卡的「永远别忘 / 取消置顶」。</p>
+<p>两处语义刻意钉死，因为都很容易写歪：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>钉住不复活已失效的条目</strong></td>
+<td>用户要的是「别再拿它回答」，不是「重新用它」；复活等于把一条被推翻的旧事实又塞回检索</td>
+</tr>
+<tr>
+<td><strong>重复钉同一边不改 <code>updatedAt</code></strong></td>
+<td>点两下就把它顶到列表最前，用户看到「我什么都没改，它却跳了位置」</td>
+</tr>
+<tr>
+<td><strong>不存在的 id 必须返回 false</strong></td>
+<td>界面不提示、不刷新，用户以为钉住了，下次淘汰时它照样消失</td>
+</tr>
+</tbody>
+</table></div>
+<p>判据：7 条单测 + 6 条 harness（全部走真实临时目录，验「重开之后仍钉着」而不是「内存里是 true」），<code>mempin</code> 组五条变异全捕获（不落盘 / 照样被顶掉 / 顺手复活 / 假成功 / 幂等刷新时间）；harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住状态筛选、钉住条目的冲突提示。</p>
 <h4>11.21.7 可中断性：每个任务在执行前就声明"哪里能停"</h4>
 <p>上一轮说的人机接力是"交接"，更基础的是"<strong>能不能干净地停</strong>"。</p>
 <p>用户不敢让它跑长任务，很大一部分原因是：<strong>不知道中途停下来会不会留个烂摊子。</strong>（表单填了一半、订单提交到一半、草稿存了三个）</p>
@@ -5031,6 +5058,7 @@ commit(action = &quot;退款&quot;)
 <li><strong>后果预演已落地（2026-12-09）</strong>：<code>core/effects/Effects.kt</code> 的规则表 + <code>PlanTool</code> 卡片行 + <code>ApprovalPreview</code> 审批正文。仍缺两半：依赖图没有「观察积累」，键里没有包名（与坑图同一个数据源问题）。</li>
 <li><strong>事后撤已落地（2026-12-10）</strong>：<code>core/undo/UndoWindow.kt</code> 的 15 秒窗口 + <code>UndoEligible</code> 的资格判定，接在编辑器的保存与删除上（顺手补上「编辑器保存以前不产生备份」这个洞）。仍缺：对话页的一次性气泡、设置类改动的旧值回滚、跨会话撤销。</li>
 <li><strong>成本可见的第一半已落地（2026-12-10）</strong>：<code>core/agent/RunReceipt.kt</code> 一回合一句话（步数 / 耗时 / 费用 / 流量），接在对话页顶部，门槛 2 步 / 20 秒 / 1 分钱。两档报价仍缺——它要先有「快 / 稳」两条执行路径才谈得上，现在硬编两个数字就是编。</li>
+<li><strong>记忆所有权已落地（2026-12-10）</strong>：看 / 改 / 导出在记忆页上早已齐（图谱与列表、编辑、忘掉、导出 Markdown），本轮补的是「改」里唯一缺的那项——<code>MemoryStore.setPinned</code> + 详情卡「永远别忘」，让 <code>pinned</code> 不再只有「写入那一刻」能设。</li>
 <li>跨设备最后：前面七条都在单机上成立，它只是放大器。</li>
 </ul>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
@@ -5731,6 +5759,10 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>2026-12-09</td>
 <td><strong>§11.21.4 后果预演：点之前告诉你还会顺带弄坏什么</strong>。手机上一个动作的连带影响比电脑大——同一个账号登了几十个 App、共享一套权限。新增 <code>core/effects/Effects.kt</code>（零 Android）：确定性规则表 <code>of(动作文案) -&gt; [受影响对象]</code>，九条规则覆盖卸载/退出/注销/清数据/清缓存/退款/取消订单/撤权限/解绑。两个落点：计划走 <code>PlanTool</code> 的步骤行，直接执行走 <code>ApprovalPreview</code> 的审批正文（审批是「点之前」最后一处能说话的地方）。三条口径防噪音：最具体优先（长词赢）、排除词（点「退款详情」不是退款）、只读不查。<strong>这张表最容易的烂法是「写了永远不响」</strong>——规则词写偏一个字，整条永远匹配不上，不报错、不崩溃。所以第一组判据不是查得准，而是 <code>EffectsTest</code> 里一张<strong>独立人话例句表</strong>（每条规则一句，规则表与例句表一一对应，新增规则不写例句直接红；例句不复用规则词，否则等于拿实现当答案）。顺手修一个真错：「最具体优先」第一版用 <code>maxOfOrNull { it.second }</code> 比 <strong>String 字典序</strong>，「清除应用数据」排在「清除缓存」后面，两条都命中时反而报较不具体的那条。现只比长度，<code>EF7</code> 守。26 条单测 + 20 条 harness，<code>effects</code> 组七条变异全捕获；harness 基线 183 → 184。<strong>未做</strong>：依赖图仍是人工表（没有观察积累）；键里没有包名；<code>shell_run</code> 的 command 不在取词字段里，<code>rm -rf</code> 暂时查不到后果</td>
+</tr>
+<tr>
+<td>2026-12-10</td>
+<td><strong>§11.21.6 记忆所有权：补上「标永远别忘」</strong>。看/改/导出早就在记忆页（图谱与列表、详情、编辑、忘掉、清空、导出 Markdown），唯独 <code>pinned</code> 只有数据层有——它从 §11.5 起就参与三条规则（不进衰减、不被淘汰、冲突不覆盖），但<strong>只有写入那一刻能钉</strong>，用户看着一条早就存在的记忆，界面上没有任何入口把它钉上，等于没有。补 <code>MemoryStore.setPinned(id, pinned)</code> + 详情卡「永远别忘 / 取消置顶」。三处语义刻意钉死：钉住<strong>不复活</strong>已失效条目（用户要的是「别再拿它回答」，不是「重新用它」）；重复钉同一边不改 <code>updatedAt</code>（否则点两下它跳到列表最前，用户看到「我没改，它却动了」）；不存在的 id 必须返回 false（否则界面不提示不刷新，用户以为钉住了，淘汰时照样消失）。7 条单测 + 6 条 harness（走真实临时目录，验「重开仍钉着」而不是「内存里是 true」），<code>mempin</code> 组五条变异全捕获；harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住筛选、钉住条目的冲突提示</td>
 </tr>
 <tr>
 <td>2026-12-10</td>

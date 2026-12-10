@@ -1802,6 +1802,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 遗忘指定记忆并重刷新列表。 */
     override fun forgetMemory(id: String) = memoryFacade.forgetMemory(id)
 
+    override fun setMemoryPinned(id: String, pinned: Boolean): Boolean =
+        memoryFacade.setMemoryPinned(id, pinned)
+
     /** 编辑一条记忆；失败返回 false（对话框保持打开），见 facade。 */
     override fun updateMemory(id: String, content: String, salience: Int, tags: List<String>): Boolean =
         memoryFacade.updateMemory(id, content, salience, tags)

@@ -59,6 +59,18 @@ internal class MemoryFacade(private val memoryStore: MemoryStore) {
         return ok
     }
 
+    /**
+     * §11.21.6：钉住 / 解除钉住。
+     *
+     * 失败要给用户一句人话而不是静默：这条可能已经在别的页面被删掉了，
+     * 此时界面上的详情卡还是旧的——刷新一次，卡片自己会消失。
+     */
+    fun setMemoryPinned(id: String, pinned: Boolean): Boolean {
+        val ok = memoryStore.setPinned(id, pinned)
+        refreshMemories()
+        return ok
+    }
+
     /** 清空全部记忆（UI 需二次确认）并重刷新列表。 */
     fun clearMemory() {
         memoryStore.clear()

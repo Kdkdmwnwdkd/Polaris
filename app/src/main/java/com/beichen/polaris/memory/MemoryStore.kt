@@ -534,6 +534,38 @@ class MemoryStore(private val dir: File) {
         }
     }
 
+    /**
+     * 把一条记忆钉住 / 解除钉住（§11.21.6「改：删单条、纠错、标『永远别忘』」）。
+     *
+     * `pinned` 的语义在别处已经完整：不进衰减、不被容量淘汰、冲突时不覆盖
+     * （见 [addDetailed] 与 [supersede]）。但在此之前**只有写入那一刻能钉**——
+     * 用户看着一条早就存在的记忆，没有任何办法把它变成「永远别忘」。
+     * 数据层有这条路、界面没有入口，等于没有。
+     *
+     * 钉住**不复活**已失效的条目：一条被新事实取代的记忆，用户要的是「别再拿它回答」，
+     * 钉住只是「别被淘汰」，两件事。要复活走 [update]（改内容 = 重新确认），
+     * 这也让「编辑器顺手救活一条」的行为只发生在一个地方。
+     *
+     * @return 是否命中一条记忆；不存在返回 false（UI 据此提示刷新，不能假装成功）
+     */
+    fun setPinned(id: String, pinned: Boolean): Boolean {
+        return synchronized(lock) {
+            val idx = items.indexOfFirst { it.id == id }
+            if (idx < 0) {
+                false
+            } else {
+                val old = items[idx]
+                // 已是目标状态就直接返回：不改 updatedAt，否则「点了两下」会把它顶到最前，
+                // 用户看到的是「我什么都没改，它却跳了位置」。
+                if (old.pinned != pinned) {
+                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())
+                    persist()
+                }
+                true
+            }
+        }
+    }
+
     /** 清空全部记忆（含落盘文件）。 */
     fun clear() {
         synchronized(lock) {
