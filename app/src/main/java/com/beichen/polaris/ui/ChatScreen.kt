@@ -583,11 +583,9 @@ fun ChatScreen(
         retryState?.let { RetryBanner(it) }
         // 输出被长度上限截断：不提示的话「说到一半」与「说完了」在界面上完全一样。
         truncationNotice?.let { InterruptedBanner(it) { vm.dismissTruncationNotice() } }
-        // B 批：上次 Agent 长任务被系统中断时的恢复提示。
-        // 用户切后台/被回收后回来，能看到「上次做到哪、可以直接说继续」，而不是一片空白。
-        vm.interruptedNotice.collectAsStateWithLifecycle().value?.let { notice ->
-            InterruptedBanner(notice) { vm.dismissInterruptedNotice() }
-        }
+        vm.receiptNotice.collectAsStateWithLifecycle().value?.let { InterruptedBanner(it) { vm.dismissReceiptNotice() } }
+        // B 批：上次长任务被中断的恢复提示——切后台回来能看到「做到哪、可以直接说继续」。
+        vm.interruptedNotice.collectAsStateWithLifecycle().value?.let { InterruptedBanner(it) { vm.dismissInterruptedNotice() } }
         // W-14：模型用 ask_user 提问时，输入栏上方出现选择卡片（回答后自动消失）
         vm.askUserPending.collectAsStateWithLifecycle().value?.let { q ->
             AskUserCard(question = q, onAnswer = { vm.answerAskUser(q.id, it) })

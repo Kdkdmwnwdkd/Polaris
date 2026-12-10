@@ -921,7 +921,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         scope = viewModelScope,
         onCancelGeneration = { runtime.cancel(RuntimeSessions.UI_MAIN) },
         activeId = { _activeConversationId.value },
-        onStarted = { _truncationNotice.value = null },
+        onStarted = {
+            _truncationNotice.value = null
+            receipt.begin()
+        },
         onSettling = { owner -> projection.settleInterrupted(owner) },
         onFinished = { rebuildMessages ->
             // Phase 2 DoD③：兜底清「正在恢复」——重试收尾事件之外的最后一道保险
@@ -954,24 +957,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override val messages: StateFlow<List<UiItem>> = projection.items
 
 
-    /**
-     * W-RT7：当前会话的费用下钻（按模型聚合，参考价）。
-     *
-     * 纯展示用即时计算：消息就在内存里，遍历一次的开销可以忽略，
-     * 不落盘也不缓存——缓存反而会在「切会话 / 删消息」后给出过期数字。
-     */
-    override fun costDrillDown(): List<ModelPricing.ModelCost> =
-        ModelPricing.drillDown(
-            messages.value.mapNotNull { item ->
-                (item as? UiItem.Assistant)?.usage?.let { usage ->
-                    ModelPricing.UsageEntry(
-                        modelId = item.modelId,
-                        promptTokens = usage.promptTokens,
-                        completionTokens = usage.completionTokens
-                    )
-                }
-            }
-        )
+    /** W-RT7：当前会话的费用下钻，逻辑见 [ReceiptFacade.costDrillDown]。 */
+    override fun costDrillDown(): List<ModelPricing.ModelCost> = receipt.costDrillDown(messages.value)
 
     // —— 3.1 第三批：设置开关 / 聊天外观 —— 实现见 SettingsFacade / AppearanceFacade ——
 
@@ -1650,6 +1637,11 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 「知道了」→ 收起截断提示（下一条消息发出前不再打扰）。 */
     override fun dismissTruncationNotice() { _truncationNotice.value = null }
 
+    /** §11.21.5：回合小票与会话总账，逻辑见 [ReceiptFacade]。 */
+    private val receipt = ReceiptFacade()
+    override val receiptNotice: StateFlow<String?> get() = receipt.notice
+    override fun dismissReceiptNotice() = receipt.dismiss()
+
     /**
      * 本地历史超过 [ConversationStore.MAX_TURNS] 被挤出工作集时给一次可见提示。
      *
@@ -2214,6 +2206,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                             "本轮无任何文字回答（工具调用=${if (hadTool) "有" else "无"}），已补提示气泡"
                         )
                     }
+                    // §11.21.5：这一回合花了什么（不值得说时 facade 内部返回 null，界面不出现）。
+                    receipt.finish(history, messages.value.takeLastWhile { it !is UiItem.User }, modelCtl.currentModel())
                     // 中间正文按序落库，但上屏只能追加到末尾——与工具卡错一拍；整表重建回到真实位置
                     if (history.any { it is AssistantMessage && it.content.isNotBlank() && it !== lastAnswer }) reloadActiveMessages()
                     // 功能五（P1-10）：只挂 send 路径（regenerate 是主动操作，用户盯着看）；后台才发

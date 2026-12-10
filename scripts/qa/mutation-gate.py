@@ -253,6 +253,17 @@ GROUPS = {
             "com.beichen.polaris.core.undo.UndoEligibleTest",
         ],
     },
+    # 成本小票（§11.21.5，2026-12-10）。编译闭包 = 小票 + 价表。
+    # 这一组的坏法全是「说错话」：把未知算成免费、把美元当元、把 0 秒说成瞬间完成。
+    # 它们都不崩、不报错，只是让用户按一个错的数量级去判断「值不值」。
+    "receipt": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/llm/ModelPricing.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/RunReceiptTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.RunReceiptTest"],
+    },
     # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
     # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
     # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
@@ -1980,6 +1991,62 @@ MUTATIONS = [
         "old": "        val copied = runCatching { src.copyTo(target, overwrite = true) }.isSuccess",
         "new": "        val copied = true",
         "expect": ["写回失败要报 COPY_FAILED"],
+    },
+    # ---- 成本小票（§11.21.5）-----------------------------------------------------
+    {
+        # 查不到价时按 0 算：界面会说「费用不到 1 分钱」，用户以为白用。
+        # 未知和免费是两件事，混在一起就是把不确定性伪装成好消息。
+        "id": "RC1 没牌价按免费算（未知伪装成 0 元）",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "            (promptTokens / 1_000_000.0) * it.per1MIn + (completionTokens / 1_000_000.0) * it.per1MOut\n        }",
+        "new": "            (promptTokens / 1_000_000.0) * it.per1MIn + (completionTokens / 1_000_000.0) * it.per1MOut\n        } ?: 0.0",
+        "expect": ["价格未知但有用量"],
+    },
+    {
+        # 忘了乘汇率：0.27 美元写成 0.27 元，差七倍，而数字看着完全正常。
+        "id": "RC2 美元当元写（少乘汇率）",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        val cny = costUsd * USD_TO_CNY",
+        "new": "        val cny = costUsd",
+        "expect": ["美元换成元"],
+    },
+    {
+        # 耗时 0 也说「0 秒」：那会被读成「瞬间完成」，而事实是没记到。
+        "id": "RC3 没记到耗时也说 0 秒",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        if (ms <= 0) return null",
+        "new": "        if (ms < 0) return null",
+        "expect": ["耗时没记到"],
+    },
+    {
+        # 未知价格直接不显示：把「不知道花了多少」静默掉，比说未知更坏。
+        "id": "RC4 未知价格时整条不显示",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        if (costUsd == null) return tokens > 0",
+        "new": "        if (costUsd == null) return false",
+        "expect": ["价格未知但有用量"],
+    },
+    {
+        # 小数分隔符跟随系统：德语手机上「0,06 元」，看着像另一个数。
+        "id": "RC5 小数分隔符交给系统 locale",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": '        String.format(java.util.Locale.US, "%.${digits}f", v)',
+        "new": '        String.format("%.${digits}f", v)',
+        "expect": ["小数点固定用点号"],
+    },
+    {
+        # 「不到 1 分钱」的阈值判断写反：三厘钱显示成 0.00 元，用户以为算错了。
+        "id": "RC6 极低金额显示成 0.00 元",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        if (cny < TINY_CNY) return \"费用不到 1 分钱\"",
+        "new": "        if (cny < 0.0) return \"费用不到 1 分钱\"",
+        "expect": ["三厘钱不说成 0 点 00 元"],
     },
     # ---- 事后撤窗口（§11.21.3 后半）-----------------------------------------------
     {
