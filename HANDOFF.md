@@ -440,8 +440,11 @@ harness 基线 186 → 187。
 **未做**：① 两档报价——要先有「快 / 稳」两条执行路径才谈得上，现在硬编两个数字就是编；
 ② `regenerate` 路径暂不报（用户主动重来时同样花钱）；③ 电量归因。
 
-**环境（非代码）**：`Deploy Docs to Pages` 在 c569fdc 上仍是 failure（失败步骤 `Deploy to GitHub Pages`），
-与 cc555692 一致——是仓库 Pages 未启用 / 权限问题，不影响 APK 与测试结论。
+**环境（非代码）**：`Deploy Docs to Pages` 在 c569fdc 上失败一次（步骤 `Deploy to GitHub Pages`），
+紧接着 0f315fa 上又 success——是瞬时失败，不是配置问题，不用管。
+
+**已出包 1.992**（24,725,301 字节，`-PnoNative=true`：不含 llama.cpp，本地推理不可用，
+验界面与撤销/小票够用；正式包以 CI 的 Release 为准）。
 
 **下一步**：**真机手测**——按 `docs/qa/真机矩阵-v1.md` 的
 **I1–I3**（桌宠审批卡，2026-11-18 新增，最优先）→ **H5**（锁屏拦截）→ P11/P12/P13/P14
