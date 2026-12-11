@@ -1758,8 +1758,8 @@ MUTATIONS = [
         "id": "SN1 把「写可能已生效」当成「确定没发生」",
         "group": "notice",
         "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
-        "old": 'CODE.find(item.result)?.groupValues?.get(1) == "cancelled_unknown" -> halted += name',
-        "new": 'CODE.find(item.result)?.groupValues?.get(1) != null -> halted += name',
+        "old": 'CODE.find(item.result)?.groupValues?.get(1) == "cancelled_unknown" -> {',
+        "new": 'CODE.find(item.result)?.groupValues?.get(1) != null -> {',
         "expect": ["中断的只读不报不确定也不算失败"],
     },
     {
@@ -1768,8 +1768,8 @@ MUTATIONS = [
         "id": "SN2 还在转圈的写卡被忽略",
         "group": "notice",
         "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
-        "old": "                item.running -> if (readOnly != true) halted += name",
-        "new": "                item.running -> Unit",
+        "old": "                    if (readOnly != true) halted += name",
+        "new": "                    if (false) halted += name",
         "expect": ["还在转圈的写卡报不确定"],
     },
     {
@@ -1777,8 +1777,8 @@ MUTATIONS = [
         "id": "SN3 写卡报错也被当成成功",
         "group": "notice",
         "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
-        "old": "                else -> steps += StopSummary.stepOf(name, readOnly, ok = !item.isError)",
-        "new": "                else -> steps += StopSummary.stepOf(name, readOnly, ok = true)",
+        "old": "                    steps += StopSummary.stepOf(name, readOnly, ok = !item.isError)",
+        "new": "                    steps += StopSummary.stepOf(name, readOnly, ok = true)",
         "expect": ["写卡业务失败不说已生效"],
     },
     # ---------------- 两段式演练（§11.21.1，2026-12-09） ----------------
