@@ -1,7 +1,10 @@
 package com.beichen.polaris.ui
 
 import com.beichen.polaris.core.UiItem
+import com.beichen.polaris.core.agent.SafePoint
 import com.beichen.polaris.core.agent.StopSummary
+import com.beichen.polaris.core.llm.primOrNull
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * 把「本回合的工具卡」翻成一句停止摘要（总表 §11.21.7 的接线层）。
@@ -45,23 +48,37 @@ object StopNotice {
     fun of(tail: List<UiItem>, readOnlyOf: (String) -> Boolean?): String {
         val halted = ArrayList<String>()
         val steps = ArrayList<StopSummary.Step>()
+        val acts = ArrayList<SafePoint.Act>()
         for (item in tail) {
             if (item !is UiItem.Tool) continue
             val name = item.call.name
             val readOnly = readOnlyOf(name)
+            val path = runCatching { item.call.arguments["path"]?.primOrNull()?.contentOrNull }.getOrNull().orEmpty()
             when {
                 // 还在转圈：终态事件没到。写操作按「可能已生效」报，只读提都不提。
-                item.running -> if (readOnly != true) halted += name
+                item.running -> {
+                    if (readOnly != true) halted += name
+                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path)
+                }
 
-                CODE.find(item.result)?.groupValues?.get(1) == "cancelled_unknown" -> halted += name
+                CODE.find(item.result)?.groupValues?.get(1) == "cancelled_unknown" -> {
+                    halted += name
+                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path)
+                }
 
                 // cancelled / not_dispatched 都是「确定没发生」，既不算成功也不算失败，
                 // 塞进 steps 会被算成「写失败」——那会让人以为有个动作报错了。
-                CODE.containsMatchIn(item.result) -> Unit
+                CODE.containsMatchIn(item.result) ->
+                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path)
 
-                else -> steps += StopSummary.stepOf(name, readOnly, ok = !item.isError)
+                else -> {
+                    steps += StopSummary.stepOf(name, readOnly, ok = !item.isError)
+                    acts += SafePoint.Act(name, readOnly, ok = !item.isError, target = path)
+                }
             }
         }
-        return StopSummary.body(steps, halted)
+        // 两句话分工：前面说「做过什么」，后面说「现在能不能直接走、能退的从哪儿退」。
+        // 后者只在这回合真的动过东西时才有内容（全只读时返回 null，不稀释前一句）。
+        return listOfNotNull(StopSummary.body(steps, halted), SafePoint.line(acts)).joinToString("\n")
     }
 }

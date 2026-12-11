@@ -64,7 +64,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-11 15:50</p>
+<p class="sub">最后更新 2026-12-11 12:12</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
@@ -5258,8 +5258,54 @@ harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住状�
 组三条（把"可能已生效"当"确定没发生" / 转圈中的写卡被忽略 / 报错当成功），七条全部靶向精确。<br />
 两处「归类」真机才会现形，所以单独成组：<code>cancelled_unknown</code> 是 <code>cancelled</code> 的前缀，<br />
 顺序反一次，「可能已生效」就永远读成「确定没发生」，而代码看起来完全正常。<br />
-<strong>尚未做的</strong>：<code>safePoint</code> 标记与"退回"本身——那要有可逆能力（§11.21.3 的撤销窗口）才谈得上，<br />
-不在这一轮的射程内。</p>
+<strong>已做（2026-12-11）：补上第二句——「现在能不能直接接手」。</strong></p>
+<p>上一格的停止语回答的是"做过什么"；用户真正要决定的是下一步：直接用、先看一眼、还是去回滚。<br />
+三者混在一起就会说错，而说错的方式都很安静：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>说错</th>
+<th>用户会怎么做</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>只读的 <code>ui_tree</code> 被当成"撤不回来的碰屏"</td>
+<td>白紧张一次，久了不再信这句话</td>
+</tr>
+<tr>
+<td>文件写失败被说成"可能半截"</td>
+<td>去核对一个根本没发生的问题（原子写失败 = 目标文件没被碰过）</td>
+</tr>
+<tr>
+<td><code>shell_run</code> 报错被说成"干净"</td>
+<td>基于半截文件继续做事（<code>&gt;</code> 可能已经写了前半段，而它没有备份可退）</td>
+</tr>
+<tr>
+<td>碰屏完成只说"干净"、不提撤不回来</td>
+<td>去编辑器找备份，翻一遍才发现没有</td>
+</tr>
+</tbody>
+</table></div>
+<p>新增 <code>core/agent/SafePoint.kt</code>（零 Android，只做判定与措辞）。分四类，<strong>顺序即判据</strong>：<br />
+只读 → 文件写 → 碰屏 → 其他写。把 <code>ui_</code> 前缀放到只读前面，<code>ui_tree</code> / <code>ui_screenshot</code><br />
+就会被归进"碰屏"，而这一句是用户判断"要不要动手"的唯一依据。</p>
+<p><strong>改判：不做「自动退回最近 safePoint」。</strong> 原文的设计是停止时运行层自动退到干净点，真做下来<br />
+两条硬约束否掉了它：① 工作区里没有"半截"可退——W-20 起写文件是原子写，停在任何时刻文件<br />
+要么旧版要么新版；真正会留半截的是 <code>shell_run</code> 的 <code>&gt;</code> 重定向，而它<strong>没有备份可退</strong>。<br />
+② "停止"是"别再往下做了"，不是"刚才那些不算"；自动撤掉已生效的改动，等于替用户做了<br />
+一个他没要求的决定。所以这一格只做判定与<strong>指路</strong>：能退的文件指向「编辑器 → 自动备份」<br />
+（那条路已经由 <code>FileBackupStore.restoreDetailed</code> 验证过能真撤），不新增一个按下去会撤掉<br />
+用户成果的按钮。</p>
+<p>顺手修一句假承诺：停止语原来以「要撤回的话，说一下是哪一步」收尾，而模型手里<strong>没有</strong><br />
+撤回工具——用户说"撤回"，它只会回一句"好的"。这句已删，指引移到 <code>SafePoint</code>，指向真能按的入口。</p>
+<p>判据：单测 17 条 + harness 15 条（其中 4 条读源码：<code>StopNotice</code> 必须真把第二句拼进停止语 /<br />
+停止摘要不许再出现那句假承诺 / 只读判定必须排在 <code>ui_</code> 前缀前 / 取消分支仍走 <code>StopNotice</code>）；<br />
+变异门禁新增 <code>safepoint</code> 组六条全捕获（只读被当成碰屏 / 被中断的文件写也算可退 /<br />
+碰屏不报撤不回来 / shell 成功不报没有回头路 / shell 报错算干净 / 深路径不截断）。</p>
+<p><strong>尚未做的</strong>：真正的"一键退回本回合改动"按钮（需要停止气泡能承载动作，当前它是纯文本）、<br />
+<code>shell_run</code> 的写目标识别（不解析命令，就分不清"只读命令"与"<code>&gt;</code> 写文件"）、<br />
+设置类改动的旧值回滚（同 §11.21.3 未做项）。</p>
 <h4>11.21.8 先验跨设备：一台学会，两台会用</h4>
 <p>外设架构的自然红利。但要说准，不能吹：</p>
 <div class="tblwrap"><table>
@@ -5375,7 +5421,9 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <ul>
 <li><strong>可中断必须最先</strong>：不能干净地停，演练到一半也没法退。<br />
   （2026-12-08：第一格已落地——判定层早在 T01 就完整，本轮补上"停完告诉用户停在哪"。<br />
-  退回 safePoint 仍需可逆能力，见 §11.21.7 末段。）</li>
+  2026-12-11：第二格落地「现在能不能直接接手」——<code>SafePoint</code> 区分干净 / 半截 / 撤不回来，<br />
+  能退的文件指向「编辑器 → 自动备份」。<strong>改判不做自动退回</strong>：工作区里没有半截可退<br />
+  （原子写），而自动撤回会撤掉用户想要的结果。详见 §11.21.7。）</li>
 <li><strong>两段式的第一段已落地</strong>（2026-12-09）：<code>plan_propose</code> 现在要求带「」的目标先只读确认，<br />
   没验的计划不会提交给用户；风险清单按文案判，写在计划卡片的步骤行上。</li>
 <li>坑地图要攒，越早开越好，但可以先只记不查。<br />
@@ -5683,7 +5731,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>190 个 runner 全跑到，PASS=189 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-11 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>76 个文件 / 922 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>191 个 runner 全跑到，PASS=190 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-11 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>77 个文件 / 941 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -6157,7 +6205,8 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <p>| 2026-12-10 | <strong>§11.21.6 记忆所有权：补上「标永远别忘」</strong>。看/改/导出早就在记忆页（图谱与列表、详情、编辑、忘掉、清空、导出 Markdown），唯独 <code>pinned</code> 只有数据层有——它从 §11.5 起就参与三条规则（不进衰减、不被淘汰、冲突不覆盖），但<strong>只有写入那一刻能钉</strong>，用户看着一条早就存在的记忆，界面上没有任何入口把它钉上，等于没有。补 <code>MemoryStore.setPinned(id, pinned)</code> + 详情卡「永远别忘 / 取消置顶」。三处语义刻意钉死：钉住<strong>不复活</strong>已失效条目（用户要的是「别再拿它回答」，不是「重新用它」）；重复钉同一边不改 <code>updatedAt</code>（否则点两下它跳到列表最前，用户看到「我没改，它却动了」）；不存在的 id 必须返回 false（否则界面不提示不刷新，用户以为钉住了，淘汰时照样消失）。7 条单测 + 6 条 harness（走真实临时目录，验「重开仍钉着」而不是「内存里是 true」），<code>mempin</code> 组五条变异全捕获；harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住筛选、钉住条目的冲突提示 |<br />
 | 2026-12-11 | <strong>§11.21.2 坑地图补上包名：两个 App 的「确认」不再是同一个坑</strong>。上一轮留下的「已知局限」是键里没有包名——数据源其实早就有了（<code>DeviceContextStore.foregroundPackageFresh()</code>，带 60 秒新鲜度），缺的是接进 <code>PitSite.of</code>。现在碰屏工具的键变成 <code>com.tencent.mm/ui_tap#确认</code>，四条口径钉死：只拼 <code>ui_*</code>（写文件与前台无关；<code>app_launch</code> 失败时前台还是启动前那个应用，拼上去等于记到别人家）；只用新鲜包名（旧包名配新失败会让坑长在用户早已离开的 App 上）；脏包名当没有（两段点分、≤128、无空白——窗口事件可能拿到类名或换行）；自家包名不记（前台是北辰自己时点到的是我们的按钮）。<strong>两处时序陷阱只能靠判据钉</strong>：① 超时路径必须复用调用发起时的 site——写工具预算 600 秒，等回来用户早切走了，重算会把「微信里点确认超时」记成「淘宝里点确认超时」；② 查询绝不跨 App 回退——带包名查不到时不拿别的 App 或升级前无包名老键顶账，预警宁可不响也不能指错门牌。代价写在明处：升级前攒的坑没有包名，拿到包名之后查不到，等于重新攒（那些记录无法归属到任何 App）；拿不到包名时仍按老键查。7 条 PitSite 单测 + 2 条 PitBook 联动 + 6 条 harness（其中 2 条读源码：<code>ToolExecutor.kt</code> 钉「超时不许重算」与「包名必须真传进 of」，<code>ChatViewModel.kt</code> 钉装配点真的接了新鲜包名与自家过滤），<code>pit</code> 组新增四条变异全捕获（9/9）。<strong>未做</strong>：页面特征（同一 App 里首页与支付页的「确认」仍是同一个坑）、坑图的用户界面 |<br />
 | 2026-12-11 | <strong>§11.21.2 后半：坑图终于有一页能看——「我常踩哪些坑」</strong>。上一条记的「未做：坑图的用户界面」补上了。坑图从 12-09 起一直在记，但一次也没露过脸：唯一出现的地方是熔断时那句预警。<strong>数据攒了却没人看得见，等于学会了但不说</strong>——和成本小票是同一个毛病（那边是话说错了，这边是话都没说）。新页在「设置 → 数据 → 踩过的坑」：<code>core/pit/PitDigest.kt</code> 负责人话翻译（纯函数），<code>ui/PitScreen.kt</code> 管排版，<code>app/pit/PitStore.kt</code> 管单例。四条口径各对应一种「不报错、只是读着不对」的坏法：<strong>按应用分组</strong>（平铺成跨应用大榜，用户点不进去也不知去哪修）/ <strong>「通用」组永远最后</strong>（99 次的 <code>write_file</code> 顶到最前，而它归不到任何 App，第一屏全是废信息）/ <strong>不显示原始 code 但要翻译</strong>，未知码<strong>原样露出</strong>（统一成「出错了」，不同故障看起来像同一个问题）/ <strong>坐标说成「屏幕上的某个位置」</strong>（「点了「@500,1200」」看不懂）。还有一条结构性的：页面与对话页必须共用同一个 <code>PitBook</code>——各自 new 就是两份「整表读入 + 整表写回」的快照，用户点「忘掉」后，下一次记坑又被对话页那份写回，<strong>清了没用且不报错</strong>；<code>PitStore</code> 单例 + 两条读源码的 harness 钉死。12 条单测 + 11 条 harness（3 条读源码：单例、路由分支、设置页入口——「页面写了但进不去」本项目已犯过几次），<code>pitdig</code> 组 6 条变异全捕获且每条只红 1 条；harness 基线 188 → 189。<strong>未做</strong>：页面特征（同一 App 里首页与支付页的「确认」仍是同一个坑，要工具返回页面标识） |<br />
-| 2026-12-11 | <strong>§11.21.8 跨设备：坑图跟着备份走，但只带坐标以外的</strong>。查这件事时发现更基础的缺口——<strong>备份里根本没有坑图</strong>。换机时用户最自然的动作是「导出备份 → 新机恢复」，而包里只有会话/记忆/提示词/档案，12-09 起攒的失败位置一条不在：于是「一台学会，两台会用」实际是「换台机器从零学」，且用户不会知道丢了什么（坑是暗的，丢了不响）。直接塞进去也不行：坑图存着文案锚点（<code>#确认</code>）、资源 id（<code>#@btn_ok</code>）与坐标网格（<code>#@500,1200</code>），<strong>只有前两种跨机器成立</strong>。带一批坐标的坏处不是多记几次，是<strong>预警指到不存在的地方</strong>——用户按提示去点，点到的却是别的东西，比什么都不带更坏。所以判据按<strong>锚点</strong>判而不是按工具判（<code>ui_tap</code> 两种都可能落）；四条口径：坐标不带但资源 id 带 / 合并是<strong>次数相加</strong>不是取较大值（2+1 才够 3 次提醒）/ 最近一次跟着时间更新的那一边走（对方时钟快时不许把本机记录改旧）/ 未来时间夹到现在（否则 <code>age()</code> 说「刚刚」）。还有一条数据语义：<strong>坑图合并、会话与记忆覆盖</strong>——前者是两台各自积累的经验，后者是同一份文档的两个副本。顺手修掉设置页「导出含 API Key」这句与 F6 实现相反的文案（说反了比不说更坏：用户怕泄漏就不敢备份）。12+4 条单测 + 10 条 harness（端到端 A 机→包→B 机→问要不要提醒）+ <code>pitport</code> 组 8 条变异全捕获；harness 基线 189 → 190。<strong>未做</strong>：偏好与完成判据的可携带、自动同步、页面特征 |</p>
+| 2026-12-11 | <strong>§11.21.8 跨设备：坑图跟着备份走，但只带坐标以外的</strong>。查这件事时发现更基础的缺口——<strong>备份里根本没有坑图</strong>。换机时用户最自然的动作是「导出备份 → 新机恢复」，而包里只有会话/记忆/提示词/档案，12-09 起攒的失败位置一条不在：于是「一台学会，两台会用」实际是「换台机器从零学」，且用户不会知道丢了什么（坑是暗的，丢了不响）。直接塞进去也不行：坑图存着文案锚点（<code>#确认</code>）、资源 id（<code>#@btn_ok</code>）与坐标网格（<code>#@500,1200</code>），<strong>只有前两种跨机器成立</strong>。带一批坐标的坏处不是多记几次，是<strong>预警指到不存在的地方</strong>——用户按提示去点，点到的却是别的东西，比什么都不带更坏。所以判据按<strong>锚点</strong>判而不是按工具判（<code>ui_tap</code> 两种都可能落）；四条口径：坐标不带但资源 id 带 / 合并是<strong>次数相加</strong>不是取较大值（2+1 才够 3 次提醒）/ 最近一次跟着时间更新的那一边走（对方时钟快时不许把本机记录改旧）/ 未来时间夹到现在（否则 <code>age()</code> 说「刚刚」）。还有一条数据语义：<strong>坑图合并、会话与记忆覆盖</strong>——前者是两台各自积累的经验，后者是同一份文档的两个副本。顺手修掉设置页「导出含 API Key」这句与 F6 实现相反的文案（说反了比不说更坏：用户怕泄漏就不敢备份）。12+4 条单测 + 10 条 harness（端到端 A 机→包→B 机→问要不要提醒）+ <code>pitport</code> 组 8 条变异全捕获；harness 基线 189 → 190。<strong>未做</strong>：偏好与完成判据的可携带、自动同步、页面特征 |<br />
+| 2026-12-11 | <strong>§11.21.7 后半：停止之后，「现在能不能直接接手」</strong>。上一格只说「做过什么」，没说「下一步怎么办」。新增 <code>core/agent/SafePoint.kt</code>（零 Android）：分四类（只读 / 文件写 / 碰屏 / 其他写），<strong>顺序即判据</strong>——把 <code>ui_</code> 前缀放到只读前面，<code>ui_tree</code> 就会被归进「撤不回来的碰屏」，而这句话是用户判断要不要动手的唯一依据。四条口径各对应一种「说错了不报错、只让人按错判断继续做事」：文件写失败<strong>不算</strong>半截（原子写失败 = 目标文件没被碰过；说成半截会让人去核对一个没发生的问题）/ 被中断的写<strong>不在这里重复</strong>（停止摘要已经说了「不确定」；说两遍会让人以为是两个问题）/ 碰屏完成是<strong>干净但撤不回来</strong>（两件事分开说，合并成一句会让用户去编辑器找不存在的备份）/ <code>shell_run</code> 报错<strong>必须算半截</strong>（<code>&gt;</code> 可能已经写了前半段，而它没有备份可退）。<strong>改判不做自动退回</strong>：① 工作区里没有「半截」可退——W-20 起原子写，停在任何时刻文件要么旧版要么新版；真正会留半截的 <code>shell_run</code> 没有备份；② 「停止」是「别再往下做了」，不是「刚才那些不算」，自动撤回等于替用户做了他没要求的决定。改为指向真能按的「编辑器 → 自动备份」。顺手删掉停止语里那句假承诺「要撤回的话，说一下是哪一步」——模型手里没有撤回工具，用户说「撤回」它只会回「好的」。17 条单测 + 15 条 harness（4 条读源码：第二句必须真拼进停止语 / 假承诺不许回来 / 只读判定必须排在前缀前 / 取消分支仍走 <code>StopNotice</code>），<code>safepoint</code> 组六条变异全捕获；harness 基线 190 → 191。<strong>未做</strong>：停止气泡里的一键退回（纯文本承载不了动作）、<code>shell_run</code> 的写目标识别、设置类改动回滚 |</p>
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
 | 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />

@@ -110,7 +110,10 @@ object StopSummary {
                 }
                 sb.append("本回合跑了 ").append(steps.size).append(" 步：")
                     .append(parts.joinToString("、")).append("。")
-                if (wrote.isNotEmpty()) sb.append("要撤回的话，说一下是哪一步。")
+                // 这里曾经写着「要撤回的话，说一下是哪一步」——一句兑现不了的承诺：
+                // 模型手里没有「撤回」工具，它只会看到这句话然后什么也做不了。
+                // 能退什么、从哪儿退，现在由 [SafePoint] 说（它知道哪个文件写完整了、
+                // 哪一步在屏幕上撤不回来），那边指向的「编辑器 → 自动备份」是真能按的。
             }
         }
 

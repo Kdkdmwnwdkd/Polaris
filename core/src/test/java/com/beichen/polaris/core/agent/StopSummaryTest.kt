@@ -53,7 +53,10 @@ class StopSummaryTest {
         val line = StopSummary.line(listOf(step("ui_tap", false), step("ui_tree", true)))
         assertTrue(line, line.contains("1 步改动已生效"))
         assertTrue(line, line.contains("ui_tap"))
-        assertTrue(line, line.contains("要撤回的话"))
+        // 「要撤回的话，说一下是哪一步」曾是这一句的结尾，但它兑现不了：模型手里没有
+        // 撤回工具，看到这句话只会回一句「好的」。指引移到了 SafePoint（指向真能按的
+        // 「编辑器 → 自动备份」），这里钉住它不再回来。
+        assertFalse(line, line.contains("说一下"))
     }
 
     @Test
@@ -63,7 +66,7 @@ class StopSummaryTest {
         assertTrue(line, line.contains("没成功"))
         assertTrue(line, line.contains("write_file"))
         // 没有成功的写，就不该出现「撤回」的指引——那是无中生有。
-        assertFalse(line, line.contains("要撤回的话"))
+        assertFalse(line, line.contains("撤回"))
     }
 
     @Test

@@ -69,11 +69,13 @@ fun main() {
     }
 
     // —— 有写：成功与失败必须分开说 ——
-    check("写成功 → 已生效 + 名字 + 撤回指引") {
+    check("写成功 → 已生效 + 名字，且不再承诺「说一声就能撤回」") {
         val line = StopSummary.line(listOf(step("ui_tap", false), step("ui_tree", true)))
         has("ok", line, "1 步改动已生效")
         has("ok", line, "ui_tap")
-        has("ok", line, "要撤回的话")
+        // 这句曾是结尾，但模型手里没有撤回工具，兑现不了。指引移到 SafePoint
+        // （指向真能按的「编辑器 → 自动备份」），这里钉住它不再回来。
+        lacks("ok", line, "说一下")
     }
 
     check("写失败 → 绝不说已生效") {
@@ -81,7 +83,7 @@ fun main() {
         lacks("fail", line, "已生效")
         has("fail", line, "没成功")
         has("fail", line, "write_file")
-        lacks("fail", line, "要撤回的话")
+        lacks("fail", line, "撤回")
     }
 
     check("成功与失败同时存在 → 分两句") {

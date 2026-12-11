@@ -164,6 +164,9 @@ GROUPS = {
         "sources": [
             "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+            # 2026-12-11：StopNotice 现在同时拼 SafePoint 的第二句，编译闭包跟着加两个文件。
+            "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+            "core/src/main/java/com/beichen/polaris/core/llm/JsonSafe.kt",
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
             "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
@@ -327,6 +330,18 @@ GROUPS = {
             "core/src/test/java/com/beichen/polaris/core/agent/StopSummaryTest.kt",
         ],
         "classes": ["com.beichen.polaris.core.agent.StopSummaryTest"],
+    },
+    # 停在哪儿（§11.21.7 后半，2026-12-11）。零依赖组：SafePoint 只用 stdlib。
+    # 它守的是「停止之后用户要不要动手」——说错了不报错，只让人默默按错判断继续做事：
+    # 干净的说成半截（白核对一遍）、碰屏说成能退（找不到备份）、shell 半截说成干净
+    # （基于半截产物继续）。与 stop 组分开放，是因为两者判据互不覆盖：
+    # stop 管「做过什么」，本组管「现在能不能直接接手」。
+    "safepoint": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/SafePointTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.SafePointTest"],
     },
     # 运行时并发原语（P1 第一轮）。零依赖组：只 import kotlinx.coroutines（classpath
     # 已有），不 import android.*——两级并发（(session,source) 互斥 + backend 许可）
@@ -2389,6 +2404,64 @@ MUTATIONS = [
         "old": "        if (!hasBackup) return \"没留到副本，撤不回来\"",
         "new": "        if (false) return \"没留到副本，撤不回来\"",
         "expect": ["没副本就不可撤"],
+    },
+    # ---------------- 停在哪儿（§11.21.7 后半，2026-12-11） ----------------
+    {
+        # 只读判定被前缀抢先：ui_tree / ui_screenshot 被说成「撤不回来的碰屏」。
+        # 用户按这句话去编辑器找备份，什么也找不到，从此这句提示就废了。
+        "id": "SP1 只读工具被当成碰屏",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "        readOnly == true -> Kind.READ\n        tool in FILE_TOOLS -> Kind.FILE\n        tool.startsWith(SCREEN_PREFIX) -> Kind.SCREEN",
+        "new": "        tool.startsWith(SCREEN_PREFIX) -> Kind.SCREEN\n        tool in FILE_TOOLS -> Kind.FILE\n        readOnly == true -> Kind.READ",
+        "expect": ["只读的 ui 工具不算碰屏", "只读不动什么都不说"],
+    },
+    {
+        # 被中断的文件写被算成「可退」：摘要刚说「不确定是哪个版本」，
+        # 下一句就让用户去回滚——回滚到哪一版都是猜的。
+        "id": "SP2 被中断的文件写也算可退",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "                Kind.FILE -> if (!a.halted && a.ok) {",
+        "new": "                Kind.FILE -> if (a.ok || a.halted) {",
+        "expect": ["被中断的文件写不重复报"],
+    },
+    {
+        # 碰屏不报「撤不回来」：用户以为编辑器里有它的备份，去翻一遍才发现没有。
+        "id": "SP3 碰屏不报撤不回来",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "                Kind.SCREEN -> if (!a.halted && a.ok) screen++",
+        "new": "                Kind.SCREEN -> Unit",
+        "expect": ["点完的碰屏干净但撤不回来"],
+    },
+    {
+        # shell 成功当没发生：状态确实完整，但命令跑过就是跑过——不报「没有回头路」，
+        # 用户会以为这回合只动了文件。
+        "id": "SP4 shell 成功不报没有回头路",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "                    a.ok -> quiet++",
+        "new": "                    a.ok -> Unit",
+        "expect": ["shell 成功"],
+    },
+    {
+        # shell 报错算干净：`> file` 可能已经写了前半段，用户直接基于半截文件继续做事。
+        "id": "SP5 shell 报错算干净",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "                    else -> half += \"「${a.tool}」报错可能留下半截\"",
+        "new": "                    else -> quiet++",
+        "expect": ["shell 报错"],
+    },
+    {
+        # 深层路径原样念：一句话被路径挤满，用户反而看不到「能退」这个结论。
+        "id": "SP6 深路径不截断",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "        if (p.length <= MAX_PATH) return p",
+        "new": "        return p",
+        "expect": ["路径太长只留末两段"],
     },
 ]
 

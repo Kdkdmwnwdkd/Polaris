@@ -132,4 +132,31 @@ class StopNoticeTest {
         val text = StopNotice.of(emptyList(), readOnlyOf())
         assertTrue(text, text.contains("什么都没改"))
     }
+
+    // —— 第二句：停在哪儿、能退什么（§11.21.7 后半，SafePoint 的接线） ——
+
+    @Test
+    fun `写完文件后指向真能按的回滚入口`() {
+        val written = UiItem.Tool(
+            call = ToolCall(
+                "id-w", "write_file",
+                kotlinx.serialization.json.JsonObject(
+                    mapOf("path" to kotlinx.serialization.json.JsonPrimitive("notes/a.txt"))
+                )
+            ),
+            result = "[ok] code=write_ok\nmessage: 完成",
+            isError = false,
+        )
+        val text = StopNotice.of(listOf(written), readOnlyOf())
+        assertTrue(text, text.contains("停得干净"))
+        assertTrue(text, text.contains("notes/a.txt"))
+        // 这句话必须指向**真实存在**的入口：编辑器的自动备份区能一键回滚。
+        assertTrue(text, text.contains("编辑器 → 自动备份"))
+    }
+
+    @Test
+    fun `只读回合不加第二句`() {
+        val text = StopNotice.of(listOf(tool("ui_tree")), readOnlyOf("ui_tree"))
+        assertFalse(text, text.contains("停得干净"))
+    }
 }
