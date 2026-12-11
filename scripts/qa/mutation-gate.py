@@ -178,6 +178,9 @@ GROUPS = {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            # PitBook.mergeAll 的类型来自 PitPortability，后者拆键用 PitDigest
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/test/java/com/beichen/polaris/core/pit/PitSiteTest.kt",
@@ -196,10 +199,32 @@ GROUPS = {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/test/java/com/beichen/polaris/core/pit/PitDigestTest.kt",
         ],
         "classes": ["com.beichen.polaris.core.pit.PitDigestTest"],
+    },
+    # 跨设备可携带（§11.21.8，2026-12-11）。零 Android 组：PitPortability 只依赖
+    # PitDigest 的拆键与 PitBook 的常量；BackupArchive 是纯 JVM 的 ZIP 读写。
+    # 它守的是「换一台机器之后还成不成立」——坏法全是不报错的：把坐标带过去，
+    # 另一台机器上预警指向不存在的按钮；合并写成覆盖，本机攒的坑全没了而界面正常；
+    # 条数与清单对不上时照收，半截记录被当成完整备份。
+    "pitport": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/BackupModels.kt",
+            "core/src/main/java/com/beichen/polaris/core/BackupArchive.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitPortabilityTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/BackupPitsTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.pit.PitPortabilityTest",
+            "com.beichen.polaris.core.BackupPitsTest",
+        ],
     },
     # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
     # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
@@ -1936,6 +1961,83 @@ MUTATIONS = [
         "old": "                        warns = p.hits >= PitBook.WARN_HITS",
         "new": "                        warns = p.hits > PitBook.WARN_HITS",
         "expect": ["到 3 次才标"],
+    },
+    # ---------------- 跨设备可携带（§11.21.8，2026-12-11） ----------------
+    {
+        # 坐标照带：换台机器后 #@500,1200 指的是别的东西。页面照开、预警照弹，
+        # 只是提示的位置不存在——比不带过去更坏。
+        "id": "PP1 坐标也当成可携带",
+        "group": "pitport",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+        "old": "    fun carryable(key: String): Boolean = !isCoordinate(PitDigest.site(key).anchor)",
+        "new": "    fun carryable(key: String): Boolean = true",
+        "expect": ["坐标键不带"],
+    },
+    {
+        # 只看 @ 不看逗号：资源 id（@btn_ok）被当成坐标一起丢掉，
+        # 而它恰恰与屏幕无关、最该带过去。
+        "id": "PP2 资源 id 也被当成坐标丢掉",
+        "group": "pitport",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+        "old": "    fun isCoordinate(anchor: String): Boolean = anchor.startsWith(\"@\") && ',' in anchor",
+        "new": "    fun isCoordinate(anchor: String): Boolean = anchor.startsWith(\"@\")",
+        "expect": ["坐标键不带"],
+    },
+    {
+        # 取较大值而不是相加：两台各错 2 次与 1 次，合起来 2 次，
+        # 「错到 3 次会提醒」永远差一口气。
+        "id": "PP3 合并取较大值而不是相加",
+        "group": "pitport",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+        "old": "                    hits = (cur.hits.toLong() + inc.hits).coerceAtMost(MAX_HITS.toLong()).toInt(),",
+        "new": "                    hits = maxOf(cur.hits, inc.hits),",
+        "expect": ["合并是次数相加"],
+    },
+    {
+        # 时间无条件取导入方：对方时钟快几小时，本机更新的记录被改成「刚刚」之前的旧时间。
+        "id": "PP4 lastAt 无条件取导入方",
+        "group": "pitport",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+        "old": "                    lastAt = maxOf(cur.lastAt, inc.lastAt)",
+        "new": "                    lastAt = inc.lastAt",
+        "expect": ["另一台机器时钟更快"],
+    },
+    {
+        # 未来时间不夹：另一台机器时钟快三天，页面上出现「3 天前」负差值，
+        # age() 会说「刚刚」——用户以为刚踩过。
+        "id": "PP5 未来时间不夹到现在",
+        "group": "pitport",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+        "old": "        val last = if (p.lastAt > now) now else p.lastAt",
+        "new": "        val last = p.lastAt",
+        "expect": ["坏数据归一"],
+    },
+    {
+        # 合并后不截断：超过 200 条的坑图整表写盘，页面越用越慢，且淘汰规则失效。
+        "id": "PP6 合并后不按容量截断",
+        "group": "pitport",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+        "old": "        val kept = ordered.take(PitBook.MAX_PITS)",
+        "new": "        val kept = ordered",
+        "expect": ["合并后超过容量上限"],
+    },
+    {
+        # 导入侧不过滤：本机没有同键时，坐标条目照样被写成新坑。
+        "id": "PP7 导入侧的坐标不过滤",
+        "group": "pitport",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+        "old": "            if (!carryable(raw.key)) continue",
+        "new": "            if (false) continue",
+        "expect": ["导入方的坐标条目"],
+    },
+    {
+        # 条数不校验：半截写入的包（清单说 3 条、实际 1 条）被当成完整备份收下。
+        "id": "PP8 备份包不校验坑图条数",
+        "group": "pitport",
+        "file": "core/src/main/java/com/beichen/polaris/core/BackupArchive.kt",
+        "old": "            if (pitCount != manifest.pitCount) {",
+        "new": "            if (false) {",
+        "expect": ["条数与清单不符"],
     },
     # ---------------- 执行期守门（§11.21.1 第二段，2026-12-09） ----------------
     {

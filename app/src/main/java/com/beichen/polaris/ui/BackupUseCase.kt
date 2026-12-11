@@ -16,6 +16,9 @@ import com.beichen.polaris.memory.MemoryStore
 import com.beichen.polaris.core.PromptItem
 import com.beichen.polaris.core.PromptStore
 import com.beichen.polaris.core.llm.KeyPoolStore
+import com.beichen.polaris.core.pit.Pit
+import com.beichen.polaris.core.pit.PitPortability
+import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.net.BoundedBody
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +100,12 @@ internal class BackupUseCase(
             val result = runCatching {
                 val convs = conversations.snapshot()
                 val mems = memories.snapshot()
+                // §11.21.8：坑图跟着走，但只带能跨设备成立的条目——坐标锚点
+                // 换块屏幕就指到别处，带过去比不带更坏（见 PitPortability 类注释）
+                val carried = PitPortability.portable(
+                    PitStore.of(app.filesDir).snapshot(),
+                    System.currentTimeMillis()
+                )
                 // hotfix28：提示词库快照（导出/恢复对称；内置项随 mergeWithBuiltins 补种）
                 val promptItems = prompts.list()
                 val gh = config.loadGithubConfig()
@@ -120,7 +129,10 @@ internal class BackupUseCase(
                     hasConfig = true,
                     // hotfix28：提示词库挂挡（真机反馈漏备份项）
                     promptCount = promptItems.size,
-                    hasPrompts = true
+                    hasPrompts = true,
+                    // §11.21.8：坑图（导出侧已剔除坐标类，条数是剔除后的）
+                    pitCount = carried.items.size,
+                    hasPits = true
                 )
                 val bytes = BackupArchive.create(
                     manifest,
@@ -129,12 +141,21 @@ internal class BackupUseCase(
                     json.encodeToString(backup),
                     json.encodeToString(promptItems),
                     // W-26：备用 Key 池一并备份（槽位与名字保留，Key 脱敏）
-                    BackupRedaction.redactKeyPool(keyPool.exportAll())
+                    BackupRedaction.redactKeyPool(keyPool.exportAll()),
+                    // §11.21.8：坑图（已剔除坐标类；恢复侧是合并，不是覆盖）
+                    json.encodeToString(carried.items)
                 )
                 val out = app.contentResolver.openOutputStream(uri)
                     ?: error("无法写入所选位置（可能已被移除）")
                 out.use { it.write(bytes) }
                 "已导出 ${convs.size} 个会话、${mems.size} 条记忆、${promptItems.size} 条提示词" +
+                    // 一条坑都没有时不提这一项：新装用户看到「0 条踩坑记录」只会以为出了错。
+                    (if (carried.items.isNotEmpty() || carried.dropped > 0) {
+                        "、${carried.items.size} 条踩坑记录" +
+                            // 被剔除的条数要说出来：用户看到「23 条」而页面上有 30 条，
+                            // 不解释就成了「导出漏了」。理由（坐标只在本机成立）放在文档里。
+                            (if (carried.dropped > 0) "（${carried.dropped} 条只在本机成立，没带走）" else "")
+                    } else "") +
                     "（API Key 不随备份导出，恢复后需重新填写）"
             }
             _state.value = result.fold(
@@ -198,10 +219,27 @@ internal class BackupUseCase(
                             runCatching { json.decodeFromString<List<PromptItem>>(promptText) }
                                 .getOrNull()?.let { prompts.restoreAll(it) }
                         }
+                        // §11.21.8：坑图**合并**不是覆盖——两台机器各自攒的经验，
+                        // 覆盖会把本机这份抹掉（与会话/记忆的语义不同，理由见 PitPortability）。
+                        read.pitsJson?.let { pitText ->
+                            runCatching { json.decodeFromString<List<Pit>>(pitText) }
+                                .getOrNull()?.let { incoming ->
+                                    val m = PitStore.of(app.filesDir).mergeAll(incoming)
+                                    AgentLogger.i(
+                                        "Backup",
+                                        "坑图合并：新增 ${m.added} / 次数相加 ${m.combined} / " +
+                                            "保留本机 ${m.keptLocal} / 超限淘汰 ${m.dropped}"
+                                    )
+                                }
+                        }
                         // UI 重载（StateFlow.value 可跨线程设；loadConversation 内部同步）
                         onRestored(prompts.list())
                         "已恢复 ${convs.size} 个会话、${mems.size} 条记忆" +
-                            if (read.manifest.hasPrompts) "、${read.manifest.promptCount} 条提示词" else ""
+                            (if (read.manifest.hasPrompts) "、${read.manifest.promptCount} 条提示词" else "") +
+                            // 「已合并」三个字不能省：用户以为是覆盖，看到本机原有的坑还在
+                            // 会当成「恢复没生效」。
+                            (if (read.manifest.hasPits && read.manifest.pitCount > 0)
+                                "、${read.manifest.pitCount} 条踩坑记录（已合并）" else "")
                     }
                     _state.value = result.fold(
                         onSuccess = { BackupUiState.Done(it) },

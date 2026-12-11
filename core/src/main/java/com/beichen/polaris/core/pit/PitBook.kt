@@ -201,6 +201,25 @@ class PitBook(
 
     fun snapshot(): List<Pit> = synchronized(lock) { pits.values.toList() }
 
+    /**
+     * 把别的设备带来的坑并进来（总表 §11.21.8）。
+     *
+     * 与 [record] 的区别是**批量且只写一次盘**：备份恢复时可能一次进两百条，
+     * 逐条 record 会触发两百次整表写盘，而每次写盘都是「序列化 200 条 + 原子替换」。
+     *
+     * 合并规则（加而不是覆盖）与「坐标类不带」的理由见 [PitPortability]——
+     * 这里只负责把结果落进内存与磁盘。
+     */
+    fun mergeAll(incoming: List<Pit>, at: Long = now()): PitPortability.Merge {
+        val result = PitPortability.merge(snapshot(), incoming, at)
+        synchronized(lock) {
+            pits.clear()
+            result.items.forEach { pits[it.key] = it }
+        }
+        persist()
+        return result
+    }
+
     /** 清空（用户在设置里「忘掉这些坑」时用）。 */
     fun clear() {
         synchronized(lock) { pits.clear() }

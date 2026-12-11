@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # R9 坑图 harness：编译 + 运行（纯 JVM，不加载 Android）。
 #
-# 只编四个源文件：AtomicJsonFile（原子写）、PitBook（坑图）、PitSite（位置键）、
-# FailureGuard（熔断 + 单向接入）。
-# 这三个文件刻意保持「零 Android」——坑图与熔断都属于 core 的纯逻辑，
+# 只编五个源文件：AtomicJsonFile（原子写）、PitBook（坑图）、PitSite（位置键）、
+# PitDigest + PitPortability（PitBook.mergeAll 的类型来源与拆键）、FailureGuard（熔断 + 单向接入）。
+# 这些文件刻意保持「零 Android」——坑图与熔断都属于 core 的纯逻辑，
 # 一旦有人往它们里塞 Context，这个 runner 会立刻编译失败，也算一道闸。
 set -euo pipefail
 
@@ -33,6 +33,8 @@ echo "[1/2] compiling pitbook harness ..."
 "$KC_HOME/bin/kotlinc" -Xplugin="$SER_PLUGIN" -classpath "$DEPS" -d "$OUT" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/FailureGuard.kt" \
   "$ROOT/scripts/qa/PitBookVerification.kt"

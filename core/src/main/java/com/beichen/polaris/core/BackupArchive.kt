@@ -36,6 +36,11 @@ object BackupArchive {
     internal const val ENTRY_PROMPTS = "prompts.json"
     /** W-26：备用 Key 池快照（老备份件没有该成员，恢复时跳过）。 */
     internal const val ENTRY_KEYPOOL = "keypool.json"
+    /**
+     * §11.21.8：可跨设备携带的坑图（坐标类已在导出侧剔除，见 `PitPortability`）。
+     * 老备份件没有该成员；恢复时是**合并**不是覆盖，理由见 [BackupManifest.pitCount]。
+     */
+    internal const val ENTRY_PITS = "pits.json"
 
     /** 解压累计上限（zip 炸弹防护）。 */
     private const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
@@ -60,7 +65,9 @@ object BackupArchive {
             /** hotfix28：提示词库快照（null = 老备份件没带，恢复时不动现有提示词）。 */
             val promptsJson: String? = null,
             /** W-26：备用 Key 池快照（null = 老备份件没带，恢复时不动现有 Key 池）。 */
-            val keyPoolJson: String? = null
+            val keyPoolJson: String? = null,
+            /** §11.21.8：坑图快照（null = 老备份件没带，恢复时不动现有记录）。 */
+            val pitsJson: String? = null
         ) : ReadResult()
 
         /** 拒收：不是 ZIP / 缺 manifest / manifest 解析失败 / 版本不认识 / 条数不一致。 */
@@ -77,7 +84,8 @@ object BackupArchive {
         memoriesJson: String,
         configJson: String?,
         promptsJson: String? = null,
-        keyPoolJson: String? = null
+        keyPoolJson: String? = null,
+        pitsJson: String? = null
     ): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zip ->
@@ -87,6 +95,7 @@ object BackupArchive {
             if (configJson != null) zip.putText(ENTRY_CONFIG, configJson)
             if (promptsJson != null) zip.putText(ENTRY_PROMPTS, promptsJson)
             if (keyPoolJson != null) zip.putText(ENTRY_KEYPOOL, keyPoolJson)
+            if (pitsJson != null) zip.putText(ENTRY_PITS, pitsJson)
         }
         return bos.toByteArray()
     }
@@ -152,9 +161,19 @@ object BackupArchive {
                 return ReadResult.Invalid("提示词条数与清单不符（清单 ${manifest.promptCount}，实际 $promptCount）")
             }
         }
+        // §11.21.8：声明带了坑图就必须有该成员且条数相符；没声明（老备份件）→ 跳过不动
+        val pitsJson = texts[ENTRY_PITS]
+        if (manifest.hasPits) {
+            if (pitsJson == null) return ReadResult.Invalid("缺少踩坑记录")
+            val pitCount = runCatching { json.parseToJsonElement(pitsJson).jsonArrayCount() }.getOrNull()
+            if (pitCount == null) return ReadResult.Invalid("踩坑记录不是合法 JSON 数组")
+            if (pitCount != manifest.pitCount) {
+                return ReadResult.Invalid("踩坑记录条数与清单不符（清单 ${manifest.pitCount}，实际 $pitCount）")
+            }
+        }
         return ReadResult.Ok(
             manifest, conversationsJson, memoriesJson, texts[ENTRY_CONFIG], promptsJson,
-            texts[ENTRY_KEYPOOL]
+            texts[ENTRY_KEYPOOL], pitsJson
         )
     }
 
@@ -184,7 +203,8 @@ object BackupArchive {
         ENTRY_MEMORIES,
         ENTRY_CONFIG,
         ENTRY_PROMPTS,
-        ENTRY_KEYPOOL
+        ENTRY_KEYPOOL,
+        ENTRY_PITS
     )
 
     private fun ZipOutputStream.putText(name: String, text: String) {

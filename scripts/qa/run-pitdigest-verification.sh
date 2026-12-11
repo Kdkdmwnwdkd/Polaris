@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # R9 坑图·人话层 harness：编译 + 运行（纯 JVM，不加载 Android）。
 #
-# 编三个源文件：PitDigest（人话层）、PitBook（只为 WARN_HITS 与 @Serializable）、
-# AtomicJsonFile（PitBook 的落盘依赖）。三个都是「零 Android」——如果把 Context
-# 塞进人话层，这个 runner 会先编译失败，算一道闸。
+# 编五个源文件：PitDigest（人话层）、PitBook（WARN_HITS 与 @Serializable）、
+# PitPortability（PitBook.mergeAll 的类型来源）、AtomicJsonFile（落盘依赖）。
+# 五个都是「零 Android」——如果把 Context 塞进人话层，这个 runner 会先编译失败，算一道闸。
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -32,6 +32,7 @@ echo "[1/2] compiling pitdigest harness ..."
   "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt" \
   "$ROOT/scripts/qa/PitDigestVerification.kt"
 
 echo "[2/2] running ..."

@@ -5,13 +5,16 @@ import kotlinx.serialization.Serializable
 /**
  * 功能五（P1-4b）：全局备份/恢复的数据契约。
  *
- * 备份件是一个 ZIP，内含四个 JSON 成员（见 [BackupArchive]）：
+ * 备份件是一个 ZIP，按语义成员组织（见 [BackupArchive]）：
  *  - manifest.json      —— [BackupManifest]：自描述信封（版本/时间/条数），恢复前先验它
  *  - conversations.json —— ConversationStore 全量快照（含轮次变体与 token 用量）
  *  - memories.json      —— MemoryStore 全量快照
  *  - config.json        —— [ConfigBackup]：模型配置档案等（可缺省：老备份件没有）
  *  - prompts.json       —— PromptStore 全量快照（hotfix28 补入：提示词库当初漏挂挡，
  *    真机反馈「备份只备聊天记录」——用户自建的快捷指令也该跟着走）
+ *  - keypool.json       —— 备用 Key 池（W-26；Key 已脱敏）
+ *  - pits.json          —— 坑图（§11.21.8；**只含能跨设备成立的条目**，坐标类在
+ *    导出侧就已被剔除，见 `PitPortability`）
  *
  * 设计取舍：
  *  - **恢复走公开 API**（ConfigStore.restoreFrom / ConversationStore.replaceAll /
@@ -43,7 +46,17 @@ data class BackupManifest(
      */
     val promptCount: Int = 0,
     /** 是否携带提示词库（hotfix28；false = 老备份件，恢复时跳过该成员）。 */
-    val hasPrompts: Boolean = false
+    val hasPrompts: Boolean = false,
+    /**
+     * 坑图条数（§11.21.8）。默认 0 = 老备份件没带坑图，恢复时**合并**而不是清空。
+     *
+     * 为什么与 [memoryCount] 不同（那个是覆盖）：坑图是两台机器各自积累的经验，
+     * 覆盖会把本机攒的抹掉；记忆是同一份文档的两个副本，合并反而会造出用户没写过的内容。
+     * 详见 `PitPortability` 类注释。
+     */
+    val pitCount: Int = 0,
+    /** 是否携带坑图（false = 老备份件）。 */
+    val hasPits: Boolean = false
 )
 
 /**

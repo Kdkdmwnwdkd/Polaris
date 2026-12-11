@@ -653,7 +653,9 @@ fun SettingsScreen(
             // 得往下翻两屏。
             AkGroup(
                 title = "数据",
-                description = "导出含 API Key，请勿外传"
+                // F6 之后 API Key 已不进备份包（见 BackupRedaction）。原来这句写着
+                // 「导出含 API Key，请勿外传」——文案与实现相反，用户会因为怕泄漏而不敢备份。
+                description = "备份含会话、记忆、踩坑记录；不含 API Key"
             ) {
                 AkListItem(
                     icon = Icons.Outlined.Extension,
@@ -720,7 +722,9 @@ fun SettingsScreen(
     if (confirmRestore) {
         AkConfirmDialog(
             title = "恢复备份",
-            message = "恢复将用备份文件的内容覆盖本机全部会话、记忆与模型配置，当前数据不可找回。确定继续吗？",
+            // 坑图是合并不是覆盖（§11.21.8）：不写清楚，用户会以为本机攒的坑也一起被替掉了。
+            message = "恢复将用备份文件的内容覆盖本机全部会话、记忆与模型配置，当前数据不可找回。" +
+                "踩坑记录会与备份里的合并，不会清空。确定继续吗？",
             confirmText = "选择备份文件",
             danger = true,
             onConfirm = {
