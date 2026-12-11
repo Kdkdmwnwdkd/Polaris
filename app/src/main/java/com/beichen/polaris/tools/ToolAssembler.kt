@@ -3,6 +3,7 @@ package com.beichen.polaris.tools
 import android.app.Application
 import android.content.Context
 import com.beichen.polaris.audio.VoiceArbiter
+import com.beichen.polaris.automation.AutomationBridge
 import com.beichen.polaris.automation.DeviceForegroundAppTool
 import com.beichen.polaris.automation.DeviceNotificationsTool
 import com.beichen.polaris.automation.OcrTool
@@ -40,6 +41,8 @@ import com.beichen.polaris.skill.SkillExecutor
 import com.beichen.polaris.skill.SkillManifest
 import com.beichen.polaris.skill.createUseSkillTool
 import com.beichen.polaris.workflow.WorkflowStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -193,7 +196,19 @@ object ToolAssembler {
         // W-14：结构化追问 + 任务清单
         register(AskUserTool())
         // W-25：先计划后执行——提交多步计划并等待用户批准
-        register(PlanTool(broker = PlanBroker, planModeEnabled = { deps.planModeEnabled() }))
+        register(
+            PlanTool(
+                broker = PlanBroker,
+                planModeEnabled = { deps.planModeEnabled() },
+                // 屏幕证据：锚点在当前屏上就自动算演练过——这是唯一不靠模型自报的验证。
+                // 无障碍没开（或总开关关着）时返回 null，退回自报，不挡住提计划。
+                screenText = {
+                    val svc = AutomationBridge.service
+                    if (!AutomationBridge.isReady() || svc == null) null
+                    else withContext(Dispatchers.Main) { svc.getUiTreeSnapshot().json }
+                }
+            )
+        )
         register(TodoWriteTool(deps.todoStore) { deps.activeConversationId() })
         register(TodoReadTool(deps.todoStore) { deps.activeConversationId() })
         // 应用操控（Phase 1 补口）：列出/启动/停止任意已安装应用——「叫它打开快手就能打开」。

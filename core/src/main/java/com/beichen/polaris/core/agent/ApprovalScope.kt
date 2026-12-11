@@ -111,9 +111,21 @@ object ApprovalScope {
      *     通知按**应用集合**记忆（审计 F15：不点名应用的全量读取永不可记忆）；
      *  8. 其余 → 可记忆（`npm install`、`gradle build`、`ls`…）。
      */
-    fun of(toolName: String, args: JsonObject): ApprovalGrant {
+    fun of(toolName: String, args: JsonObject, dangerousUi: Boolean = false): ApprovalGrant {
         val group = ApprovalGrouping.groupOf(toolName)
         val label = ApprovalGrouping.labelOf(group)
+
+        // 界面高危（屏幕上写着转账/付款/确认支付）：这一次点击的后果是钱出去了。
+        // 与 shell 的不可逆档同一条纪律——**永不可记忆**，第 1、2 档每次都问。
+        // 判据来自 `dangerousUi`（调用方读屏后传入），不来自工具名：同一个 ui_tap，
+        // 点「返回」和点「确认支付」在参数上完全一样（都只有 x/y）。
+        if (dangerousUi) {
+            return ApprovalGrant(
+                key = ApprovalGrouping.GROUP_UI_DESTRUCTIVE,
+                label = ApprovalGrouping.labelOf(ApprovalGrouping.GROUP_UI_DESTRUCTIVE),
+                memorizable = false
+            )
+        }
 
         if (toolName == NETWORK_TOOL) {
             val host = hostOf(args)
@@ -263,8 +275,9 @@ object ApprovalScope {
         toolName: String,
         args: JsonObject,
         taintedNow: Boolean,
+        dangerousUi: Boolean = false,
     ): ApprovalGrant {
-        val grant = of(toolName, args)
+        val grant = of(toolName, args, dangerousUi = dangerousUi)
         if (!grant.memorizable) return grant
         if (!isEgressTurn(toolName, taintedNow)) return grant
         return grant.copy(

@@ -101,12 +101,28 @@ object MemoryAutoCapture {
         }
     }
 
-    /** 比对用的归一化：去掉标点、空白与程度副词/语气词（只影响判重，不影响入库原文）。 */
+    /**
+     * 比对用的归一化：去标点空白、统一人称、去程度副词/语气词（只影响判重，不影响入库原文）。
+     *
+     * 人称必须统一：真机 942 的漏判就是这么来的——同一条作息，模型第一次写
+     * 「用户每天早上七点起床」，第二次写「我每天早上七点起床，周末八点」，
+     * 两个串只差主语，判等失败、包含也失败，于是又存一条。
+     * 「用户/我们/咱们」在这类长期记忆里都指用户本人，等价替换是安全方向。
+     *
+     * 「你」不替换：它在这个产品里常指助手（「你每天早上七点叫我」），
+     * 换成「我」会把主客体颠倒。
+     */
     internal fun normalizeForCompare(s: String): String {
         var t = s.lowercase(Locale.getDefault())
+        WHO_ALIASES.forEach { t = t.replace(it.first, it.second) }
         PADDING_WORDS.forEach { t = t.replace(it, "") }
         return t.filter { it.isLetterOrDigit() }
     }
+
+    /** 人称归一表（长词在前，避免「咱们」被「咱」先吃掉半截）。 */
+    private val WHO_ALIASES = listOf(
+        "咱们" to "我", "我们" to "我", "用户" to "我", "咱" to "我"
+    )
 
     /**
      * 判重时忽略的虚词/程度词。

@@ -1,5 +1,6 @@
 package com.beichen.polaris.core.agent
 
+import com.beichen.polaris.core.effects.Effects
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -73,11 +74,59 @@ object ApprovalPreview {
      * **逐字节不变**（批处理之外的行为零改动）。
      */
     fun of(toolName: String, args: JsonObject, limit: Int = DEFAULT_LIMIT): String {
-        val human = if (toolName == BATCH_TOOL) batchSummary(args) else null
-        return of(human ?: args.toString(), limit)
+        val human = if (toolName == BATCH_TOOL) batchSummary(args) else simpleSummary(toolName, args)
+        val base = human ?: args.toString()
+        // §11.21.4：审批卡是「点之前」最后一处能跟用户说话的地方。
+        // 后果写在正文后面，不是弹第二个窗——问两遍会让人直接点允许。
+        val note = Effects.note(Effects.of(actionText(toolName, args)))
+        return of(if (note == null) base else "$base\n$note", limit)
+    }
+
+    /** 这次审批会作用到哪些对象：单步取参数里的文案，批处理把每步的文案拼起来。 */
+    private fun actionText(toolName: String, args: JsonObject): String {
+        if (toolName != BATCH_TOOL) return Playbook.actionOf(args)
+        val steps = args["steps"] as? JsonArray ?: return ""
+        // 只取 click 的文案。input 里的字是**搜索词**：在搜索框里打「退款」不会退款，
+        // 拼进来会让每一次「搜索退款政策」都弹一句「运费险用掉」——假提示比没提示贵。
+        return steps.joinToString(" ") { el ->
+            val step = el as? JsonObject ?: return@joinToString ""
+            val action = (step["action"] as? JsonPrimitive)?.contentOrNull?.trim()
+            if (action == "click") Playbook.actionOf(step) else ""
+        }
     }
 
     private const val BATCH_TOOL = "ui_batch"
+
+    /**
+     * 单步工具的人话摘要（2026-12-02）。
+     *
+     * 起因是真机截图：第 2 档下 `ui_tree` 弹出的卡片正文只有一个 `{}`——
+     * 参数本来就是空的。用户看到的是一张「确认执行危险操作 / ui_tree / {}」，
+     * 除了工具名什么都不含。这种卡片只能盲点允许，于是每次看屏幕都白问一次。
+     *
+     * 只覆盖**参数本身不含信息**的几种情形，其余工具原样走 JSON：
+     * 编不出准确摘要的时候宁可难看，也不要在用户按下允许前给他一句猜的。
+     */
+    private fun simpleSummary(toolName: String, args: JsonObject): String? = when (toolName) {
+        // 只读，且不改动屏幕。把「只读」写出来，用户才知道这一步按下去不会动他的东西。
+        "ui_tree" -> if (args.isEmpty()) "读取当前屏幕上的文字与控件（只读，不改动屏幕）" else null
+        "ui_screenshot" -> if (args.isEmpty()) "截取当前屏幕画面（会看到屏幕上的全部内容）" else null
+        "ui_tap", "ui_click" -> {
+            val x = (args["x"] as? JsonPrimitive)?.contentOrNull
+            val y = (args["y"] as? JsonPrimitive)?.contentOrNull
+            val text = Playbook.actionOf(args)
+            // 带文案时把文案写进来：正文若只有一对坐标，用户看不出自己批的是哪个按钮，
+            // 而后面的后果预演（§11.21.4）就会变成「点 (540,1200)，还会顺带用掉运费险」
+            // ——说了后果，没说是什么事。
+            when {
+                text.isNotEmpty() && x != null && y != null -> "点击「${text.take(30)}」($x, $y)"
+                text.isNotEmpty() -> "点击「${text.take(30)}」"
+                x != null && y != null -> "点击屏幕上的 ($x, $y)"
+                else -> null
+            }
+        }
+        else -> null
+    }
 
     /**
      * 把 `{"steps":[{"action":"tap","x":540,"y":320},…]}` 翻成

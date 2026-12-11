@@ -124,4 +124,49 @@ class SystemPromptPlanTest {
         assertEquals(a.signature, b.signature)
         assertEquals(a.frozenChars, b.frozenChars)
     }
+
+    /**
+     * FROZEN 段里出现的时间类词汇。
+     *
+     * 为什么用正则而不是逐个 `contains("...")`：要拦的是**形态**（`2026-12-07`、
+     * `09:30`、`今天是`），不是某一句具体的话。写死字面量只能拦住当下这一句，
+     * 换一种写法（`12月7日`）就漏了；而且改一次提示词就要回来改断言。
+     */
+    private val timeLike = listOf(
+        Regex("""\b\d{4}-\d{1,2}-\d{1,2}\b"""),
+        Regex("""\b\d{1,2}月\d{1,2}日"""),
+        Regex("""\b\d{1,2}:\d{2}(:\d{2})?\b"""),
+        Regex("""今天是"""),
+        Regex("""当前(时间|时刻|日期)""")
+    )
+
+    @Test
+    fun `P11 默认身份段不含时间戳`() {
+        // 这条守的是总表 §7 第 1 条：FROZEN 段只要混进一个时间戳，前缀每轮都不一样，
+        // KV 缓存永远不命中——真机上只表现为「每次发消息都在等」，日志里只有一条
+        // 前缀变化的 INFO。这类错不会报错、单测也不会红，只能靠这条判据拦。
+        val hit = timeLike.firstOrNull { it.containsMatchIn(DEFAULT_SYSTEM_PROMPT) }
+        assertEquals("默认系统提示（FROZEN 段）不得含时间类内容，命中：${hit?.pattern}", null, hit)
+    }
+
+    @Test
+    fun `P12 任意身份段都不得含时间戳，而 TURN 段允许`() {
+        // 一半是通用断言（谁传进来的身份都一样），一半是反向断言：
+        // 时间戳挪到 TURN 段是**正确做法**，判据不能一刀切禁止整条提示。
+        val identityWithTime = "你是北辰。今天是 2026-12-07。"
+        val frozen = SystemPromptPlan.sections(identityWithTime, emptyList(), null, usage)
+            .filter { it.stability == Stability.FROZEN }
+        assertTrue("身份段本身是 FROZEN", frozen.isNotEmpty())
+        assertTrue(
+            "FROZEN 段必须能被这条判据识别出时间戳",
+            frozen.any { sec -> timeLike.any { it.containsMatchIn(sec.text) } }
+        )
+
+        // TURN 段带时间（记忆摘要里常有「昨天用户提到…」）不得被误判为问题：
+        // 它排在最后，变了也就断在最后，前面全部可复用。
+        val turn = SystemPromptPlan.sections("你是北辰。", emptyList(), "今天是 2026-12-07，用户提到明天要出差", usage)
+            .filter { it.stability == Stability.TURN }
+        assertTrue("记忆摘要确实进了 TURN 段", turn.isNotEmpty())
+        assertTrue("TURN 段的时间内容属于正常", turn.any { sec -> timeLike.any { it.containsMatchIn(sec.text) } })
+    }
 }

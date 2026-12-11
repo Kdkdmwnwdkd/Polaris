@@ -2,6 +2,8 @@ package com.beichen.polaris.automation
 
 import android.util.Xml
 import com.beichen.polaris.core.AgentLogger
+import com.beichen.polaris.core.hand.HandAction
+import com.beichen.polaris.core.hand.ShellCommand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonArray
@@ -74,7 +76,12 @@ internal object ShellUiBackend {
         val kept: Int,
         val filtered: Int,
         /** 实际读到树的那条通道（"调试通道（Shizuku）" / "无线调试（ADB）"）。 */
-        val channelLabel: String = ""
+        val channelLabel: String = "",
+        /**
+         * 根节点的 `package` 属性（总表 §7 第 4 条）。uiautomator dump 的每个 `node`
+         * 都带 `package`，取第一个即可；XML 缺这个属性时为 null（按「不知道」处理）。
+         */
+        val rootPackage: String? = null
     ) {
         /**
          * 与无障碍快照**同形**的 JSON（字段：text/desc/id/cls/bounds/clickable/scrollable/
@@ -166,8 +173,12 @@ internal object ShellUiBackend {
         val cy = (bounds[1] + bounds[3]) / 2
         val channel = withContext(Dispatchers.IO) { ShellChannels.active() }
             ?: return ClickOutcome(false, result.candidates, "无可用调试通道")
+        // 命令仍由 ShellCommand 生成：这里是「调试通道这只手」的实现，
+        // 但它不该成为第二处拼命令的地方——否则以后改命令格式要记得改两个文件。
+        val cmd = ShellCommand.of(HandAction.Tap(cx, cy))
+            ?: return ClickOutcome(false, result.candidates, "调试通道不支持按坐标点击")
         val out = withContext(Dispatchers.IO) {
-            runCatching { channel.exec("input tap $cx $cy", 10) }.getOrNull()
+            runCatching { channel.exec(cmd, 10) }.getOrNull()
         }
         return if (out?.ok == true) {
             AgentLogger.i(TAG, "${channel.label} 点击 ($cx,$cy) 策略=${result.strategy}")
@@ -176,7 +187,7 @@ internal object ShellUiBackend {
             ClickOutcome(
                 false,
                 result.candidates,
-                out?.startError ?: out?.stderr?.take(120) ?: "input tap 执行失败"
+                out?.startError ?: out?.stderr?.take(120) ?: "按坐标点击执行失败"
             )
         }
     }
@@ -195,10 +206,16 @@ internal object ShellUiBackend {
         parser.setInput(StringReader(xml))
         val nodes = ArrayList<UiNodeSummary>(64)
         val stack = ArrayDeque<Int>()
+        var rootPackage: String? = null
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> if (parser.name == "node") {
+                    // 第一个 node 即根窗口，`package` 属性说明这屏属于谁（§7 第 4 条）。
+                    // 后续节点的 package 与根相同（同一窗口），不再覆盖。
+                    if (rootPackage == null) {
+                        rootPackage = parser.getAttributeValue(null, "package")?.takeIf { it.isNotBlank() }
+                    }
                     if (nodes.size >= MAX_NODES) {
                         // 超上限：不再收集，但仍要维护栈，避免父指向错乱
                         stack.addLast(-1)
@@ -234,7 +251,13 @@ internal object ShellUiBackend {
             event = parser.next()
         }
         val kept = nodes.count { informative(it) }
-        return Tree(nodes = nodes, kept = kept, filtered = nodes.size - kept, channelLabel = channelLabel)
+        return Tree(
+            nodes = nodes,
+            kept = kept,
+            filtered = nodes.size - kept,
+            channelLabel = channelLabel,
+            rootPackage = rootPackage
+        )
     }
 
     /** `[l,t][r,b]` → `l,t,r,b`（与无障碍快照的 bounds 格式统一）。 */

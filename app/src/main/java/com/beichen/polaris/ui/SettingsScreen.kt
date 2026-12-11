@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.AdsClick
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
@@ -298,8 +299,8 @@ fun SettingsScreen(
                 )
                 val tierTitle = mapOf(
                     ApprovalTier.STRICT to "逐步确认",
-                    ApprovalTier.STANDARD to "常规",
-                    ApprovalTier.AUTO to "全自动",
+                    ApprovalTier.STANDARD to "智能审核",
+                    ApprovalTier.AUTO to "完全放权",
                 )
                 Column(Modifier.padding(vertical = AgentSpacing.space2)) {
                     tierOptions.forEachIndexed { index, (mode, hint) ->
@@ -668,6 +669,14 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Folder,
                     title = "记忆库",
                     onClick = { onNavigate(AppDest.MEMORY) }
+                )
+                // 坑图（§11.21.2）：与记忆库同一组——都是「它记住了关于我的什么」，
+                // 只是一个记事实、一个记失败位置。用户要查「为什么老在这儿出错」时来这里。
+                AkListItem(
+                    icon = Icons.Outlined.AdsClick,
+                    title = "踩过的坑",
+                    description = "它记住的反复出错的位置",
+                    onClick = { onNavigate(AppDest.PITS) }
                 )
                 AkListItem(
                     icon = Icons.Outlined.Save,

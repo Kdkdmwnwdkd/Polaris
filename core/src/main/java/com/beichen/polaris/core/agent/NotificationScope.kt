@@ -46,18 +46,33 @@ import kotlinx.serialization.json.contentOrNull
  */
 sealed class NotificationFilter {
     /**
+     * 是否要**验证码原文**（默认 false：打码）。
+     *
+     * 为什么把它放进 filter 而不是单开一个参数：授权键必须同时覆盖「读谁」和
+     * 「读多细」。只按包名记键的话，用户为读微信点的「本会话不再询问」会连带
+     * 授权了「以后每次都可以把微信里的验证码原文交出去」——那正好是用户没同意的那部分。
+     */
+    abstract val includeCodes: Boolean
+
+    /**
      * 只读这几个应用（已 trim、转小写、去重）。
      *
      * 小写折叠的理由：Android 包名按约定全小写，而模型输出的大小写不可控。
      * 不折叠的话 `COM.TENCENT.MM` 会既读不到东西、又占一个独立的授权键。
      */
-    data class Named(val packages: Set<String>) : NotificationFilter()
+    data class Named(
+        val packages: Set<String>,
+        override val includeCodes: Boolean = false
+    ) : NotificationFilter()
 
     /** 不限定来源：读全部应用。[NotificationScope.memorizable] 对它恒为 false。 */
-    object All : NotificationFilter()
+    data class All(override val includeCodes: Boolean = false) : NotificationFilter()
 
     /** 范围无法识别。工具应当直接报错，而不是「当成全部」读一遍。 */
-    data class Invalid(val reason: String) : NotificationFilter()
+    data class Invalid(
+        val reason: String,
+        override val includeCodes: Boolean = false
+    ) : NotificationFilter()
 }
 
 object NotificationScope {
@@ -67,6 +82,13 @@ object NotificationScope {
 
     /** 入参名。 */
     const val ARG = "packages"
+
+    /**
+     * 入参名：要不要验证码**原文**（总表 §7 第 6 条）。
+     *
+     * 默认读不到原文——见 [OtpMask]。传 true 才原样给，并且这条授权**永不可记忆**。
+     */
+    const val ARG_CODES = "include_codes"
 
     /**
      * 一次最多指定几个应用。
@@ -82,8 +104,24 @@ object NotificationScope {
     /** 无法识别范围的键后缀。 */
     const val REJECTED = "!"
 
+    /** 要验证码原文时的键后缀。 */
+    const val CODES_SUFFIX = "#codes"
+
     /** 授权键前缀：`private_read:device_notifications:`。 */
     fun keyPrefix(): String = "${ApprovalGrouping.GROUP_PRIVATE_READ}:$TOOL:"
+
+    /**
+     * 是否要验证码原文。
+     *
+     * 只认「真」的几种写法（`true`、`"true"`、`"yes"`、`"1"`），**其余一律 false**：
+     * 这个开关决定的是「要不要把一次性凭据带出去」，默认必须是最保守的那一档。
+     * 模型把参数写成 `include_codes_typo: true` 之类不该被当成同意。
+     */
+    fun includeCodes(args: JsonObject): Boolean {
+        val raw = args[ARG_CODES] ?: return false
+        val v = (raw as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() ?: return false
+        return v == "true" || v == "yes" || v == "1"
+    }
 
     /**
      * 从工具入参解析读取范围。
@@ -99,8 +137,9 @@ object NotificationScope {
      * 比静默返回空结果、模型据此断言「没有通知」要诚实得多。
      */
     fun parse(args: JsonObject): NotificationFilter {
-        val raw = args[ARG] ?: return NotificationFilter.All
-        if (raw is JsonNull) return NotificationFilter.All
+        val codes = includeCodes(args)
+        val raw = args[ARG] ?: return NotificationFilter.All(codes)
+        if (raw is JsonNull) return NotificationFilter.All(codes)
 
         val names: List<String> = when (raw) {
             is JsonArray -> {
@@ -108,7 +147,8 @@ object NotificationScope {
                 for (el in raw) {
                     val s = (el as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
                         ?: return NotificationFilter.Invalid(
-                            "packages 里出现了非字符串项（只接受应用包名）"
+                            "packages 里出现了非字符串项（只接受应用包名）",
+                            codes
                         )
                     out += s
                 }
@@ -120,7 +160,7 @@ object NotificationScope {
                 }
                 listOf(raw.contentOrNull.orEmpty())
             }
-            else -> return NotificationFilter.Invalid("packages 必须是字符串或字符串数组")
+            else -> return NotificationFilter.Invalid("packages 必须是字符串或字符串数组", codes)
         }
 
         val cleaned = names.asSequence()
@@ -128,13 +168,14 @@ object NotificationScope {
             .filter { it.isNotEmpty() }
             .toSet()
 
-        if (cleaned.isEmpty()) return NotificationFilter.All
+        if (cleaned.isEmpty()) return NotificationFilter.All(codes)
         if (cleaned.size > MAX_PACKAGES) {
             return NotificationFilter.Invalid(
-                "一次最多指定 $MAX_PACKAGES 个应用（收到 ${cleaned.size} 个）"
+                "一次最多指定 $MAX_PACKAGES 个应用（收到 ${cleaned.size} 个）",
+                codes
             )
         }
-        return NotificationFilter.Named(cleaned)
+        return NotificationFilter.Named(cleaned, codes)
     }
 
     /**
@@ -143,25 +184,33 @@ object NotificationScope {
      * 排序后再拼：`[微信, 短信]` 与 `[短信, 微信]` 必须落到同一个键，
      * 否则同一份授权会因为模型换了参数顺序而重复弹窗。
      */
-    fun keyOf(filter: NotificationFilter): String = when (filter) {
-        is NotificationFilter.Named ->
-            keyPrefix() + filter.packages.sorted().joinToString(",")
-        NotificationFilter.All -> keyPrefix() + WILDCARD
-        is NotificationFilter.Invalid -> keyPrefix() + REJECTED
+    fun keyOf(filter: NotificationFilter): String {
+        val scope = when (filter) {
+            is NotificationFilter.Named -> filter.packages.sorted().joinToString(",")
+            is NotificationFilter.All -> WILDCARD
+            is NotificationFilter.Invalid -> REJECTED
+        }
+        // 原文与打码是**两份不同的授权**：同一个包名集合下，同意看打码版
+        // 不等于同意把验证码原文带出去。用不同后缀，白名单不会互相顶替。
+        return keyPrefix() + scope + if (filter.includeCodes) CODES_SUFFIX else ""
     }
 
     /** 弹窗里的类别名。要写清读的是哪几个应用，而不是笼统的「读取通知」。 */
-    fun labelOf(filter: NotificationFilter): String = when (filter) {
-        is NotificationFilter.Named -> {
-            val sorted = filter.packages.sorted()
-            if (sorted.size == 1) {
-                "读取通知（${sorted[0]}）"
-            } else {
-                "读取通知（${sorted[0]} 等 ${sorted.size} 个应用）"
+    fun labelOf(filter: NotificationFilter): String {
+        val scope = when (filter) {
+            is NotificationFilter.Named -> {
+                val sorted = filter.packages.sorted()
+                if (sorted.size == 1) {
+                    "读取通知（${sorted[0]}）"
+                } else {
+                    "读取通知（${sorted[0]} 等 ${sorted.size} 个应用）"
+                }
             }
+            is NotificationFilter.All -> "读取全部通知（所有应用）"
+            is NotificationFilter.Invalid -> "读取通知（范围无法识别）"
         }
-        NotificationFilter.All -> "读取全部通知（所有应用）"
-        is NotificationFilter.Invalid -> "读取通知（范围无法识别）"
+        // 弹窗必须把「含验证码原文」写进标题：用户是在这一眼下决定要不要给。
+        return scope + if (filter.includeCodes) "，含验证码原文" else ""
     }
 
     /**
@@ -171,5 +220,5 @@ object NotificationScope {
      * 记住它就等于把「以后随便读」写进了白名单。
      */
     fun memorizable(filter: NotificationFilter): Boolean =
-        filter is NotificationFilter.Named
+        filter is NotificationFilter.Named && !filter.includeCodes
 }

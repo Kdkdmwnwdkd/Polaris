@@ -15,7 +15,18 @@
 # 2026-11-26 抬 5 条（625 → 630）：功能页入口从设置页「工具」组搬回抽屉
 # 「功能」折叠组，S8 的「用户可达入口」那处判据随之落到新文件 AppDrawerFeatures.kt。
 # 那 7 项 AppDest 与折叠开关是纯 Compose 声明，没有行为可调，只能看源码。
-text scripts/qa/Hotfix11Verification.kt 632
+# 2026-11-28 抬 2 条（632 → 634），唯一的例外，理由如下：
+#
+# U8 原来的断言是 `reasoning = ….take(MAX_FIELD_CHARS)`，而 09ef48b8 已把实现换成
+# `clipText(...)` 并删掉了那个常量，于是 main 从 run 928 起连续两天红在这条。
+# 修的时候顺手把 U8 补成「守语义」而不只是「守字面」，新增两条：
+#   ① `text.substring(0, safeEnd(text, max))`——截断必须退格，否则长回答会以半个
+#      emoji 结尾，而那个残字节能让整条记录还原失败（这正是换掉 take 的原因）；
+#   ② `MAX_TEXT_CHARS = 40_000`——上限不许退回 4000，退回等于「长回答重启变半截」复发。
+#
+# 这两条**只能看源码**：`safeEnd` 与 `MAX_TEXT_CHARS` 都是 private，harness 编不到
+# （ConversationStore 依赖 Android，进不了纯 JVM 门禁）。不是懒得写行为断言。
+text scripts/qa/Hotfix11Verification.kt 635
 # 2026-11-26 新增 10 条（0 → 8 + 2）：
 # 这两个 harness 原本就用 `code "$f" | grep -q 'X'` 做同一批检查，只是那个形态不被
 # 本脚本的正则计入（`^\s*(expect|fixed|refute|has|hasnt)`）。当天为了让 `grep -q` 不再
@@ -107,10 +118,10 @@ text scripts/qa/W46Verification.kt 1
 # 不能拿来给「用文本断言冒充行为断言」开后门。
 text scripts/qa/run-native-crash-memory-verification.sh 88
 text scripts/qa/run-vulkan-backend-verification.sh 53
-text scripts/qa/run-wiring-verification.sh 40
+text scripts/qa/run-wiring-verification.sh 41
 text scripts/qa/run-resource-plan-verification.sh 27
 text scripts/qa/run-ssh-backend-verification.sh 23
-text scripts/qa/run-approval-tier-verification.sh 21
+text scripts/qa/run-approval-tier-verification.sh 24
 text scripts/qa/run-local-device-profile-verification.sh 20
 text scripts/qa/run-long-conversation-archive-verification.sh 19
 text scripts/qa/run-local-backend-catalog-verification.sh 19
@@ -119,4 +130,46 @@ text scripts/qa/run-knowledge-base-verification.sh 10
 text scripts/qa/run-cost-drilldown-verification.sh 10
 text scripts/qa/run-qr-verification.sh 9
 text scripts/qa/run-local-param-input-verification.sh 9
-text __TOTAL__ 1746
+# 总量 1746 → 1748：来自上面 Hotfix11Verification 的 +2（无其他文件增长）。
+# 文件数 69 → 69：新增的 PitBook/TurnExit harness 是 0 条文本断言。
+#
+# 2026-12-02 抬 3 条（approval-tier 21 → 24，总量 1748 → 1751）：
+# 三条都是「接线还在不在」，没有行为可调——
+#   ① 读屏包名是否真的回落到窗口事件（read() 里那句调用）；
+#   ② 包名优先级是否仍收敛在 pickPkg 一处（纯函数本身已有 3 条 JUnit 行为断言）；
+#   ③ 审批日志是否真的用了 describeForeground()（格式有 3 条 JUnit）。
+# 能从行为侧验的都已经在 app/src/test 里验了；剩下的只能看源码里有没有这句调用。
+
+# 2026-12-03 新增 run-intent-echo-verification.sh，登记 2 条（总量 1751 → 1753）：
+# 意图回声的其余判据全是行为断言（真编译 IntentEcho.kt，真调用 10 条边界），
+# 只剩两条没有可调用的对象——「主界面到底有没有用上它」：
+#   ① TraceFlow 的摘要是否优先取 IntentEcho.lineOf（不接 = 用户看到的还是 `ui_tap / 933`）；
+#   ② 回声返回 null 时是否回落到原来的参数取值（不回落 = 摘要空白，看起来像卡住）。
+# 这两条都在调用点上，TraceFlow 依赖 Compose 无法在 JVM 里真跑，
+# 所以只能看源码。**不是**拿文本断言冒充行为断言。
+text scripts/qa/run-intent-echo-verification.sh 2
+# 2026-12-03 新增 run-memory-export-verification.sh，登记 4 条（总量 1753 → 1757）：
+# 导出行为本身是真编真跑（MemoryExport.kt 原样编译，9 条边界：空库/特殊字符/多行/
+# 置顶与倒序/失效标注/时区/文件名/一万条），这 4 条静态断言测的是**接线**——
+# 「MemoryScreen 有没有真的调 toMarkdown、走的是不是 Markdown 文件通道、
+# 空库有没有拦」：MemoryExport 全对但按钮接错，用户点下去毫无反应且没有报错，
+# 只有看调用点才能发现。MemoryScreen 依赖 Compose，JVM 起不来，无法行为断言。
+text scripts/qa/run-memory-export-verification.sh 4
+# 2026-12-04 技能库拆分：19 条都是「谁还在自己装技能 / 转发有没有断」，
+# 该域第一行就要 Application，JVM harness 起不来，没有行为可调。
+# 这类断言的价值不在精确，而在「拆分后没人把第二个装载点加回来」——它守的是结构回潮。
+text scripts/qa/run-skill-controller-verification.sh 19
+# 2026-12-06 附件分派拆出 AttachmentPlan（第十二批），N2 加 1 条**反向**断言：
+# 「执行侧不许再出现第二份扩展名判断」（`vm` 里不能再有 `ext in TEXT_EXTENSIONS`）。
+# 正向断言只能证明「新地方有分派」，防不住「老地方又抄一份」——两份判断各自演化，
+# 就是这次要修的那类 bug（额度共用漏写）。这条只能看源码：两份判断都在同一层，
+# 行为上只有「某一类文件走了错路径」才暴露，而那时已经上线。
+# 条目已在文件列表原位改为 635（第 29 行附近），总量 1776 → 1777。
+text __TOTAL__ 1778
+# 2026-12-07：1777 → 1778，run-wiring 40 → 41。
+#   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
+#   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。
+#   拆成两条：① `ui_key` 仍把动作交给手；② 那只手确实会发 keyevent。
+#   两条都是「某文件里必须出现/不得出现某串」——没有行为函数可调（`ShellCommand.of`
+#   的行为由 `ShellCommandTest` 17 条覆盖），所以只能看源码，这是正当的 +1。
+1778

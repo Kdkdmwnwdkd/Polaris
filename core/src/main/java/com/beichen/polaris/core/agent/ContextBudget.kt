@@ -231,6 +231,12 @@ object ContextBudget {
      * 本实现是无状态请求视图，每轮从完整历史重算、天然无抖动，多丢的旧历史纯属浪费。
      * 需要预留余量的调用方可显式传更小的 targetTokens。
      *
+     * ## 丢谁：成功步先丢，失败步后丢
+     *
+     * 待丢的中间段按「有无失败结果」分两批，批内仍自老向新。失败步留到最后一刻，
+     * 因为它们记录的是「哪条路已经试过、怎么失败的」——丢了模型会重走一遍。
+     * 这一条不是「永不丢」：两批都丢完仍超预算时，失败步照样会丢（撑爆比丢历史更糟）。
+     *
      * ## 折叠（[fold] = true，默认）
      *
      * 丢掉的段不是凭空消失，而是换成**一条用户消息**说明「早前发生了什么」：条数、步数、
@@ -283,9 +289,22 @@ object ContextBudget {
         val dropped = BooleanArray(messages.size)
         var kept = messages.size
 
-        for (idx in segs.indices) {
+        // 丢弃顺序：先丢「不含失败结果」的中间段（自老向新），仍超限再丢「含失败」的。
+        //
+        // 为什么失败步要往后排：失败步是**唯一记录「这条路走不通」的地方**。按原顺序
+        // （纯自老向新）丢，它和成功步一视同仁，先被丢的往往正是最早的几次尝试——
+        // 模型于是不知道已经试过、为什么失败，转头把同一条路重走一遍。每重走一次都是
+        // 一轮真实计费 + 一串真机操作，比多带几百 token 贵得多。
+        //
+        // 为什么不是永久保护：预算真撑爆时服务端直接 400（或静默截断），比丢一步更糟。
+        // 所以在第二轮里失败步照样会被丢——保护的是**顺序**，不是「永不丢」。
+        val pinned = setOf(0, anchorIdx, lastIdx, lastStepIdx)
+        val droppable = segs.indices.filter { it !in pinned }
+        val ordered = droppable.filter { !hasErrorResult(messages, segs[it]) } +
+            droppable.filter { hasErrorResult(messages, segs[it]) }
+
+        for (idx in ordered) {
             if (total <= targetTokens && kept <= maxMessages) break
-            if (idx == 0 || idx == anchorIdx || idx == lastIdx || idx == lastStepIdx) continue
             val s = segs[idx]
             for (j in s.start until s.end) dropped[j] = true
             kept -= s.size
@@ -355,6 +374,15 @@ object ContextBudget {
     }
 
     // ---- 内部分段 ----------------------------------------------------------
+
+    /** 该段里是否有失败的工具结果（`ToolMessage.isError`，由 [ToolRegistry.execute] 填充）。 */
+    private fun hasErrorResult(messages: List<ChatMessage>, seg: Segment): Boolean {
+        for (i in seg.start until seg.end) {
+            val m = messages[i]
+            if (m is ToolMessage && m.isError) return true
+        }
+        return false
+    }
 
     private data class Segment(val start: Int, val end: Int) {
         val size: Int get() = end - start

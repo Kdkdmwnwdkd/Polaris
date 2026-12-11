@@ -198,7 +198,67 @@
 # 为什么必须留在这：方法要同时摸到 composer、暂存槽与瞬时提示通道，三者的 owner 都在本类。
 # 交接本身（handoffAttachments）已抽成纯 JVM 函数，VM 只剩一行调用 + 一行提示；
 # 再往下搬就只能把提示文案塞进纯状态类——那会毁掉它「零 Android、零文案」换来的可测性。
-lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 3245
+# 2026-12-04 **下调**（3245 → 3121，第七批：技能库拆出 SkillController）：
+# 触发点同上一次：3244/3245，只剩 1 行。上一批之后新加的三个功能（敏感应用拦截、
+# 意图回声、记忆导出）全部没碰这个文件——说明拆分方向对；真正卡住的是「技能中心
+# 想再多展示一行」这种正当需求也进不去。
+# 本轮只搬不改：装载（assets + filesDir）、导入/卸载/脚本授权、skillInfos 与
+# importStatus、以及 `fields`/`skills` 两刀启动分段，整块进 SkillController（236 行）。
+# VM 只剩 9 行转发 + 一段说明（为什么注入 fetchPackage 而不是把市场传进来：两边互持就成环）。
+# 顺带清掉 7 个因此失效的 import；市场与工具装配改为拿同一个仓库实例与同一份快照——
+# 「两个 ImportedSkillRepository 各读各的目录」正是这类拆分最容易引入的分裂。
+# 剩 3121 行，仍是上限的两倍：下一批该拆 MCP 工具刷新（~170 行）与模型配置族。
+# 2026-12-04 **再下调**（3121 → 3089，第八批：MCP 工具同步收口）：
+# 上一条写的「~170 行」估高了，MCP 在 VM 里的真实表面积只有 35 行——配置读取、同步器、
+# 8 秒等待闸门。搬出去的理由不是行数：这三件事（何时连 / 连谁 / 首条消息等不等）
+# 本来就不该由界面层决定。`mcp/McpToolsController` 零 Android（配置与日志都注入），
+# 6 条单测真跑异步路径：停用即撤 / 连不上也放行 / 配置读崩不崩 / 幂等 / 超时返回。
+# 剩 3089 行；下一批是模型配置族（200–250 行）。
+# 2026-12-04 **再下调**（3089 → 2925，第九批：模型配置族拆出 ModelConfigController）：
+# 档案表（profiles / activeId / config 三份状态）、增删改切、两个客户端工厂
+# （主模型 / 任务模型）与「记哪个模型」整块搬走，258 行。VM 只剩 5 个转发入口。
+# 拆的理由不是行数，是**状态分裂**：以前「界面切了档案、主循环还在用旧配置」这类事
+# 没有任何一处能拦住——四处各读各的 _config。现在唯一 owner 是控制器。
+# 依赖走 lambda（providerManager / keyPool 声明在本段之后，构造期求值会拿到 null），
+# 持久化与工厂都注入，于是这层零 Android，17 条 JVM 单测能真跑档案语义。
+# 剩 2925 行，仍在 1500 上限的两倍：下一批是批 3 会话列表（ConversationListController）。
+# 2026-12-06 **再下调**（2925 → 2853，第十批：错误文案拆出 core/llm/ErrorText）：
+# 批 3 会话列表先放一放——`ConversationEditor` 已经在管状态迁移，再套一层「持 StateFlow
+# 的外壳」只是把 `_activeConversationId` 换个前缀读，耦合没少、判据也没多。
+# 真正放着烂的是 `friendlyMessage`：它决定**每一个错误气泡**长什么样（分支顺序、
+# 401 里给端点还是给 Key、服务端原 JSON 上不上屏），却一条断言都没有，
+# 全靠 ChatScreen 里一句「依据是 friendlyMessage 的固定前缀」当契约。
+# 不是行数问题，是**判据缺口**：LocalInferenceException 与 LlmHttpException 都是
+# IOException，分支顺序挪一下照样编译通过，用户却被从「换 Key」指到「查网络」。
+# 搬进 `core/llm/ErrorText`（零 Android：ConfigSanitizer 的 Key 检查与 LogRedaction 都纯），
+# 15 条 JVM 判据钉住：本地不被误诊 / 401 三件套齐全且不回显 Key / 零宽断行 /
+# 429 与 5xx 分档 / 服务端脏数据（HTML、非 JSON、缺 message）不上屏 / 兜底先脱敏。
+# 变异三处（去掉本地分支、401 不带服务端原因、兜底不脱敏）分别由 4 条判据红掉。
+# 顺带 `keyFingerprint` 收成一处：原来 ConnectionProbe 与 401 气泡各算各的，
+# 同一次失败可能显示两种长度——用户会以为是两把 Key。
+# 剩 2853 行。
+# 2026-12-06 **再下调**（2853 → 2806，第十一批：标题生成拆出 ConversationTitler）：
+# 原本说下一批做「会话列表」，但它的一半（状态迁移）早在 ConversationEditor 里，
+# 另一半（列表 StateFlow）只值 2 行——真正有规则、零判据的是标题生成：
+# 该不该生成（信息量 / 手改过就不覆盖）、本地档不调模型、失败静默、两条路径都用 convId。
+# 四条规则全是「做错也不崩」型，只在真机上表现为「一排新对话」「标题被 AI 改回去」
+# 「本地模型抢 prefill」。搬进 `ui/ConversationTitler`（零 Android，IO 调度器可注入），
+# 13 条 JVM 判据逐条跑；变异三处（去掉手改守卫 / 本地也调模型 / 不做清洗）
+# 分别由 7 条判据红掉。
+# 剩 2806 行。
+# 2026-12-06 **再下调**（2806 → 2785，第十二批：附件分派拆出 AttachmentPlan）：
+# 这批只减 20 行，因为搬的不是代码量，是**三条以前混在 I/O 分支里、一条都测不到的规则**。
+# ① 额度共用：PDF 的 5 页与已选图片共用 8 张额度，`room` 原来在 PDF 分支里现算——
+#    下一个加「HEIC / PPTX 转图」的人要么忘写、要么写错，上限被绕过，请求体超限才 400。
+# ② 拒绝要有话说：无扩展名时旧文案是「暂不支持 . 文件；当前可发…」，一个点加一个空格。
+# ③ 大小写与多点文件名：`报告.TXT`、`v1.2.final.md`。
+# 顺手修掉真 bug：查不到显示名时若提供方返回空串（不是 null），ext 为空会掉进
+# 「不支持 .」那支——现在 displayName 把空白也兜成「未命名文件」，提示改成「看不出类型」。
+# 分派做成纯函数（只碰字符串与 Int），14 条 JVM 判据；变异三处
+# （PDF 不共用额度 / 去掉空扩展名分支 / 去掉 lowercase）→ 5 条判据红。
+# 执行侧只按 route 做 I/O，N2 加了反向断言「执行侧不许再出现第二份扩展名判断」。
+# 剩 2785 行。
+lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 2785
 # 2026-11-14 重记（ChatScreen +45）：语音输入的能力预检与编排。
 # 增量分布：
 #   ① 能力预检：约 12 行（含 8 行注释）。系统识别页一旦弹出，用户就进入了一个
@@ -219,7 +279,13 @@ lines app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt 3245
 # 不是「顺手拆文件」——是修死路：旧实现只查模型装没装，没权限时面板里只有一行红字，
 # 而本应用设置页里根本没有「麦克风」可点。拆出去后 ChatScreen 只留一行调用，
 # 闸门本身（模型 / 授权 / 永久拒绝三条出路）可独立判据。
-lines app/src/main/java/com/beichen/polaris/ui/ChatScreen.kt 2747
+# 2026-12-06 上调 4 行（2747 → 2751）：总表 §5.3 流尾心跳的唯一挂载点。
+# 判定（HeartbeatPolicy）与渲染（StreamHeartbeat）都在独立文件，ChatScreen 只留
+# 3 行 item + 1 行注释。已经压到不可再压——再少一行就没有「点了能中断」的入口，
+# 而这一行的全部意义就是告诉用户「还能中断」。
+# 记一笔：这个文件 2751 行，硬上限 1500。真正的出路是抽 ChatInputBar（1801 行起，
+# 独立 private fun，依赖 TURN_GAP 等私有符号），不是继续 +4 -4 地磨。
+lines app/src/main/java/com/beichen/polaris/ui/ChatScreen.kt 2751
 lines app/src/main/java/com/beichen/polaris/ui/ModelConfigScreen.kt 2469
 # 2026-11-23 下调（RealAgentLoop 1409 → 1399）：系统提示的**分段决策**搬到
 # core/SystemPromptPlan.kt（78 行）。不是为了行数，是为了判据：
@@ -233,7 +299,10 @@ lines app/src/main/java/com/beichen/polaris/ui/ModelConfigScreen.kt 2469
 # core/agent/ToolScope.kt（48 行）。只减 7 行，因为规划本来就在 KernelExposure 里。
 # 价值全在判据：视图不收紧 → 被裁工具照常执行（裁剪白做，且本该开组的调用被静默放行）；
 # 视图收紧过头 → 元工具消失，模型再也开不了组，只能猜工具名。两个都不报错。
-lines core/src/main/java/com/beichen/polaris/core/agent/RealAgentLoop.kt 1388
+# 2026-12-11 上调 1 行（1388 → 1389）：坑图位置键的前台包名要跨层传到执行器
+# （§11.21.2）。增的是一个构造参数与它的一行注释，没有可抽的块——真正拼键的逻辑
+# 在 `PitSite`（纯函数，有独立判据与变异组），这里只负责把它交给 `RegistryToolExecutor`。
+lines core/src/main/java/com/beichen/polaris/core/agent/RealAgentLoop.kt 1389
 # 2026-11-22 下调（RealAgentLoop 1504 → 1409）：R5 的回合时钟与回合状态搬到
 # core/agent/TurnClock.kt（113 行，其中搬走的正文 95 行）。
 # 不是为了行数，是为了判据：inner class 读 this@RealAgentLoop.scope，抽成顶层类

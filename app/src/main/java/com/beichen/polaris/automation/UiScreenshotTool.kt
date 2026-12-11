@@ -46,6 +46,8 @@ class UiScreenshotTool(private val workspace: File) : AgentTool {
     override val readOnly = true
 
     override suspend fun execute(args: JsonObject): ToolResult = withContext(Dispatchers.IO) {
+        // App 级隐身（2026-12-02）：银行 / 支付 / 密码类应用里不截图。
+        SensitiveScreenGuard.blockIfSensitive(name)?.let { return@withContext it }
         val svc = AutomationBridge.service
         if (!canUseA11yScreenshot(AutomationBridge.isReady(), Build.VERSION.SDK_INT) || svc == null) {
             return@withContext ToolResult.fail(

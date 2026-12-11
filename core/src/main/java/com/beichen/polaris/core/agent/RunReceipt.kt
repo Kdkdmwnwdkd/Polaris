@@ -1,0 +1,138 @@
+package com.beichen.polaris.core.agent
+
+import com.beichen.polaris.core.llm.ModelPricing
+
+/**
+ * §11.21.5 成本可见：一回合结束后，把「花了什么」说成一句人话。
+ *
+ * ## 为什么只报三样
+ *
+ * 总表原文列了四样：钱、电、流量、时间。这里只报**时间、钱、流量**，
+ * 电量不报——不是没做完，是不该猜。
+ *
+ * 手机上的电量归因没有可信的公开系数：同一段 CPU 时间，在亮屏/息屏、大小核、
+ * 5G/WiFi 下的耗电差三四倍。写一个「6%」出来看着很专业，实际是把一个拍出来的
+ * 数字当成测量值给用户——这比不显示更坏。用户会拿它做「值不值」的判断。
+ *
+ * 流量和钱不一样：流量是字节数，能实测（截图的 base64 长度、请求体大小），
+ * 误差来自压缩，量级可信。
+ *
+ * ## 为什么是「说一句」而不是一页报表
+ *
+ * 报表没人看。用户只在一个时刻会关心成本：刚看完结果、准备决定「还要不要这么用」。
+ * 所以只在值得说的时候出现一条细条，点掉就没了。
+ *
+ * ## 为什么「值不值得说」也是规则
+ *
+ * 每句话都弹「1 步 · 3 秒 · 不到 1 分钱」，用户三天就会条件反射地无视它，
+ * 等真出现「这轮 0.8 元」时也看不见。沉默是功能的一部分。
+ */
+object RunReceipt {
+
+    /** 按 1 美元 ≈ 7.2 元折算。写死而不查汇率：离线可用，且这里要的是量级不是账单。 */
+    const val USD_TO_CNY = 7.2
+
+    /** 「1 分钱」。低于它按「不到 1 分钱」说，不显示 0.00 元。 */
+    private const val TINY_CNY = 0.01
+
+    /** 低于这个金额的回合不打扰（≈1 分钱）。 */
+    private const val SHOW_MIN_USD = TINY_CNY / USD_TO_CNY
+
+    /** 短于这个耗时的回合不打扰。 */
+    private const val SHOW_MIN_ELAPSED_MS = 20_000L
+
+    /** 少于这个步数的回合不打扰（单步问答不值得占一行）。 */
+    private const val SHOW_MIN_STEPS = 2
+
+    /**
+     * 这一回合值不值得说一句。
+     *
+     * 四条**任一**成立就说：多步、够久、花了看得见的钱、价格未知但确实用了 tokens。
+     * 最后一条单列，是因为「不知道花了多少」本身就是用户该知道的事——
+     * 不能因为算不出金额就整条不显示，那样等于把「未知」伪装成「免费」。
+     */
+    fun shouldShow(steps: Int, elapsedMs: Long, costUsd: Double?, tokens: Long): Boolean {
+        if (costUsd == null) return tokens > 0
+        return costUsd >= SHOW_MIN_USD || elapsedMs >= SHOW_MIN_ELAPSED_MS || steps >= SHOW_MIN_STEPS
+    }
+
+    /**
+     * 生成那句人话；不该说时返回 null（调用方据此不显示，不显示空串）。
+     *
+     * @param steps      本回合执行的工具步数
+     * @param elapsedMs  本回合耗时（<=0 表示没记到，按「不提」处理）
+     * @param promptTokens / completionTokens 本回合合计用量
+     * @param modelId    用于查牌价；查不到就如实说未知
+     * @param trafficBytes 截图/附件等实测流量；0 表示没有可报的量
+     */
+    fun of(
+        steps: Int,
+        elapsedMs: Long,
+        promptTokens: Long,
+        completionTokens: Long,
+        modelId: String,
+        trafficBytes: Long = 0
+    ): String? {
+        val tokens = promptTokens + completionTokens
+        val price = ModelPricing.priceFor(modelId)
+        val costUsd = price?.let {
+            (promptTokens / 1_000_000.0) * it.per1MIn + (completionTokens / 1_000_000.0) * it.per1MOut
+        }
+        if (!shouldShow(steps, elapsedMs, costUsd, tokens)) return null
+        return body(steps, elapsedMs, costUsd, tokens, modelId, trafficBytes)
+    }
+
+    private fun body(
+        steps: Int,
+        elapsedMs: Long,
+        costUsd: Double?,
+        tokens: Long,
+        modelId: String,
+        trafficBytes: Long
+    ): String {
+        val parts = ArrayList<String>(5)
+        parts += if (steps <= 0) "没有执行动作" else "$steps 步"
+        elapsed(elapsedMs)?.let { parts += it }
+        parts += cost(costUsd, modelId, tokens)
+        traffic(trafficBytes)?.let { parts += it }
+        return "这轮 " + parts.joinToString(" · ")
+    }
+
+    /** 耗时：0 或负数说明没记到，不写「0 秒」——那会被读成「瞬间完成」。 */
+    private fun elapsed(ms: Long): String? {
+        if (ms <= 0) return null
+        if (ms < 1000) return "不到 1 秒"
+        val sec = (ms + 500) / 1000
+        return if (sec < 60) "$sec 秒" else "${sec / 60} 分 ${sec % 60} 秒"
+    }
+
+    /**
+     * 费用：未知要说未知并带上模型名，极低要说「不到 1 分钱」。
+     *
+     * 三种错法都在这里被挡住：把未知当 0（用户以为免费）、把 0.003 元显示成
+     * 「0.00 元」（用户以为算错了）、把美元符号和人民币混着写（0.05$ 写成 0.05 元差七倍）。
+     */
+    private fun cost(costUsd: Double?, modelId: String, tokens: Long): String {
+        if (costUsd == null) {
+            val who = modelId.trim().ifEmpty { "当前模型" }
+            return if (tokens > 0) "费用未知（$who 没有牌价）" else "费用未知"
+        }
+        val cny = costUsd * USD_TO_CNY
+        if (cny < TINY_CNY) return "费用不到 1 分钱"
+        return if (cny < 1.0) "约 " + fmt(cny, 2) + " 元" else "约 " + fmt(cny, 1) + " 元"
+    }
+
+    /** 小数点固定用 `.`：德语等 locale 会输出 `0,05`，同一句话在不同系统上长得不一样。 */
+    private fun fmt(v: Double, digits: Int): String =
+        String.format(java.util.Locale.US, "%.${digits}f", v)
+
+    /** 流量：0 不提；KB 取整、MB 一位小数。 */
+    private fun traffic(bytes: Long): String? {
+        if (bytes <= 0) return null
+        return when {
+            bytes < 1024 -> "$bytes B"
+            bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+            else -> fmt(bytes / 1024.0 / 1024.0, 1) + " MB"
+        }
+    }
+}

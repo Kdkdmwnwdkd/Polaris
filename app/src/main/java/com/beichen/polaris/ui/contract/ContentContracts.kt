@@ -64,6 +64,9 @@ interface MemoryBankContract {
     val memories: StateFlow<List<MemoryItem>>
     fun addMemory(content: String, kind: String, tags: List<String>)
     fun updateMemory(id: String, content: String, salience: Int, tags: List<String>): Boolean
+
+    /** §11.21.6：钉住 / 解除钉住（「永远别忘」）。返回是否命中一条记忆。 */
+    fun setMemoryPinned(id: String, pinned: Boolean): Boolean
     fun forgetMemory(id: String)
     fun clearMemory()
     fun searchMemory(query: String)

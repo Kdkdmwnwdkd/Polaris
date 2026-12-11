@@ -112,7 +112,8 @@ hasnt "GgufModelStore 不再有 isDownloaded" "$GGUF" "fun isDownloaded("
 hasnt "ShellUiBackend 不再有 keyEvent" "$SHELLUI" "fun keyEvent("
 hasnt "无障碍服务不再有 getUiTreeJson" "$A11Y" "fun getUiTreeJson("
 hasnt "调度器不再有 runNow" "$WORKER" "fun runNow("
-has "ui_key 仍覆盖同一个动作（无障碍 → shell 兜底）" "app/src/main/java/com/beichen/polaris/automation/UiAutomationTools.kt" '"input keyevent $c"'
+has "ui_key 仍把动作交给手（无障碍 → shell 兜底）" "app/src/main/java/com/beichen/polaris/automation/UiAutomationTools.kt" "action = HandAction.Key(key)"
+has "那只手确实会发 keyevent" "core/src/main/java/com/beichen/polaris/core/hand/ShellCommand.kt" '"input keyevent $it"'
 has "ui_tree 直接取快照（要 kept/filtered 写文案）" "app/src/main/java/com/beichen/polaris/automation/UiAutomationTools.kt" "svc.getFreshUiTreeSnapshot()"
 has "立即运行改走前台对话" "app/src/main/java/com/beichen/polaris/ui/WorkflowFacade.kt" "fun runWorkflowNow(id: String)"
 

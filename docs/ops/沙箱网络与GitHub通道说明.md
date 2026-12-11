@@ -157,6 +157,7 @@ mcporter list github | head
 | 17 | 检出 29 条「差异」其实是路径转义（11-05 首次记录） | 仅远端/仅本地各 29 条，**内容不同 0 条** | `git -c core.quotepath=false ls-tree`；见坑 10 |
 | 18 | 匿名 API 被**出口 IP** 限流 | `API rate limit exceeded for x.x.x.x`，token 其实有效 | 共享出口会把别人的调用算你头上；带 token 再试 |
 | 19 | 固定 IP 有保质期（11-05 首次记录） | 今天能推，改天 `ls-remote` 就超时 | 当一次性缝合，不是修复；失效就重跑 §2.1 |
+| 20 | 沙箱恢复后**环境变量指着的 CA 文件不见了**（12-11 首次记录） | `git push` 报 `Problem with the SSL CA cert (path? access rights?)`，`ls-remote` 一样失败；`GIT_SSL_CAINFO` 仍写 `/etc/zeroproxy-tls/ca-bundle.pem`，而该文件已不存在（`/etc/ssl/certs/ca-certificates.crt` 也没了） | 换一个**现存**的同源 CA：`GIT_SSL_CAINFO=/tmp/ca-bundle.pem git push`（`/.oldroot/etc/zeroproxy-tls/ca-bundle.pem` 同样可用）。**别用** `/certs/ca/cert.pem`——那是另一套信任链，报 `certificate verification failed`。先 `ls -l` 确认文件存在，再改任何 git 配置 |
 
 **第 13 条是本项目最贵的一条**：ref 动了不等于 tree 对，文件数涨了不等于内容对。
 

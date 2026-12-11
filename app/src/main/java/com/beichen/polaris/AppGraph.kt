@@ -4,6 +4,7 @@ import com.beichen.polaris.automation.ApprovalBridge
 import com.beichen.polaris.automation.ApprovalOverlay
 import com.beichen.polaris.automation.AutomationBridge
 import com.beichen.polaris.automation.DeviceContextStore
+import com.beichen.polaris.automation.UiScreenText
 import com.beichen.polaris.automation.adb.AdbCredentials
 import com.beichen.polaris.automation.adb.AdbSession
 import com.beichen.polaris.automation.shizuku.ShizukuShell
@@ -14,9 +15,11 @@ import com.beichen.polaris.browser.BrowserHost
 import com.beichen.polaris.mcp.McpHostRuntime
 import com.beichen.polaris.pet.PetConversation
 import com.beichen.polaris.pet.PetState
+import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.CompletionNotifier
 import com.beichen.polaris.core.CrashLogger
+import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.build.BuildEngine
@@ -162,6 +165,15 @@ object AppGraph {
         )
         add(
             Global(
+                name = "UiScreenText",
+                packageName = "com.beichen.polaris.automation",
+                link = "ui_tree 读到的屏幕文本 → 审批层判「这一次点击是不是转账」。" +
+                    "缓存 8 秒：跨用例留着上一屏的字，会让无关用例按别人的屏幕弹高危框",
+                reset = { UiScreenText.reset() }
+            )
+        )
+        add(
+            Global(
                 name = "AdbSession",
                 packageName = "com.beichen.polaris.automation.adb",
                 link = "无线调试连接池 ↔ 终端后端",
@@ -253,6 +265,14 @@ object AppGraph {
                 reset = { PlanBroker.reset() }
             )
         )
+        add(
+            Global(
+                name = "ActivePlaybook",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "已批准的计划 ↔ 执行期的出界动作守门",
+                reset = { ActivePlaybook.reset() }
+            )
+        )
 
         // ── 本地推理：native 句柄与设备画像 ───────────────────────────────
         add(
@@ -306,6 +326,16 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.workspace",
                 link = "Agent 工作区根目录（含老目录一次性迁移标记）",
                 reset = { WorkspaceStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "PitStore",
+                packageName = "com.beichen.polaris.pit",
+                link = "坑图（对话页记失败位置、设置页展示与清空）。两处必须看到同一份内存快照：" +
+                    "PitBook 是「整表读入 + 整表写回」，两个实例时用户点了「忘掉」，下一次记坑" +
+                    "会把旧表整份写回——清了没用，且不报错",
+                reset = { PitStore.reset() }
             )
         )
         add(

@@ -1,6 +1,7 @@
 package com.beichen.polaris.ui
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AdsClick
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Build
@@ -61,6 +62,13 @@ enum class AppDest(
     WORKFLOW("workflow", "定时任务", "定时任务", Icons.Outlined.Schedule),
     LOGS("logs", "运行日志", "运行日志", Icons.Outlined.Description),
     MEMORY("memory", "记忆库", "记忆库", Icons.Outlined.Storage),
+    /**
+     * 坑图（§11.21.2）：用户能看到「我最常踩哪些坑」。
+     *
+     * 不进抽屉：它不是日常入口，而是「感觉它老出错」时才来看的一页，
+     * 与存储明细、运行日志同类——排查页，不是工作页。
+     */
+    PITS("pits", "踩过的坑", "踩过的坑", Icons.Outlined.AdsClick),
     PROMPTS("prompts", "提示词库", "提示词库", Icons.Outlined.AutoAwesome),
     BOOKMARKS("bookmarks", "收藏", "收藏", Icons.Outlined.Bookmark),
     /** W-69：全部对话——抽屉只留最近 8 条，旧的按标题找不到了，补一个完整列表页。 */

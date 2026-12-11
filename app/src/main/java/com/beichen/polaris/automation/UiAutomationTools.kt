@@ -5,6 +5,9 @@ import com.beichen.polaris.automation.shizuku.ShizukuShell
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.AgentTool
 import com.beichen.polaris.core.agent.OcrPseudoTree
+import com.beichen.polaris.core.agent.SelfWindow
+import com.beichen.polaris.core.hand.HandAction
+import com.beichen.polaris.core.hand.ShellCommand
 import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
 import kotlinx.coroutines.CancellationException
@@ -27,6 +30,15 @@ import kotlinx.serialization.json.jsonPrimitive
  * T03：readOnly 标注——ui_tree 只读；ui_tap/ui_long_press/ui_swipe/ui_input/ui_key/ui_click
  * 均为写操作（真实改变屏幕状态），含任一写操作的批次整批串行。
  */
+
+/**
+ * 自身包名：无障碍在线时用服务真实包名；走调试通道时服务恰好不在线，退回常量。
+ *
+ * 常量与 `applicationId` 一致，且本项目刻意不区分 debug 包名（见 app/build.gradle 注释），
+ * 所以这条兜底在两种变体上都成立。
+ */
+private fun ownPackageName(): String =
+    AutomationBridge.service?.packageName ?: SelfWindow.FALLBACK_OWN_PACKAGE
 
 private fun notReady(): ToolResult =
     ToolResult.fail(
@@ -62,10 +74,14 @@ private suspend fun runOnService(
     failMsg: String,
     hint: String,
     /**
-     * W-18：无障碍不可用时的兜底命令（走 Shizuku 的 `input`，shell uid 2000）。
-     * null = 该动作没有兜底（如 ui_tree/ui_click 需要读取界面结构，input 做不到）。
+     * 这个工具要做的事，用 [HandAction] 表达。
+     *
+     * 工具不再自己拼 input 命令（例如 `input tap x y`）：那会把「这只手支持哪些动作」散在 5 个文件里，
+     * 而且将来加第三种手（AppFunction）时，每个 lambda 都要再改一次。
+     * 命令怎么生成由 [ShellCommand] 一处回答；null/做不了的动作它会返回 null，
+     * 这里据此回落到原来的失败提示（**做不到就如实失败**，不发注定无效的命令）。
      */
-    shizukuCommand: (() -> String)? = null,
+    action: HandAction? = null,
     /**
      * 动作回执（2026-11-18）：执行后等界面变化，没变就把结果码降级为 `<okCode>_no_effect`。
      *
@@ -78,9 +94,12 @@ private suspend fun runOnService(
     expectScreenChange: Boolean = true,
     block: suspend (AgentAccessibilityService) -> Boolean
 ): ToolResult {
+    // 审批层已经用旧文本判过高危（读在 execute 之前），这里可以安全作废：
+    // 动作之后屏幕变了，同一份文本不能再拿去判下一次点击。
+    UiScreenText.invalidate()
     val svc = AutomationBridge.service
     if (!AutomationBridge.isReady() || svc == null) {
-        return shizukuFallback(shizukuCommand, okCode, okMsg) ?: notReady()
+        return shizukuFallback(action, okCode, okMsg) ?: notReady()
     }
     return try {
         var ok = false
@@ -97,7 +116,7 @@ private suspend fun runOnService(
             }
         }
         when {
-            !ok -> shizukuFallback(shizukuCommand, okCode, okMsg)
+            !ok -> shizukuFallback(action, okCode, okMsg)
                 ?: ToolResult.fail(code = failCode, message = failMsg, hint = hint)
             changed -> ToolResult.ok(code = okCode, message = okMsg)
             else -> ToolResult.ok(
@@ -111,7 +130,7 @@ private suspend fun runOnService(
         // shizukuFallback**——取消之后还去动设备，比假失败更糟（见 AppControlTools 的 W-7 F1）。
         throw c
     } catch (e: Exception) {
-        shizukuFallback(shizukuCommand, okCode, okMsg)
+        shizukuFallback(action, okCode, okMsg)
             ?: ToolResult.fail(
                 code = "exception",
                 message = "执行异常：${e.message}",
@@ -130,13 +149,12 @@ private suspend fun runOnService(
  * @return 成功返回结果；通道不可用或命令失败返回 null（调用方回落原错误）
  */
 private suspend fun shizukuFallback(
-    command: (() -> String)?,
+    action: HandAction?,
     okCode: String,
     okMsg: String
 ): ToolResult? {
-    if (command == null) return null
+    val cmd = action?.let { ShellCommand.of(it) } ?: return null
     if (ShizukuShell.status() != ShizukuShell.Status.READY) return null
-    val cmd = command()
     val result = withContext(Dispatchers.IO) { ShizukuShell.exec(cmd) }
     return if (result.ok) {
         AgentLogger.i("UiAutomation", "无障碍不可用，已走调试通道：$cmd")
@@ -147,16 +165,15 @@ private suspend fun shizukuFallback(
 }
 
 /**
- * `input text` 的转义（W-18，纯函数）：空格固定转 `%s`（input 命令的约定），
- * 单引号/反斜杠按 shell 单引号规则处理，保证文本原样送进输入框。
+ * 这段文本抛开无障碍、单靠调试通道送不送得进去（总表 §5.2）。
+ *
+ * 直接问「命令长什么样」而不是自己写一遍字符集：白名单只有
+ * `HandRouter.isShellTypeable` 一份，包装只有 `ShellCommand.of` 一处。
+ * 两处各写一遍就会漂移，而 `input text 你好` 的表现是**静默不输入**、不是报错，
+ * 漂移之后没人会发现。
  */
-internal fun escapeInputText(raw: String): String {
-    val escaped = raw
-        .replace("\\", "\\\\")
-        .replace("'", "'\\''")
-        .replace(" ", "%s")
-    return "'$escaped'"
-}
+private fun shellCanTypeInput(text: String): Boolean =
+    ShellCommand.of(HandAction.TypeText(text)) != null
 
 private fun intArg(args: JsonObject, key: String): Int? =
     args[key]?.primOrNull()?.contentOrNull?.toIntOrNull()
@@ -224,6 +241,13 @@ private suspend fun readPseudoTree(service: AgentAccessibilityService): ToolResu
     val cost = android.os.SystemClock.elapsedRealtime() - started
     AgentLogger.i("UiTree", "无障碍树无有效节点，已降级为 OCR 伪树：${pseudo.kept} 条，耗时 ${cost}ms")
 
+    // 审批层判高危读的是 UiScreenText 的缓存（`ui_tap` 只有坐标，看不出点的是什么）。
+    // 上面 `remember(snap.json)` 写进去的是**空树**——`kept == 0` 才会走到这里。
+    // 不回写这一份，判定就读到 0 字，第 2 档按「看不见」处理，于是**每次点击都弹窗**：
+    // 真机 MEIZU 20 上无障碍树常年 0 节点，全靠 OCR，症状就是「第 2 档和每点必问没区别」。
+    // 伪树字段与真树一致（text/desc），extract 抽得出来。
+    UiScreenText.remember(pseudo.json)
+
     val msg = buildString {
         append("无障碍树里没有有效节点（典型于自绘界面：小程序 / Flutter / 游戏 / RN 页面），")
         append("已改用截图 OCR 生成伪结构：${pseudo.kept} 条文字，bounds 是文字框（单位与 ui_tap 一致，像素）。")
@@ -275,6 +299,9 @@ class UiTreeTool : AgentTool {
     override val needsApproval = true
 
     override suspend fun execute(args: JsonObject): ToolResult {
+        // App 级隐身（2026-12-02）：银行 / 支付 / 密码类应用里，整屏文本不给模型。
+        // 放在最前面：调试通道（uiautomator dump）返回的也是同一屏内容，不能绕。
+        SensitiveScreenGuard.blockIfSensitive(name)?.let { return it }
         val svc = AutomationBridge.service
         if (!AutomationBridge.isReady() || svc == null) {
             // W-50：无障碍不可用时改走调试通道（uiautomator dump）。
@@ -290,18 +317,32 @@ class UiTreeTool : AgentTool {
                         "② 到「权限中心 → 调试通道」完成一次 Shizuku 授权（需已装 Shizuku）；" +
                         "③ 到「设置 → 调试通道」用配对码连一次无线调试（不需要装任何 App）。"
                 )
+            // §7 第 4 条：调试通道也会把北辰自己的界面 dump 出来，同口径拦掉。
+            if (SelfWindow.isSelf(tree.rootPackage, ownPackageName())) {
+                return ToolResult.ok(code = SelfWindow.CODE, message = SelfWindow.message(), data = "[]")
+            }
             return ToolResult.ok(
                 code = "ui_tree_ok_via_debug",
                 message = "已通过「${tree.channelLabel}」读取界面结构（${tree.json().length} 字符，保留 ${tree.kept} 个有效节点" +
                     (if (tree.filtered > 0) "，已过滤 ${tree.filtered} 个纯容器节点" else "") +
                     "）。该通道基于 uiautomator dump，比无障碍慢 1~2 秒；操作后请重新读取。",
                 data = tree.json()
-            )
+            ).also { UiScreenText.remember(tree.json()) }
         }
         return try {
             // W-7 P1-1：用带陈旧窗口防护的新版抓取——刚切换窗口时根节点可能没跟上，
             // 会自动轮询等待（≤1.5s），避免模型拿到 [] 或 AgentKit 自己的界面。
             val snap = withContext(Dispatchers.Main) { svc.getFreshUiTreeSnapshot() }
+            // §7 第 4 条：前台是北辰自己（用户刚在对话页说完话、还没切到目标应用时就调用
+            // ui_tree），返回的整棵树都是我们自己的按钮。模型会照着点「新建对话」之类，
+            // 而且它拿到的是**一份看起来完全正常的树**，不会察觉页面错了。
+            // 这里不给节点，只给一句明确的下一步（ui_launch 目标应用）。
+            if (SelfWindow.isSelf(snap.rootPackage, svc.packageName)) {
+                return ToolResult.ok(code = SelfWindow.CODE, message = SelfWindow.message(), data = "[]")
+            }
+            // 审批层的高危判定要读这一份文本（ui_tap 只有坐标，看不出点的是什么）。
+            // 在这里顺手缓存：模型几乎总是「先 ui_tree 再 ui_tap」，点击时就不用再读一遍。
+            UiScreenText.remember(snap.json)
             // P1-2：树里一个有效节点都没有 → 这多半是自绘界面，别再让模型「稍等重试」空转。
             // 走 OCR 兜底；兜不到（过渡态/截图不可用）就照原样返回空树提示。
             if (snap.kept == 0) readPseudoTree(svc)?.let { return it }
@@ -367,7 +408,7 @@ class UiTapTool : AgentTool {
             failCode = "tap_failed",
             failMsg = "点击失败（服务可能未激活或坐标无效）",
             hint = "先调 ui_tree 确认界面结构与 bounds 坐标，再用有效坐标重试。",
-            shizukuCommand = { "input tap $x $y" }
+            action = HandAction.Tap(x, y)
         ) { it.tap(x, y) }
     }
 }
@@ -404,7 +445,7 @@ class UiLongPressTool : AgentTool {
             failCode = "long_press_failed",
             failMsg = "长按失败",
             hint = "先调 ui_tree 确认 bounds 坐标后重试。",
-            shizukuCommand = { "input swipe $x $y $x $y 600" }
+            action = HandAction.LongPress(x, y, durationMs = 600)
         ) { it.longPress(x, y) }
     }
 }
@@ -461,7 +502,7 @@ class UiSwipeTool : AgentTool {
             failCode = "swipe_failed",
             failMsg = "滑动失败",
             hint = "确认坐标在屏幕范围内；可先 ui_tree 确认可滚动元素的 bounds。",
-            shizukuCommand = { "input swipe $x1 $y1 $x2 $y2 $dur" }
+            action = HandAction.Swipe(x1, y1, x2, y2, dur)
         ) { it.swipe(x1, y1, x2, y2, dur.toLong()) }
     }
 }
@@ -489,13 +530,28 @@ class UiInputTool : AgentTool {
                 message = "缺少 text",
                 hint = "ui_input 必须提供 text（要写入输入框的文本）。"
             )
+        // §5.2：中文/emoji/换行送不进 `input text`（系统静默丢弃，不报错）。
+        // 无障碍也挂着时，必须在**下发之前**拒绝——否则会退到 shell、界面没变化、
+        // 回执判 `_no_effect`，然后提示"确认目标 clickable 是否被弹窗遮挡"，
+        // 把一个"这条路根本输不了中文"的问题伪装成"你点错了"。
+        val canShellType = shellCanTypeInput(text)
+        if (!canShellType && !AutomationBridge.isReady()) {
+            return ToolResult.fail(
+                code = "input_needs_accessibility",
+                message = "这段文字只能通过无障碍输入，当前无障碍不可用",
+                hint = "调试通道的 input text 只接受 ASCII 可打印字符（中文、emoji、换行都不行），" +
+                    "所以中文无法走这条路。请到「设置 → 无障碍 → 北辰」重新开启服务后重试。"
+            )
+        }
         return runOnService(
             okCode = "input_ok",
             okMsg = "已输入文本：${text.take(60)}",
             failCode = "input_failed",
             failMsg = "输入失败（当前可能没有聚焦的输入框）",
             hint = "先 ui_tree 确认 editable 元素，或先 ui_tap 点一下输入框获取焦点后重试。",
-            shizukuCommand = { "input text ${escapeInputText(text)}" }
+            // 送不进去就没有兜底：ShellCommand 对非 ASCII 返回 null，
+            // 退化成原来的失败提示，比"发一条注定被静默丢弃的命令"诚实。
+            action = HandAction.TypeText(text)
         ) { it.inputText(text) }
     }
 }
@@ -522,21 +578,21 @@ class UiKeyTool : AgentTool {
                 message = "缺少 key",
                 hint = "ui_key 必须提供 key，取值 home/back/recent 之一。"
             )
-        // W-50：系统键同样可以走 shell（input keyevent），无障碍挂掉时不该整条失败
-        val shellKey: String? = when (key.lowercase()) {
-            "home" -> "KEYCODE_HOME"
-            "back" -> "KEYCODE_BACK"
-            "recent", "recents", "overview" -> "KEYCODE_APP_SWITCH"
-            else -> null
+        if (ShellCommand.keyCodeFor(key) == null) {
+            return ToolResult.fail(
+                code = "unknown_key",
+                message = "未知或失败的系统动作：$key",
+                hint = "key 仅支持 home/back/recent；请用受支持的取值重试。"
+            )
         }
-        val fallback: (() -> String)? = shellKey?.let { c -> { "input keyevent $c" } }
+        // W-50：系统键同样可以走 shell（input keyevent），无障碍挂掉时不该整条失败
         return runOnService(
             okCode = "key_ok",
             okMsg = "已执行系统动作：$key",
             failCode = "key_failed",
             failMsg = "未知或失败的系统动作：$key",
             hint = "key 仅支持 home/back/recent；请用受支持的取值重试。",
-            shizukuCommand = fallback
+            action = HandAction.Key(key)
         ) { it.globalAction(key) }
     }
 }

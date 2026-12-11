@@ -26,6 +26,8 @@ import com.beichen.polaris.core.runtime.AgentLoopFactory
 import com.beichen.polaris.core.runtime.AgentRuntime
 import com.beichen.polaris.core.runtime.RunSource
 import com.beichen.polaris.core.runtime.RuntimeSessions
+import com.beichen.polaris.pit.PitStore
+import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.agent.TurnObservers
 import com.beichen.polaris.core.agent.HistoryCompactor
 import com.beichen.polaris.core.agent.toPriorTurn
@@ -34,7 +36,6 @@ import com.beichen.polaris.core.capability.ToolActivationStore
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.StartupMark
 import com.beichen.polaris.core.agent.ConnectivityNetworkRecoveryWaiter
-import com.beichen.polaris.core.ConfigSanitizer
 import com.beichen.polaris.core.ConfigStore
 import com.beichen.polaris.core.CompletionNotifier
 import com.beichen.polaris.core.Consent
@@ -42,8 +43,6 @@ import com.beichen.polaris.core.ConversationRecord
 import com.beichen.polaris.core.DraftStore
 import com.beichen.polaris.core.PromptDeleteResult
 import com.beichen.polaris.core.llm.ProviderCatalog
-import com.beichen.polaris.core.llm.objOrNull
-import com.beichen.polaris.core.llm.primOrNull
 import com.beichen.polaris.core.llm.runCancellable
 import com.beichen.polaris.core.PromptItem
 import com.beichen.polaris.core.PromptStore
@@ -56,11 +55,10 @@ import com.beichen.polaris.core.ConversationSummary
 import com.beichen.polaris.core.ModelProfile
 import com.beichen.polaris.core.AssistantMessage
 import com.beichen.polaris.core.ChatMessage
-import com.beichen.polaris.core.LlmHttpException
 import com.beichen.polaris.core.LLMClient
-import com.beichen.polaris.core.LLMConfig
 import com.beichen.polaris.core.SystemMessage
 import com.beichen.polaris.core.ProviderManager
+import com.beichen.polaris.core.llm.ErrorText
 import com.beichen.polaris.core.llm.KeyPoolRuntime
 import com.beichen.polaris.core.llm.KeyPoolStore
 import com.beichen.polaris.core.AgentEvent
@@ -85,23 +83,16 @@ import com.beichen.polaris.skill.JsEngine
 import com.beichen.polaris.skill.ModelConfig
 import com.beichen.polaris.skill.RhinoJsEngine
 import com.beichen.polaris.skill.SkillExecutor
-import com.beichen.polaris.skill.SkillDeclarations
 import com.beichen.polaris.skill.SkillLoader
-import com.beichen.polaris.skill.ImportedSkillRepository
-import com.beichen.polaris.skill.SkillManifest
-import com.beichen.polaris.skill.SkillPackage
 import com.beichen.polaris.core.job.JobNotifier
 import com.beichen.polaris.core.job.JobRunner
 import com.beichen.polaris.core.job.JobStore
 import com.beichen.polaris.tools.LoadSkillLogic
 import java.io.IOException
 import okhttp3.Request
-import com.beichen.polaris.skill.CapabilityRegistry
-import com.beichen.polaris.skill.policyFor
 import com.beichen.polaris.skill.market.MarketInstallPreview
 import com.beichen.polaris.skill.market.MarketSource
 import com.beichen.polaris.skill.market.MarketUiItem
-import com.beichen.polaris.skill.checkCapabilityGate
 import com.beichen.polaris.memory.MemoryItem
 import com.beichen.polaris.audio.AudioGraph
 import com.beichen.polaris.core.voice.Activity
@@ -141,9 +132,8 @@ import com.beichen.polaris.core.workspace.FileBackupStoreFactory
 import com.beichen.polaris.core.workspace.WorkspacePaths
 import com.beichen.polaris.core.workspace.WorkspaceStore
 import com.beichen.polaris.core.agent.TodoStore
-import com.beichen.polaris.core.mcp.ClientMcpToolLoader
 import com.beichen.polaris.core.mcp.McpServerStore
-import com.beichen.polaris.core.mcp.McpToolBinder
+import com.beichen.polaris.mcp.McpToolsController
 import com.beichen.polaris.workflow.Workflow
 import com.beichen.polaris.workflow.WorkflowScheduler
 import com.beichen.polaris.workflow.WorkflowStore
@@ -170,19 +160,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
 import java.io.File
-import java.util.UUID
 
 /** `SkillUiInfo` / `SkillToolInfo` 已搬到 SkillUi.kt（纯数据，不必占这个冻结文件的行数）。 */
 
@@ -193,13 +178,6 @@ import java.util.UUID
  * UI 与业务的唯一桥梁：持有注册表、Agent 循环与配置，对外只暴露 StateFlow。
  * 业务规则（工具注册、循环策略、Skill 接入）都在这里组装，Compose 只负责渲染。
  */
-
-
-/** W-14：单台 MCP 服务器最多接入的工具数（工具描述要进系统提示，不能无限扩张）。 */
-private const val MCP_MAX_TOOLS_PER_SERVER = 30
-
-/** W-14：全部 MCP 服务器合计的工具上限（超出部分不注册，日志会记录实际接入数）。 */
-private const val MCP_MAX_TOOLS_TOTAL = 60
 
 /** W-28：@提及文件的单文件/总量上限（字符）。 */
 private const val MENTION_PER_FILE_LIMIT = 8_000
@@ -441,30 +419,32 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 当前设备上下文快照（L4 主动感知）：供自动化页展示 Agent 实时感知到的手机状态。 */
     override val deviceContext: StateFlow<DeviceContext> get() = permissionFacade.deviceContext
 
-    /** 导入技能仓库（L7）：从 URL / 本机 zip / 内置示例导入到 filesDir/skills/imported。 */
-    private val importRepo = ImportedSkillRepository(app)
+    /* ------------------- L7/L5 技能库（第六批拆出 SkillController） ------------------- */
 
-    /** 已导入技能 id 集合：用于按来源路由资源配置（imported 读 filesDir，否则读 assets）。 */
-    private var importedIds: Set<String> = emptySet()
+    /**
+     * 技能库整块搬进 [SkillController]：装载（assets + filesDir）、导入/卸载/脚本授权、
+     * 技能中心要的 [skillInfos] 与 [importStatus]，都在那边。这里只留 override 转发。
+     *
+     * 注 [fetchPackage] 而不是把市场传进来：URL 取包必须走市场那条（协议白名单 +
+     * 8MB 上限 + 超时），而市场装完插件又要回调技能刷新——两边直接互持就成环。
+     * 两个回调把环断开，且「谁依赖谁」在签名上一眼可见。
+     *
+     * lambda 在**调用时**才求值，那时 `market` 早已初始化（它声明在本字段之后），
+     * 没有初始化顺序问题；这一点与 11-09 那次 NPE（facade 早于字段就绪）的区别是
+     * 这里没有协程在构造期间抢跑。
+     */
+    private val skillsCtl = SkillController(
+        app = app,
+        scope = viewModelScope,
+        fetchPackage = { url -> market.fetchPackage(url) },
+        startup = startup,
+    )
 
-    /** 技能快照 = 内置（assets）+ 已导入（filesDir），随导入/卸载/授权动态刷新。 */
-    private var skillsSnapshot: List<SkillManifest> = buildInitialSkills()
+    /** 技能中心卡片（含 L5 安全策略摘要）。 */
+    override val skillInfos: StateFlow<List<SkillUiInfo>> get() = skillsCtl.skillInfos
 
-    /** 首次构建技能列表：合并 assets 内置技能与 filesDir 已导入技能。 */
-    private fun buildInitialSkills(): List<SkillManifest> {
-        startup.mark("fields") // 口径：切掉 368~552 行的字段初始化，别把它算进「技能装载」
-        val imported = importRepo.loadImported(app)
-        importedIds = imported.map { it.id }.toSet()
-        return (SkillLoader.loadAll(app) + imported).also { startup.mark("skills") }
-    }
-
-    /** UI 用技能信息（含安全策略摘要）：让 L5 全局能力门「看得见」。 */
-    private val _skillInfos = MutableStateFlow(computeSkillInfos())
-    override val skillInfos: StateFlow<List<SkillUiInfo>> = _skillInfos.asStateFlow()
-
-    /** 导入/卸载操作的状态提示（Toast 式文本）；reload 不改变它（保留上次提示）。 */
-    private val _importStatus = MutableStateFlow<String?>(null)
-    override val importStatus: StateFlow<String?> = _importStatus.asStateFlow()
+    /** 导入/卸载的一次性提示；reload 不清它。 */
+    override val importStatus: StateFlow<String?> get() = skillsCtl.importStatus
 
     /* ------------------------- W-48 插件市场（3.1 拆出 MarketFacade） ------------------------- */
 
@@ -473,10 +453,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      * （刷新/增删源/装/卸）都在那边，这里只留 override 转发——契约一行没动，
      * 页面拿到的仍是同一个接口。
      *
-     * 与 VM 的全部接触面就三个注入点：已装列表（importRepo）、装/卸后刷新技能快照
-     * （::reloadSkills）、协程作用域。市场不知道会话与工具表的存在。
+     * 与 VM 的全部接触面就三个注入点：已装列表（技能库的仓库实例，同一个对象）、
+     * 装/卸后刷新技能快照（skillsCtl.reload）、协程作用域。
      */
-    private val market = MarketFacade(app, importRepo, viewModelScope, ::reloadSkills, startup)
+    private val market: MarketFacade = MarketFacade(app, skillsCtl.importRepo, viewModelScope, skillsCtl::reload, startup)
 
     /** 已配置的市场源（含顺序即用户添加顺序）。 */
     override val marketSources: StateFlow<List<MarketSource>> get() = market.marketSources
@@ -517,29 +497,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 卸载一个已装插件（只删本地目录，市场列表保留该条目）。 */
     override fun uninstallMarketPlugin(id: String) = market.uninstallMarketPlugin(id)
 
-    /** 由 skillsSnapshot 计算技能中心卡片数据（L5 安全策略摘要）。 */
-    private fun computeSkillInfos(): List<SkillUiInfo> = skillsSnapshot.map { sk ->
-        val policy = policyFor(sk.trust)
-        SkillUiInfo(
-            id = sk.id,
-            name = sk.name,
-            description = sk.description ?: "",
-            trust = sk.trust,
-            isImported = sk.id in importedIds,
-            isScript = sk.entry != null,
-            allowScript = policy.allowScript,
-            maxCapability = policy.maxCapability.name,
-            tools = sk.tools.map { t ->
-                SkillToolInfo(
-                    name = t,
-                    capability = CapabilityRegistry.cap(t).name,
-                    allowed = checkCapabilityGate(t, sk.trust) == null
-                )
-            },
-            declaration = SkillDeclarations.of(sk.net_hosts, sk.entry, sk.tools)
-        )
-    }
-
     /** L8 运行日志落盘目录：filesDir/logs/agent-<yyyyMMdd>.log（core 内部异步写盘）。 */
     private val logDir = File(app.filesDir, "logs")
 
@@ -568,7 +525,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         context = app,
         scope = viewModelScope,
         switchToLocalProvider = ::useLocalProvider,
-        onStatus = { _importStatus.value = it },
+        onStatus = { skillsCtl.setStatus(it) },
     )
 
     /** 连接测试与日志要读这两个，故保留同名只读视图，避免把存储细节再抄一遍。 */
@@ -627,7 +584,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      * 留着无害（本地客户端不读），且让「本地 ⇄ 云端」切换可逆。
      */
     private fun useLocalProvider() {
-        val current = _config.value
+        val current = modelCtl.config.value
         if (current.providerId == ProviderCatalog.STYLE_LOCAL_LLAMA) return
         updateConfig(current.copy(providerId = ProviderCatalog.STYLE_LOCAL_LLAMA))
         AgentLogger.i(
@@ -731,12 +688,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** MCP 服务器清单（W-14）：对话启动后按 enabled 列表批量连接并注册工具。 */
     private val mcpServerStore = McpServerStore(app)
 
-    /**
-     * MCP 注册完成信号（W-19）：启动是异步的，首条消息若抢在注册前发出，
-     * 模型会看不到这些工具。send() 最多等 8 秒，超时照常跑（不卡用户）。
-     */
-    private val mcpReady = CompletableDeferred<Unit>()
-
     /** 任务清单存储（W-14）：按会话隔离。 */
     private val todoStore = TodoStore(File(app.filesDir, "todos.json"))
 
@@ -812,12 +763,15 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         )
     )
 
-    /** R-07：MCP 工具同步器（可回卷）。必须声明在 [registry] 之后：属性按声明序初始化。 */
-    private val mcpBinder = McpToolBinder(
+    /**
+     * R-07：MCP 工具同步与「首条消息等待」闸门。必须声明在 [registry] 之后：
+     * 属性按声明序初始化。同步语义、异步时机、超时放行都在 [McpToolsController] 里。
+     */
+    private val mcpTools = McpToolsController(
+        scope = viewModelScope,
         registry = registry,
-        loader = ClientMcpToolLoader(),
-        maxToolsPerServer = MCP_MAX_TOOLS_PER_SERVER,
-        maxToolsTotal = MCP_MAX_TOOLS_TOTAL
+        loadServers = { mcpServerStore.load() },
+        log = { AgentLogger.i("MCP", it) }
     )
 
     /** JS 执行引擎（Rhino，纯 Java 无需 NDK）；初始化失败则降级为仅 prompt 形态。 */
@@ -828,8 +782,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         registry = registry,
         workspace = workspace,
         jsEngine = jsEngine,
-        readBody = { sk -> if (sk.id in importedIds) SkillLoader.readImportedBody(app, sk) else SkillLoader.readSkillBody(app, sk) },
-        readEntry = { sk -> if (sk.id in importedIds) SkillLoader.readImportedEntry(app, sk) else SkillLoader.readEntry(app, sk) }
+        readBody = { sk -> if (sk.id in skillsCtl.importedIds()) SkillLoader.readImportedBody(app, sk) else SkillLoader.readSkillBody(app, sk) },
+        readEntry = { sk -> if (sk.id in skillsCtl.importedIds()) SkillLoader.readImportedEntry(app, sk) else SkillLoader.readEntry(app, sk) }
     )
 
     init {
@@ -859,13 +813,13 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // （技能脚本通过它调工具），所以不可能和 52 个内建工具一起注册。
         ToolAssembler.attachSkillTools(
             registry,
-            skills = { skillsSnapshot },
+            skills = { skillsCtl.snapshot() },
             executor = skillExecutor,
             download = { url -> downloadSkillZip(url) },
-            install = { bytes -> importRepo.installZip(bytes) },
-            uninstall = { id -> importRepo.uninstall(id) },
-            importedIds = { importedIds },
-            onChanged = { reloadSkills() },
+            install = { bytes -> skillsCtl.install(bytes) },
+            uninstall = { id -> skillsCtl.removeInstalled(id) },
+            importedIds = { skillsCtl.importedIds() },
+            onChanged = { skillsCtl.reload() },
         )
         // 同步总开关到桥；并把服务连接变化回写到 UI 状态流
         AutomationBridge.enabled = automationPrefs.enabled
@@ -968,7 +922,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         scope = viewModelScope,
         onCancelGeneration = { runtime.cancel(RuntimeSessions.UI_MAIN) },
         activeId = { _activeConversationId.value },
-        onStarted = { _truncationNotice.value = null },
+        onStarted = {
+            _truncationNotice.value = null
+            receipt.begin()
+        },
         onSettling = { owner -> projection.settleInterrupted(owner) },
         onFinished = { rebuildMessages ->
             // Phase 2 DoD③：兜底清「正在恢复」——重试收尾事件之外的最后一道保险
@@ -996,37 +953,13 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         lock = msgLock,
         onHistoryTruncated = { dropped -> noticeHistoryTruncated(dropped) },
         // W-RT7：延迟求值——投影是长生命周期单例，模型却可能在会话中途切换。
-        currentModelId = { currentModelLabel() },
+        currentModelId = { modelCtl.currentModel() },
     )
     override val messages: StateFlow<List<UiItem>> = projection.items
 
-    /**
-     * W-RT7：这条回答该记成哪个模型。
-     *
-     * 本地推理统一记 `local-llama`：它在价格表里是 0，而且不会因为本地模型文件名
-     * 恰好含 "gpt-4" 之类被云端价格表误命中——那种误算比不显示更糟。
-     */
-    private fun currentModelLabel(): String =
-        if (_config.value.providerId == "local-llama") "local-llama" else _config.value.model
 
-    /**
-     * W-RT7：当前会话的费用下钻（按模型聚合，参考价）。
-     *
-     * 纯展示用即时计算：消息就在内存里，遍历一次的开销可以忽略，
-     * 不落盘也不缓存——缓存反而会在「切会话 / 删消息」后给出过期数字。
-     */
-    override fun costDrillDown(): List<ModelPricing.ModelCost> =
-        ModelPricing.drillDown(
-            messages.value.mapNotNull { item ->
-                (item as? UiItem.Assistant)?.usage?.let { usage ->
-                    ModelPricing.UsageEntry(
-                        modelId = item.modelId,
-                        promptTokens = usage.promptTokens,
-                        completionTokens = usage.completionTokens
-                    )
-                }
-            }
-        )
+    /** W-RT7：当前会话的费用下钻，逻辑见 [ReceiptFacade.costDrillDown]。 */
+    override fun costDrillDown(): List<ModelPricing.ModelCost> = receipt.costDrillDown(messages.value)
 
     // —— 3.1 第三批：设置开关 / 聊天外观 —— 实现见 SettingsFacade / AppearanceFacade ——
 
@@ -1065,35 +998,18 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun setChatBackgroundAlpha(alpha: Float) = appearanceFacade.setChatBackgroundAlpha(alpha)
 
     // —— 功能二：多模型配置（用户真机录屏反馈：「别人的模型可以搞好几个，你就只能搞一个」）——
-    // _profiles = 全部档案，_activeProfileId = 当前生效档案；config 同名同型保留
-    // （= active profile 的 config），现有消费者（对话页 / 401 气泡 / 测试连接）零改动
-    private val _profiles = MutableStateFlow(configStore.loadProfiles())
-    private val _activeProfileId = MutableStateFlow(configStore.loadActiveId().orEmpty())
-
-    /**
-     * 取出当前生效配置；顺带做两道兜底（profiles 为空 / activeId 失效），
-     * 保证 [config] 永远有值——老消费者零改动。
-     */
-    private fun ensureActiveConfig(): ModelConfig {
-        if (_profiles.value.isEmpty()) {
-            // 极端：profiles_json 损坏成空数组——建默认配置落盘，App 继续可用
-            val id = UUID.randomUUID().toString()
-            val profile = ModelProfile(id, "默认配置", ModelConfig())
-            _profiles.value = listOf(profile)
-            _activeProfileId.value = id
-            configStore.saveProfiles(_profiles.value, id)
-            return profile.config
-        }
-        val active = _profiles.value.firstOrNull { it.id == _activeProfileId.value }
-            ?: _profiles.value.first()
-        // activeId 指向不存在的档案（数据漂移）：回退第一个并纠正内存态
-        if (active.id != _activeProfileId.value) _activeProfileId.value = active.id
-        return active.config
-    }
-
-    /** 当前模型配置（已落盘，UI 直接消费）；= 当前生效 profile 的 config。 */
-    private val _config = MutableStateFlow(ensureActiveConfig())
-    override val config: StateFlow<ModelConfig> = _config.asStateFlow()
+    // 档案表 / 当前生效配置 / 造客户端整块在 ModelConfigController；这里只转发。
+    // 依赖全部走 lambda：providerManager 与 keyPool 声明在本段之后，构造期求值会拿到 null。
+    private val modelCtl = ModelConfigController(
+        loadProfiles = { configStore.loadProfiles() },
+        loadActiveId = { configStore.loadActiveId() },
+        saveProfiles = { list: List<ModelProfile>, id: String -> configStore.saveProfiles(list, id) },
+        provider = { id, cfg -> providerManager.create(id, cfg) },
+        beforeBuild = { refreshKeyPool() },
+        taskProfileId = { settingsFacade.taskProfileId.value },
+        log = { AgentLogger.i("Chat", it) }
+    )
+    override val config: StateFlow<ModelConfig> get() = modelCtl.config
 
     /**
      * 「当前配置足以开始对话」——**唯一真源**。
@@ -1106,11 +1022,11 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      * 初值同步算一次（不走默认 false），否则首帧会闪一下「模型未配置」。
      */
     override val modelReady: StateFlow<Boolean> =
-        combine(_config, localActive) { cfg, local -> readyOf(cfg, local) }
+        combine(modelCtl.config, localActive) { cfg, local -> readyOf(cfg, local) }
             .stateIn(
                 viewModelScope,
                 SharingStarted.Eagerly,
-                readyOf(_config.value, localActive.value)
+                readyOf(modelCtl.config.value, localActive.value)
             )
 
     private fun readyOf(cfg: ModelConfig, localModel: String): Boolean =
@@ -1121,10 +1037,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         }
 
     /** 全部模型配置档案（配置页切换条消费）。 */
-    override val profiles: StateFlow<List<ModelProfile>> = _profiles.asStateFlow()
+    override val profiles: StateFlow<List<ModelProfile>> get() = modelCtl.profiles
 
     /** 当前生效档案 id（配置页高亮 + 编辑器语义锚点）。 */
-    override val activeProfileId: StateFlow<String> = _activeProfileId.asStateFlow()
+    override val activeProfileId: StateFlow<String> get() = modelCtl.activeProfileId
 
     /** 「测试连接」结果流（3.1 第五批拆出，状态在 [ConnectionProbe]）。 */
     override val testResult: StateFlow<TestResult?> get() = connectionProbe.result
@@ -1274,7 +1190,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         viewModelScope.launch(Dispatchers.IO) {
             val candidates = MemoryAutoCapture.extract(userText)
             if (candidates.isEmpty()) return@launch
-            val existing = memoryStore.snapshot().map { it.content }
+            val existing = memoryStore.activeContents()
             var added = 0
             candidates.forEach { c ->
                 if (MemoryAutoCapture.isDuplicate(c.content, existing)) return@forEach
@@ -1290,29 +1206,11 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     }
 
     /**
-     * R-07：把 MCP 配置的现状同步进工具表——新增的装上，被停用/删除的撤掉，改地址的重连。
-     * 同步语义（该撤谁）在 `McpToolSync.kt`，那边是纯函数、有行为断言；这里只负责读配置 +
-     * 起协程 + 记一条日志。异步且失败不抛：服务器挂了不能让 App 启动失败。
-     * 每台最多 [MCP_MAX_TOOLS_PER_SERVER] 个、总量 [MCP_MAX_TOOLS_TOTAL] 个（工具描述要进
-     * 系统提示）；只连 enabled 的服务器。调用时机：启动一次 + MCP 页增删改后回调一次；
-     * binder 内有互斥锁，重复调用幂等。
+     * R-07：把 MCP 配置的现状同步进工具表。调用时机：启动一次 + MCP 页增删改后回调一次。
+     * 异步、失败不抛、重复调用幂等——细节见 [McpToolsController.refresh]。
      */
     fun refreshMcpTools() {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val servers = runCatching { mcpServerStore.load() }.getOrDefault(emptyList())
-                val r = mcpBinder.sync(servers)
-                if (r.installed > 0 || r.revoked > 0 || r.failed.isNotEmpty()) {
-                    AgentLogger.i(
-                        "MCP",
-                        "工具同步：+${r.installed} -${r.revoked}，在用 ${r.total}，失败 ${r.failed.size}"
-                    )
-                }
-            } finally {
-                // 无论成功/失败/没配置，都要放行首条消息的等待
-                if (!mcpReady.isCompleted) mcpReady.complete(Unit)
-            }
-        }
+        mcpTools.refresh()
     }
 
     /**
@@ -1389,7 +1287,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                         history.filterIsInstance<AssistantMessage>().map { it.usage }
                     ),
                     // W-RT7：重生成可能换了模型，归属按完成时的当前模型记
-                    modelId = currentModelLabel(), synthetic = final.isBlank()
+                    modelId = modelCtl.currentModel(), synthetic = final.isBlank()
                 )
                 // hotfix30：变体落盘按 owner（切走期间 regenerate 的后台结果仍写回原会话）
                 conversationStore.appendVariant(
@@ -1481,26 +1379,24 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      */
     private suspend fun requestApproval(toolName: String, args: JsonObject): Boolean? = approvalMutex.withLock {
         // W-36/R-08：按「同类操作」放行而非工具名；shell 再看命令内容——不可逆命令永不记忆。
-        val group = ApprovalGrouping.groupOf(toolName)
-        // P1-②：本回合读过私有内容之后，外发就不再是「同类操作」。
-        // 守卫链不敢再拦一次（会连弹两个框），所以把事实交给审批层：三档一律回到
-        // 「每次问」且不可记忆，连 AUTO 档的会话白名单也不放行。
-        // 2026-11-18：组集合含 GROUP_GIT_WRITE——`github_commit` 也可记忆，详见
-        // ApprovalScope.EGRESS_GROUPS。
-        // 2026-11-19：判定与降级收进 ApprovalScope（isEgressTurn / effectiveGrant），
-        // 纯函数、有 JUnit 与变异钉着；此前这段逻辑只存在于这里，JVM 测不到。
-        val egressNow = ApprovalScope.isEgressTurn(toolName, egressGuard.taintedNow)
-        val grant = ApprovalScope.effectiveGrant(toolName, args, egressGuard.taintedNow)
-        // W-RT3：档位判定统一走 ApprovalTier——「逐步确认」连会话白名单也失效；
-        // 「全自动」对低风险组（界面操作 / 截图 / 朗读通知 / 文件写入）免弹窗，
-        // 高风险组（应用装卸 / GitHub 提交 / shell）维持原判。
-        // 注意传的是**归组键**而不是 grant.key：shell 的 key 可能带命令前缀，
-        // 拿 key 去比集合永远不等，看着「更安全」，实际是让 AUTO 档对 shell 完全失效、
-        // 而对其它组又碰巧对——那种「碰巧对」最难查。
+        var group = ApprovalGrouping.groupOf(toolName)
+        // 第 1、2 档的「危险必问」：判据与文案都在 ApprovalDangerStep 里（同源）。
+        // 命中即升到界面高危档——它永不可记忆，所以「不再询问界面点击」盖不住它。
         val mode = settingsFacade.approvalTier.value
+        val dangerWord = ApprovalDangerStep.detect(mode, toolName, args)
+        if (dangerWord != null) group = ApprovalGrouping.GROUP_UI_DESTRUCTIVE
+        // P1-②：本回合读过私有内容之后，外发就不再是「同类操作」——三档一律回到
+        // 「每次问」且不可记忆，连 AUTO 档的会话白名单也不放行。
+        // 沿革与组集合见 ApprovalScope（isEgressTurn / EGRESS_GROUPS / effectiveGrant）。
+        val egressNow = ApprovalScope.isEgressTurn(toolName, egressGuard.taintedNow)
+        // 高危判定与 egress 判定必须同源：`of()` 拿到同一个 dangerWord，才返回不可记忆的 grant。
+        val grant = ApprovalScope.effectiveGrant(toolName, args, egressGuard.taintedNow, dangerousUi = dangerWord != null)
+        // W-RT3：档位判定统一走 ApprovalTier——「逐步确认」连会话白名单也失效；
+        // 「智能审核」只放低风险组，「完全放权」只留不可记忆的那几类（删文件/提权）。
+        // 传的是**归组键**而不是 grant.key：shell 的 key 可能带命令前缀，拿 key 去比永远不等。
         // egressNow 时绕过全部免打扰通道：档位、会话白名单、截图回合缓存都不算数。
         if (!egressNow &&
-            ApprovalTier.shouldSkipDialog(mode, group, ApprovalScope.allows(grant, sessionAllowed))
+            ApprovalTier.shouldSkipDialog(mode, group, grant.memorizable, ApprovalScope.allows(grant, sessionAllowed))
         ) {
             return@withLock true
         }
@@ -1510,12 +1406,13 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             mode != ApprovalTier.STRICT &&
             grant.key == ApprovalGrouping.GROUP_UI_SCREENSHOT && approvalTurn.screenshotApproved
         ) return@withLock true
-        if (approvalTurn.shouldSkipDialog()) {
+        // 高危动作连这条也不走：本轮上一次审批超时，不代表「这次转账也可以不问」。
+        if (dangerWord == null && approvalTurn.shouldSkipDialog()) {
             AgentLogger.w("Approval", "$toolName 跳过：本轮已有一次超时无人回应")
             return@withLock null
         }
         val deferred = CompletableDeferred<Boolean>()
-        val preview = ApprovalPreview.of(toolName, args)
+        val preview = ApprovalDangerStep.preview(dangerWord, toolName, args)
         _pendingApproval.value = ApprovalRequest(
             toolName = toolName,
             // P0-2：预览与判定同源。原来 take(500) 会砍掉命令尾部，
@@ -1610,36 +1507,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     override fun removeBackupKey(id: String) = keyPool.removeBackupKey(id)
 
-    private var lastClientSignature = "" // 「主客户端」去重键（provider|model|base）：同值不重复打
-
-    /**
-     * 主模型客户端（W-31 抽出，主循环与子代理共用）。
-     *
-     * 每次调用现建实例：Key 池、自定义头/体、档案切换都即时生效，
-     * 不缓存旧 client（缓存会让「改了 Key 但还用旧的」这种问题复现）。
-     */
-    private fun buildMainClient(): LLMClient {
-        val c = _config.value
-        // W-70：把「这一次到底走谁」写进日志——排查「明明切了本地却还在跑云端」时唯一自证的一行。
-        // 2026-11-26：一回合会调本函数 5 次，同一行重复 5 遍占掉诊断包 19%，改成三元组变了才打。
-        val signature = "${c.providerId}|${c.model}|${c.baseUrl}"
-        if (signature != lastClientSignature) {
-            lastClientSignature = signature
-            AgentLogger.i("Chat", "主客户端 provider=${c.providerId.ifBlank { "—" }} model=${c.model.ifBlank { "—" }} base=${c.baseUrl.ifBlank { "—" }}")
-        }
-        // W-21：每次取 client 前刷新备用 Key 池（增删/换档案即时生效）
-        refreshKeyPool()
-        return providerManager.create(
-            c.providerId,
-            LLMConfig(
-                baseUrl = c.baseUrl,
-                apiKey = c.apiKey,
-                model = c.model,
-                customHeaders = c.customHeaders,
-                customBody = parseCustomBody(c.customBody)
-            )
-        )
-    }
+    /** 主模型客户端：每次现建（Key 池 / 自定义头体 / 档案切换即时生效）。实现见 ModelConfigController。 */
+    private fun buildMainClient(): LLMClient = modelCtl.mainClient()
 
     /**
      * W-102：粘性激活的工具组（LRU 序：最久未用在前）。
@@ -1702,7 +1571,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         seams = productionSeams(toolGuards = listOf(egressGuard)),
         // R1：回合日志——崩溃恢复的唯一依据。原来 checkpoint 恒为 null（四个断点全是空调用），
         // 进程在「工具已执行、结果未落盘」时被杀，重进会重放写操作。
-        journal = turnJournal,
+        journal = turnJournal, pits = PitStore.of(app.filesDir),
+        // §11.21.2：坑图位置键用「新鲜」前台包名（旧名会把坑记到用户已离开的 App），自家界面不算坑。
+        foregroundPackage = { PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName) },
         // L9：每轮运行都把当前记忆摘要注入系统提示
         memoryProvider = { memoryStore.summaryForPrompt(12, 1200) },
         // Hotfix2：工具调用过程实时上屏（执行中卡 → 终态卡），
@@ -1718,7 +1589,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         networkRecovery = ConnectivityNetworkRecoveryWaiter(app),
         // R10：重试档位跟着当前供应商走。lambda 而不是构造时取值——
         // 用户在模型页切换供应商不必重启 App，下一次调用就该用新档位。
-        retryProfileProvider = { ProviderCatalog.retryOf(_config.value.providerId) },
+        retryProfileProvider = { ProviderCatalog.retryOf(modelCtl.config.value.providerId) },
         // W-102：粘性激活——同一会话第二次问「帮我截图」不必再开一遍 ui 组
         activeGroups = activeToolGroups
     )
@@ -1768,6 +1639,11 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     /** 「知道了」→ 收起截断提示（下一条消息发出前不再打扰）。 */
     override fun dismissTruncationNotice() { _truncationNotice.value = null }
+
+    /** §11.21.5：回合小票与会话总账，逻辑见 [ReceiptFacade]。 */
+    private val receipt = ReceiptFacade()
+    override val receiptNotice: StateFlow<String?> get() = receipt.notice
+    override fun dismissReceiptNotice() = receipt.dismiss()
 
     /**
      * 本地历史超过 [ConversationStore.MAX_TURNS] 被挤出工作集时给一次可见提示。
@@ -1851,95 +1727,20 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         }
     }
 
-    /**
-     * 更新模型配置：语义不变——改的是「当前生效档案」的 config（功能二）。
-     * 先过 [ConfigSanitizer] 清洗（剔除不可见字符/规范化 URL），再落盘 + 更新内存状态流，
-     * 保证「保存即生效、重启不丢失」。
-     */
-    override fun updateConfig(cfg: ModelConfig) {
-        val clean = ConfigSanitizer.sanitized(cfg)
-        val id = _activeProfileId.value
-        val updated = _profiles.value.map { if (it.id == id) it.copy(config = clean) else it }
-        _profiles.value = updated
-        _config.value = clean
-        // saveProfiles 内部同步镜像旧四键（媒体 Key 回退链不断，见 ConfigStore）
-        configStore.saveProfiles(updated, id)
-    }
+    /** 更新当前生效档案的 config（清洗 + 落盘 + 内存流，实现在 [ModelConfigController.update]）。 */
+    override fun updateConfig(cfg: ModelConfig) = modelCtl.update(cfg)
 
-    /**
-     * 新增一个配置档案（功能二；配置页切换条「＋」→「新建模型配置」对话框确认后调用）。
-     * 空白起步、字段自填、对标参照 App：API Key / Base URL / 模型名三个文本字段全部置空，
-     * 由用户从头填写，不再继承复制当前生效配置的值；providerId 保留当前供应商
-     * （它是下拉选择器而非「已填数据」，配置页的智能预填与默认值提示会引导用户补全）。
-     * 命名并立即切换过去（编辑器同步显示空白配置）。
-     *
-     * @param name 用户在对话框里起的档案名；null / 空白回退自动命名「配置 N」
-     *   （用户清空输入框时也走这条——绝不创建空白名档案）。
-     * @return 新档案 id。
-     */
-    override fun addProfile(name: String?): String {
-        // hotfix36：新建档案**不再继承当前供应商**——真机反馈「我创建新模型的时候，
-        // 他自动变成那个 deepseek 了」（当时正在用 DeepSeek，新建档案就沿用了它，
-        // 用户以为被锁死在 DeepSeek）。新建的语义是「从零配一家」，
-        // 中性默认 = OpenAI 兼容（占市面绝大多数，自建/中转也走它），
-        // 用户在「供应商」区点一下即可换成任意一家（含 30+ 家预设目录）。
-        val blank = ModelConfig(
-            baseUrl = "",
-            apiKey = "",
-            model = "",
-            providerId = ProviderCatalog.STYLE_OPENAI
-        )
-        val id = UUID.randomUUID().toString()
-        val trimmed = name?.trim()
-        val profile = ModelProfile(
-            id,
-            if (trimmed.isNullOrBlank()) "配置 ${_profiles.value.size + 1}" else trimmed,
-            blank
-        )
-        val updated = _profiles.value + profile
-        _profiles.value = updated
-        _activeProfileId.value = id
-        _config.value = blank
-        configStore.saveProfiles(updated, id)
-        return id
-    }
+    /** 新建档案（空白起步、立即切换过去）；命名语义与返回值见 [ModelConfigController.add]。 */
+    override fun addProfile(name: String?): String = modelCtl.add(name)
 
-    /**
-     * 切换生效档案（配置页切换条点击）。
-     * 运行中切换对下一轮请求生效——[loop] 的 llmProvider lambda 每轮读 _config.value，天然支持。
-     */
-    override fun switchProfile(id: String) {
-        val target = _profiles.value.firstOrNull { it.id == id } ?: return
-        _activeProfileId.value = id
-        _config.value = target.config
-        configStore.saveProfiles(_profiles.value, id)
-    }
+    /** 切换生效档案；运行中切换对下一轮请求生效。 */
+    override fun switchProfile(id: String) = modelCtl.switch(id)
 
-    /** 重命名档案（空名忽略，防用户清空文本框后按确定）。 */
-    override fun renameProfile(id: String, name: String) {
-        val trimmed = name.trim()
-        if (trimmed.isBlank()) return
-        val updated = _profiles.value.map { if (it.id == id) it.copy(name = trimmed) else it }
-        _profiles.value = updated
-        configStore.saveProfiles(updated, _activeProfileId.value)
-    }
+    /** 重命名档案（空名忽略）。 */
+    override fun renameProfile(id: String, name: String) = modelCtl.rename(id, name)
 
-    /**
-     * 删除档案；只剩 1 个时拒绝（至少保留一个，否则当前生效配置无处安放）。
-     * 删的是当前生效档案则切换到剩下第一个。
-     */
-    override fun deleteProfile(id: String) {
-        if (_profiles.value.size <= 1) return
-        val updated = _profiles.value.filter { it.id != id }
-        var activeId = _activeProfileId.value
-        if (activeId == id) {
-            activeId = updated.first().id
-            _config.value = updated.first().config
-        }
-        _activeProfileId.value = activeId
-        _profiles.value = updated
-        configStore.saveProfiles(updated, activeId)
-    }
+    /** 删除档案；只剩一个时拒绝，删当前会切到剩下第一个。 */
+    override fun deleteProfile(id: String) = modelCtl.delete(id)
 
     /** 「测试连接」（3.1 第五批拆出，实现见 [ConnectionProbe]）。 */
     override fun testConnection(baseUrl: String, apiKey: String, model: String, providerId: String) =
@@ -2004,6 +1805,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 遗忘指定记忆并重刷新列表。 */
     override fun forgetMemory(id: String) = memoryFacade.forgetMemory(id)
 
+    override fun setMemoryPinned(id: String, pinned: Boolean): Boolean =
+        memoryFacade.setMemoryPinned(id, pinned)
+
     /** 编辑一条记忆；失败返回 false（对话框保持打开），见 facade。 */
     override fun updateMemory(id: String, content: String, salience: Int, tags: List<String>): Boolean =
         memoryFacade.updateMemory(id, content, salience, tags)
@@ -2012,7 +1816,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun clearMemory() = memoryFacade.clearMemory()
 
     /** 复用 importStatus 展示一次性提示（如“已复制到剪贴板”）。 */
-    fun setImportStatus(msg: String) { _importStatus.value = msg }
+    fun setImportStatus(msg: String) = skillsCtl.setStatus(msg)
 
     /** 功能四（P0-2）：待发图片（只读投影；状态与写入口在 [ComposerState]）。 */
     override val pendingImages: StateFlow<List<String>> get() = composer.pendingImages
@@ -2087,20 +1891,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
         /** W-8 P1-C：截图工具名——本回合批准过一次后后续截图免弹窗（见 [requestApproval]）。 */
         const val SCREENSHOT_TOOL = "ui_screenshot"
-
-        /** 功能五（P1-4）：PDF 最多渲染页数（首页几页通常已够模型读懂主旨）。 */
-        const val MAX_PDF_PAGES = 5
-
-        /** 功能五（P1-4）：单个文本附件最多取用的字符数（防超长文件撑爆上下文）。 */
-        const val MAX_FILE_CHARS = 60_000
-
-        /** 功能五（P1-4）：按扩展名识别的文本类文件（直读文本路径）。 */
-        val TEXT_EXTENSIONS = setOf(
-            "txt", "md", "markdown", "json", "csv", "tsv", "log", "xml", "html", "htm",
-            "yaml", "yml", "ini", "conf", "cfg", "properties", "toml", "sql",
-            "kt", "java", "py", "js", "ts", "sh", "gradle", "c", "cpp", "h", "rs", "go",
-            "rb", "php", "bat"
-        )
     }
 
     /** 功能四（P0-2）：移除待发图片。 */
@@ -2109,44 +1899,43 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 功能五（P1-4）：待发文件（只读投影）。分派见 [attachFileFromUri] 的 ①②③，其余格式明确拒绝。 */
     override val pendingFiles: StateFlow<List<PendingFile>> get() = composer.pendingFiles
 
-    /** 功能五（P1-4）：读取文件并按其类型挂到待发清单；返回精确结果供 UI 反馈。 */
+    /**
+     * 功能五（P1-4）：读取文件并按其类型挂到待发清单；返回精确结果供 UI 反馈。
+     *
+     * 「该怎么处理」在 [AttachmentPlan]（额度共用、无扩展名、大小写都在那边有判据）；
+     * 这里只按 route 做 I/O，并把结果翻译成 UI 要的 [FileAttachResult]。
+     */
     override suspend fun attachFileFromUri(uri: Uri): FileAttachResult = withContext(Dispatchers.IO) {
         runCatching {
-            val name = queryDisplayName(uri) ?: "未命名文件"
-            val ext = name.substringAfterLast('.', "").lowercase()
-            when {
-                // ② PDF：渲染成图片走多模态（视觉模型读页面）
-                ext == "pdf" -> {
-                    // 审计 F27：PDF 一次产出最多 5 张，必须与已有待发图共用同一个额度，
-                    // 否则「先选 8 张图，再发一个 5 页 PDF」就能绕过上限。
-                    val room = (AttachmentIo.MAX_PENDING_IMAGES - composer.imageCount).coerceAtLeast(0)
-                    if (room == 0) {
-                        FileAttachResult.Failed("最多同时发 $AttachmentIo.MAX_PENDING_IMAGES 张图片，请先移除几张")
+            val name = AttachmentPlan.displayName(queryDisplayName(uri))
+            when (val route = AttachmentPlan.route(name, composer.imageCount)) {
+                is AttachmentRoute.Reject -> FileAttachResult.Failed(route.reason)
+
+                is AttachmentRoute.Pdf -> {
+                    val images = AttachmentIo.renderPdf(
+                        app.contentResolver, uri, route.pages, MAX_EDGE
+                    )
+                    if (images.isEmpty()) {
+                        FileAttachResult.Failed("PDF 打开失败或没有可渲染页面")
                     } else {
-                        val images = AttachmentIo.renderPdf(app.contentResolver, uri, minOf(MAX_PDF_PAGES, room), MAX_EDGE)
-                        if (images.isEmpty()) {
-                            FileAttachResult.Failed("PDF 打开失败或没有可渲染页面")
-                        } else {
-                            composer.addImages(images)
-                            FileAttachResult.Images(name, images.size)
-                        }
+                        composer.addImages(images)
+                        FileAttachResult.Images(name, images.size)
                     }
                 }
 
-                // ③ DOCX：解包抽文本
-                ext == "docx" -> {
+                AttachmentRoute.Docx -> {
                     val text = AttachmentIo.readDocx(app.contentResolver, uri)
                     if (text.isBlank()) {
                         FileAttachResult.Failed("DOCX 里没有提取到文字（可能是纯图片文档）")
                     } else {
-                        composer.addFile(PendingFile(name, text.take(MAX_FILE_CHARS)))
+                        composer.addFile(PendingFile(name, text.take(AttachmentPlan.MAX_FILE_CHARS)))
                         FileAttachResult.Text(name, text.length)
                     }
                 }
 
-                // ① 文本类：直读
-                ext in TEXT_EXTENSIONS -> {
-                    val text = AttachmentIo.readText(app.contentResolver, uri)?.take(MAX_FILE_CHARS)
+                AttachmentRoute.Text -> {
+                    val text = AttachmentIo.readText(app.contentResolver, uri)
+                        ?.take(AttachmentPlan.MAX_FILE_CHARS)
                     if (text.isNullOrBlank()) {
                         FileAttachResult.Failed("文件为空或无法读取")
                     } else {
@@ -2154,12 +1943,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                         FileAttachResult.Text(name, text.length)
                     }
                 }
-
-                // 其它：明确拒绝（含建议），不静默吞掉
-                else -> FileAttachResult.Failed(
-                    "暂不支持 .$ext 文件；当前可发：图片、PDF、DOCX、" +
-                        "以及 txt/md/json/csv 等文本类文件"
-                )
             }
         }.getOrElse { FileAttachResult.Failed("读取失败：${it.message ?: "未知错误"}") }
     }
@@ -2358,9 +2141,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                     )
                 )
                 // W-19：MCP 工具启动后异步注册；首条消息最多等 8 秒，避免模型看不到 MCP 工具。
-                if (!mcpReady.isCompleted) {
-                    withTimeoutOrNull(8_000) { mcpReady.await() }
-                }
+                mcpTools.awaitReady()
                 // Hotfix2：用户消息立即上屏；工具调用过程由 handleAgentEvent 实时渲染
                 // （执行中卡 → 终态卡）；最终历史只补文本回答，工具卡按 call.id 去重
                 val userItem = userBubbleItem(text, images, files.map { it.name }, System.currentTimeMillis())
@@ -2431,6 +2212,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                             "本轮无任何文字回答（工具调用=${if (hadTool) "有" else "无"}），已补提示气泡"
                         )
                     }
+                    // §11.21.5：这一回合花了什么（不值得说时 facade 内部返回 null，界面不出现）。
+                    receipt.finish(history, messages.value.takeLastWhile { it !is UiItem.User }, modelCtl.currentModel())
                     // 中间正文按序落库，但上屏只能追加到末尾——与工具卡错一拍；整表重建回到真实位置
                     if (history.any { it is AssistantMessage && it.content.isNotBlank() && it !== lastAnswer }) reloadActiveMessages()
                     // 功能五（P1-10）：只挂 send 路径（regenerate 是主动操作，用户盯着看）；后台才发
@@ -2449,7 +2232,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                         // 文案也必须与事实一致：原来写「已完成的历史保留」，但实际连
                         // 已流式生成的正文本都被丢了——用户看到"保留"却找不到内容，比丢内容更糟。
                         val partial = partialDraft?.trim()
-                        val stopText = if (!partial.isNullOrBlank()) {
+                        val stopText = (if (!partial.isNullOrBlank()) {
                             val partialItem = UiItem.Assistant(
                                 partial,
                                 timeMs = System.currentTimeMillis()
@@ -2458,7 +2241,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                             "⏹ 已停止。以上是停止前已生成的部分，可基于它继续提问。"
                         } else {
                             "⏹ 已停止。本次没有生成任何内容。"
-                        }
+                        }) + "\n" + StopNotice.of(messages.value.takeLastWhile { it !is UiItem.User }) { n -> registry.get(n)?.let { com.beichen.polaris.core.agent.ToolBudget.readOnlyOf(it) } }
                         val stopItem = UiItem.Assistant(
                             stopText,
                             timeMs = System.currentTimeMillis(), synthetic = true
@@ -2520,80 +2303,13 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     }
 
     /**
-     * 从服务端错误体里只提取「人话」部分：`message`（+ `code`）。
+     * 把底层异常翻译成用户能看懂的中文提示。
      *
-     * 为什么不直接回显整段 JSON：真机实测 401 卡片里那串
-     * `{"error":{"message":"Incorrect API key provided","type":"invalid_request_error",
-     * "code":"invalid_api_key"}}` 占了大半屏，而 429/500 都只有一句话——
-     * 同一类错误三种风格，且 JSON 对普通用户完全不可读。
-     *
-     * 解析失败（上游返回 HTML、空体、非 JSON）时返回空串：宁可不显示，也不把脏数据铺给用户。
+     * 规则（分支顺序、401 里给什么、怎么脱敏）全在 [ErrorText]，那里有 12 条 JVM 判据；
+     * 这里只负责把「当前配置」读出来喂进去。
      */
-    private fun summarizeServerError(body: String): String {
-        if (body.isBlank()) return ""
-        val obj = runCatching { Json.parseToJsonElement(body).objOrNull() }.getOrNull() ?: return ""
-        val err = obj["error"]?.objOrNull()
-        val msg = err?.get("message")?.primOrNull()?.contentOrNull
-            ?: obj["message"]?.primOrNull()?.contentOrNull
-        if (msg.isNullOrBlank()) return ""
-        val code = err?.get("code")?.primOrNull()?.contentOrNull
-        val clean = AgentLogger.sanitize(msg).take(120)
-        return if (code.isNullOrBlank()) clean else "$clean（$code）"
-    }
-
-    /**
-     * 把底层技术异常翻译成面向用户的中文提示。
-     *
-     * 分级依据：[LlmHttpException] 的 HTTP 状态码（鉴权/参数类不可重试，直接给修复建议）；
-     * 其余 IOException 归为网络问题；兜底才回显脱敏后的原始消息，避免泄露 Key 与堆栈。
-     */
-    private fun friendlyMessage(e: Throwable): String {
-        // 本地推理失败：必须先于下面「IOException = 网络问题」的分支。
-        // 本地模型根本不出网，把它翻译成「检查网络连接」只会让人往错方向排查。
-        (e as? com.beichen.polaris.core.llm.local.LocalInferenceException)?.let {
-            return "🧠 ${it.message ?: "本地模型没有返回内容"}"
-        }
-        // LlmHttpException 也是 IOException，必须先于网络分支判断
-        val http = e as? LlmHttpException
-        if (http != null) {
-            return when {
-                http.code == 401 || http.code == 403 -> {
-                    // 401/403：附上能直接定位的信息——实际请求端点、Key 指纹、服务端原因，
-                    // 让用户凭气泡就能判断是「Key 粘贴不全」还是「端点错了」，而不是再去翻日志。
-                    // 指纹只取 head/tail，绝不回显完整 Key。
-                    // 服务端原文只取 message + code（整段 JSON 占半屏且不可读）；URL 在 `/`
-                    // 后插零宽空格，否则窄气泡会把 chat/completions 硬折成两半。
-                    val endpoint = "${ConfigSanitizer.normalizeBaseUrl(_config.value.baseUrl)}/chat/completions"
-                    val breakableEndpoint = endpoint.replace("/", "/\u200B")
-                    val finger = keyFingerprint(_config.value.apiKey)
-                    val server = summarizeServerError(http.serverBody)
-                    buildString {
-                        append("🔑 API Key 无效或已过期（${http.code}）：请到「模型」页检查 Key 是否正确、是否还有额度")
-                        append("\n\n端点：$breakableEndpoint")
-                        append("\nKey 指纹：$finger")
-                        if (server.isNotBlank()) append("\n服务端：$server")
-                    }
-                }
-                http.code == 429 ->
-                    "⏳ 请求过于频繁（429）：请稍后再试"
-                http.code >= 500 ->
-                    "🔧 模型服务暂时不可用（服务端错误 ${http.code}）：请稍后重试"
-                http.code in 400..499 ->
-                    "⚠️ 请求被拒绝（${http.code}）：请检查 Base URL 与模型名是否填写正确"
-                else ->
-                    "⚠️ 请求失败（${http.code}）：${AgentLogger.sanitize(e.message ?: "未知错误")}"
-            }
-        }
-        if (e is java.net.UnknownHostException ||
-            e is java.net.SocketTimeoutException ||
-            e is java.net.ConnectException ||
-            e is java.io.IOException
-        ) {
-            return "📶 网络不可用或超时：请检查网络连接"
-        }
-        val raw = e.message?.let { AgentLogger.sanitize(it) }?.trim().orEmpty()
-        return if (raw.isBlank()) "⚠️ 出错了：未知错误" else "⚠️ 出错了：$raw"
-    }
+    private fun friendlyMessage(e: Throwable): String =
+        ErrorText.of(e, modelCtl.config.value.baseUrl, modelCtl.config.value.apiKey)
 
     /**
      * W-47：消息列表的唯一追加入口（见 [ConversationProjection.appendItem]）。
@@ -2751,10 +2467,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     }
 
     /** 档案表与当前档案 id 必须一起换——只换一个会出现「选中的档案不存在」。 */
-    private fun reloadProfiles() {
-        _profiles.value = configStore.loadProfiles()
-        _activeProfileId.value = configStore.loadActiveId().orEmpty()
-    }
+    private fun reloadProfiles() = modelCtl.reload()
 
     /** 用当前会话的轮次变体结构重建消息列表（变体切换/重新生成/重新发问后调用）。 */
     private fun reloadActiveMessages() {
@@ -2823,126 +2536,20 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      */
     override fun setConversationPinned(id: String, pinned: Boolean) = editor.setPinned(id, pinned)
 
-    // —— L7 技能导入 / 卸载 / 授权 ——
+    // —— L7 技能导入 / 卸载 / 授权（实现与状态都在 SkillController） ——
 
-    /** 从 URL 下载 zip 并导入；网络 IO 放 Dispatchers.IO。 */
-    override fun importFromUrl(url: String) {
-        viewModelScope.launch {
-            val result = runCatching {
-                // 审计 F10：原先 `URL(url).openStream().readBytes()` 无上限（OOM 抓不住、直接崩进程）、
-                // 无超时、且绕开统一 HTTP 客户端。改走市场那条：协议白名单 + 8MB + 20s/60s。
-                val bytes = market.fetchPackage(url).getOrThrow()
-                importRepo.installZip(bytes).getOrThrow()
-            }.onFailure { if (it is CancellationException) throw it }
-            // onFailure 里重抛取消：`withContext` 是挂起点，ViewModel 销毁/用户离开时抛的是
-            // CancellationException。旧写法把它吞进 result.isFailure，于是「取消」被写成
-            // 「⚠️ 导入失败」，且协程以成功态结束（结构上也不算取消）。
-            if (result.isFailure) {
-                _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
-        }
-    }
+    override fun importFromUrl(url: String) = skillsCtl.importFromUrl(url)
 
-    /** 载入内置示例技能（无网络演示）。 */
-    override fun importDemo() {
-        viewModelScope.launch {
-            val result = runCatching {
-                importRepo.installZip(ImportedSkillRepository.demoZipBytes()).getOrThrow()
-            }
-            if (result.isFailure) {
-                _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
-        }
-    }
+    override fun importDemo() = skillsCtl.importDemo()
 
-    /** 从本机选择的 zip 文件字节导入。 */
-    fun importFromFile(bytes: ByteArray) {
-        viewModelScope.launch {
-            val result = runCatching {
-                importRepo.installZip(bytes).getOrThrow()
-            }
-            if (result.isFailure) {
-                _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
-        }
-    }
+    fun importFromFile(bytes: ByteArray) = skillsCtl.importFromFile(bytes)
 
-    /**
-     * 从 SAF 选择的 Uri 导入 zip：文件读取放 Dispatchers.IO，绝不在主线程读字节。
-     * @param uri 来自 ActivityResultContracts.GetContent() 的内容 Uri。
-     */
-    override fun importFromUri(uri: Uri) {
-        viewModelScope.launch {
-            val result = runCatching {
-                // 审计 F10：content:// 常无 Content-Length，必须边读边计数；`readBytes()` 会整份铺进内存。
-                val stream = app.contentResolver.openInputStream(uri)
-                    ?: throw IllegalArgumentException("无法读取所选文件")
-                val bytes = withContext(Dispatchers.IO) { stream.use { SkillPackage.readCapped(it, "所选文件") } }
-                importRepo.installZip(bytes).getOrThrow()
-            }.onFailure { if (it is CancellationException) throw it }
-            if (result.isFailure) {
-                _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
-        }
-    }
+    override fun importFromUri(uri: Uri) = skillsCtl.importFromUri(uri)
 
-    /** 卸载指定技能（仅导入来源）；失败时给出明确提示，不谎报成功。 */
-    override fun uninstallSkill(id: String) {
-        viewModelScope.launch {
-            val ok = importRepo.uninstall(id)
-            if (!ok) {
-                _importStatus.value = "⚠️ 卸载失败：$id"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = "🗑️ 已卸载：$id"
-        }
-    }
+    override fun uninstallSkill(id: String) = skillsCtl.uninstall(id)
 
-    /**
-     * 设置某技能的脚本授权（allow=true → 运行时 packaged，false → imported）。
-     * 授权状态由仓库落 SharedPreferences，不再改写 skill.json。
-     */
-    override fun setScriptAuthorization(id: String, allow: Boolean) {
-        viewModelScope.launch {
-            val ok = importRepo.setScriptAuthorization(id, allow)
-            if (!ok) {
-                _importStatus.value = "⚠️ 操作失败：$id"
-                return@launch
-            }
-            reloadSkills()
-            _importStatus.value = if (allow) "✅ 已授权脚本：$id" else "✅ 已撤销脚本授权：$id"
-        }
-    }
-
-    /** 重新加载技能快照并刷新 skillInfos；不改变 importStatus。 */
-    private fun reloadSkills() {
-        skillsSnapshot = buildInitialSkills()
-        _skillInfos.value = computeSkillInfos()
-    }
-
-    /** W-29：把自定义 body 文本（JSON 对象）解析成 map；非法/空返回空（不阻断请求）。 */
-    private fun parseCustomBody(raw: String): Map<String, JsonElement> {
-        val t = raw.trim()
-        if (t.isEmpty()) return emptyMap()
-        return runCatching {
-            val obj = kotlinx.serialization.json.Json.parseToJsonElement(t)
-                as? kotlinx.serialization.json.JsonObject ?: return emptyMap()
-            obj
-        }.getOrDefault(emptyMap())
-    }
+    override fun setScriptAuthorization(id: String, allow: Boolean) =
+        skillsCtl.setScriptAuthorization(id, allow)
 
     /** W-28：绑定/解绑当前会话的项目目录（空串 = 解绑）；迁移规则见 [ConversationEditor.bindWorkspace]。 */
     fun setConversationWorkspace(convId: String, dir: String) {
@@ -3098,90 +2705,24 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         return sb.toString().trim()
     }
 
-    /**
-     * W-26：构造「任务模型」客户端——标题生成等轻量任务用它。
-     *
-     * 优先用设置里指定的档案；未指定或档案已删 → 回退当前主配置。
-     * 注意：任务请求**不**走 Key 池切换（轻量任务失败就放弃，不占用备用 Key 的冷却额度）。
-     */
-    private fun buildTaskClient(): LLMClient {
-        val taskId = settingsFacade.taskProfileId.value
-        val profile = if (taskId.isNotBlank()) _profiles.value.firstOrNull { it.id == taskId } else null
-        val cfg = profile?.config ?: _config.value
-        return providerManager.create(
-            cfg.providerId,
-            LLMConfig(
-                baseUrl = cfg.baseUrl,
-                apiKey = cfg.apiKey,
-                model = cfg.model,
-                customHeaders = cfg.customHeaders,
-                customBody = parseCustomBody(cfg.customBody)
-            )
-        )
-    }
+    /** 任务模型客户端（标题/翻译等轻量任务）：优先设置里指定的档案，否则跟随主配置。 */
+    private fun buildTaskClient(): LLMClient = modelCtl.taskClient()
 
     /**
-     * W-26：首轮对话后异步生成 AI 标题（补缺口 #33）。
-     *
-     * 触发条件（全部满足才生成，避免浪费调用）：
-     *  1. 用户消息有信息量（[TitleLogic.worthGenerating]：不是"你好"、不是纯表情）；
-     *  2. 标题仍是默认值 / 早期截取的首条消息文本（用户手动改过就不覆盖）。
-     * 失败静默：标题生成不是主流程，失败保持原标题即可。
-     *
-     * 本地档走截取分支、不花模型调用（理由见下方注释）。
+     * 首轮对话后的 AI 标题。四条触发规则（信息量 / 不覆盖手改 / 本地不调模型 / 失败静默）
+     * 与两种生成路径都在 [ConversationTitler]，那边有 JVM 判据。
      */
-    private fun maybeGenerateTitle(convId: String, userText: String) {
-        if (!TitleLogic.worthGenerating(userText)) return
-        val current = runCatching { conversationStore.load(convId)?.title }.getOrNull().orEmpty()
-        val autoTitle = userText.trim().take(20)
-        if (current.isNotBlank() && current != "新对话" && current != autoTitle) return
+    private val titler = ConversationTitler(
+        scope = viewModelScope,
+        titleOf = { id -> conversationStore.load(id)?.title },
+        rename = { id, title -> conversationStore.rename(id, title) },
+        onRenamed = { refreshConversations() },
+        isLocalProvider = { modelCtl.config.value.providerId == "local-llama" },
+        taskClient = { buildTaskClient() },
+        log = { AgentLogger.i("Chat", it) }
+    )
 
-        // 本地档不调模型，直接截用户第一句。
-        //
-        // 真机 2026-10-29 16:08 生成的标题是「我能回答问题、解释概念、写作、翻译和闲聊」——
-        // **那是助手回答的第一句，不是标题**。原因在链路里：buildTaskClient() 落到的还是
-        // 轻聊档，而 lightMessages() 会把调用方传进来的 SystemMessage（「你是会话标题生成器…」）
-        // 整条丢掉、换成 LocalChatPrompt，模型收到的只剩「用户问：你能干嘛呢」，自然就开始
-        // 介绍自己。一次 1.5 秒的 forward，换来一个错标题。
-        //
-        // 标题不为它花一次模型调用（取首行截 24 字）：省一次前向、省约 1.5 秒，
-        // 而且标题一定对得上用户的问法。真机 15:02 那两个 prefill 互相抢 CPU 的问题
-        // （RSS 4078 MB、整轮 46 秒里标题占 34 秒）也一并消失。
-        if (_config.value.providerId == "local-llama") {
-            val quick = TitleLogic.clean(userText) ?: return
-            if (quick == current) return
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching {
-                    conversationStore.rename(convId, quick)
-                    refreshConversations()
-                }
-                AgentLogger.i("Chat", "标题（本地截取，未调用模型）：$quick")
-            }
-            return
-        }
-
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val client = buildTaskClient()
-                val reply = client.chat(
-                    listOf(
-                        SystemMessage(
-                            "你是会话标题生成器。根据用户的第一句话生成 6~12 个字的中文标题，" +
-                                "概括意图即可；只输出标题本身，不要引号、不要标点、不要解释。"
-                        ),
-                        UserMessage(userText.take(1000))
-                    ),
-                    emptyList()
-                )
-                val title = TitleLogic.clean(reply.content) ?: return@launch
-                conversationStore.rename(convId, title)
-                refreshConversations()
-                AgentLogger.i("Chat", "AI 标题生成：$title")
-            }.onFailure {
-                AgentLogger.w("Chat", "AI 标题生成失败（保持原标题）：${it.message}")
-            }
-        }
-    }
+    private fun maybeGenerateTitle(convId: String, userText: String) = titler.maybe(convId, userText)
 
     /**
      * W-23：下载技能包 zip（load_skill 的传输层）。
