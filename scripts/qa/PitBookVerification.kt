@@ -13,6 +13,7 @@ import com.beichen.polaris.core.FailureGuard
 import com.beichen.polaris.core.GuardVerdict
 import com.beichen.polaris.core.pit.PitBook
 import com.beichen.polaris.core.pit.PitSite
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
@@ -338,6 +339,92 @@ fun main() {
         d.deleteRecursively()
     }
 
+    // ---------- 包名：同一个「确认」不是同一个坑（2026-12-11） ----------
+    check("两个 App 里的同名按钮是两个坑，hits 各自累加") {
+        val d = tmpDir("pkg")
+        val book = PitBook(File(d, "pits.json"))
+        val guard = FailureGuard(book)
+        val wx = PitSite.of("ui_tap", confirm(), "com.tencent.mm")
+        val tb = PitSite.of("ui_tap", confirm(), "com.taobao.taobao")
+        repeat(2) { i ->
+            guard.onExecuted("wx-$i", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = wx)
+        }
+        repeat(4) { i ->
+            guard.onExecuted("tb-$i", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = tb)
+        }
+        assertEquals("必须是两条坑", 2, book.size())
+        assertEquals("微信 2 次", 2, book.pitAt(wx)?.hits)
+        assertEquals("淘宝 4 次", 4, book.pitAt(tb)?.hits)
+        d.deleteRecursively()
+    }
+
+    check("带包名查不到时，绝不拿别的 App 的坑顶（预警宁可少说）") {
+        val d = tmpDir("pkgmiss")
+        val book = PitBook(File(d, "pits.json"))
+        val guard = FailureGuard(book)
+        val wx = PitSite.of("ui_tap", confirm(), "com.tencent.mm")
+        val tb = PitSite.of("ui_tap", confirm(), "com.taobao.taobao")
+        repeat(5) { book.record("ui_tap", tb, "click_not_found", "确认") }
+        repeat(2) {
+            guard.onExecuted("wx-cur", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = wx)
+        }
+        val hint = (guard.check("wx-cur", false, site = wx) as GuardVerdict.Blocked).hint
+        assertTrue("微信只错 2 次，就该说 2 次，实际：$hint", "历史累计失败 2 次" in hint)
+        assertTrue("不能把淘宝的 5 次算进来，实际：$hint", "7 次" !in hint)
+        d.deleteRecursively()
+    }
+
+    check("包名只拼在碰屏工具上：文件类与启动类不拼") {
+        val f = JsonObject(emptyMap())
+        assertEquals("写文件与前台无关", PitSite.of("write_file", f, "com.tencent.mm"), PitSite.of("write_file", f))
+        assertEquals("启动失败时前台还是旧 App", PitSite.of("app_launch", f, "com.tencent.mm"), PitSite.of("app_launch", f))
+        assertEquals("碰屏工具才拼", "com.tencent.mm/ui_tree#", PitSite.of("ui_tree", f, "com.tencent.mm"))
+    }
+
+    check("脏包名当没有：空串 / 无点 / 换行注入 / 自家包名") {
+        val a = confirm()
+        assertEquals("空串", "ui_tap#确认", PitSite.of("ui_tap", a, "  "))
+        assertEquals("无点", "ui_tap#确认", PitSite.of("ui_tap", a, "android"))
+        assertEquals("换行注入", "ui_tap#确认", PitSite.of("ui_tap", a, "com.x\nui_tap#确认"))
+        assertEquals("自家包名先被抹掉", "", PitSite.withoutOwner("com.beichen.polaris", "com.beichen.polaris"))
+        assertEquals("别家照常", "com.tencent.mm", PitSite.withoutOwner("com.tencent.mm", "com.beichen.polaris"))
+    }
+
+    check("超时路径不重算位置键：包名必须是调用发起时那个") {
+        val src = File("core/src/main/java/com/beichen/polaris/core/agent/ToolExecutor.kt").readText()
+        assertTrue(
+            "执行器必须把前台包名传给 PitSite.of——加了参数却不用，等于没改",
+            "PitSite.of(call.name, call.arguments, foregroundPackage())" in src
+        )
+        val start = src.indexOf("private fun timeoutOutcome(")
+        assertTrue("找不到 timeoutOutcome", start >= 0)
+        val body = src.substring(start).substringBefore("AgentLogger.w(")
+        assertTrue(
+            "timeoutOutcome 里不得再算位置键：写超时 600 秒后前台早换了，会把坑记到错的 App",
+            "PitSite.of(" !in body
+        )
+        assertTrue(
+            "调用点必须把发起时的 site 传进去",
+            "System.currentTimeMillis() - start, site" in src
+        )
+    }
+
+    check("装配点真的接上了：新鲜前台包名 + 自家过滤") {
+        // 这一条只能看源码：`ChatViewModel` 是唯一生产装配点，漏接的后果是坑图静默退回
+        // 「跨 App 并坑」——不报错、不崩溃，只是预警又开始指错门牌。
+        val wiring = File("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt").readText()
+        assertTrue(
+            "必须注入「新鲜」包名并过滤自家界面",
+            "PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)" in wiring
+        )
+    }
+
     println("\n=== 汇总: $pass 通过 / $fail 失败 ===")
     if (fail > 0) kotlin.system.exitProcess(1)
+}
+
+private fun confirm(): JsonObject = buildJsonObject {
+    put("text", "确认")
+    put("x", 540)
+    put("y", 1200)
 }

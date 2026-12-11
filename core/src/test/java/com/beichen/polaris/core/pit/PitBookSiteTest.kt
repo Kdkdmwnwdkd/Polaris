@@ -5,6 +5,7 @@ import com.beichen.polaris.core.GuardVerdict
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -88,6 +89,62 @@ class PitBookSiteTest {
         guard.onExecuted("fp-only", failed = true, tool = "ui_tap", code = "c", sample = "s")
         assertEquals("按指纹记也是一条", 1, book.size())
         assertTrue("键就是指纹", book.snapshot().first().key == "fp-only")
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `两个 App 里的确认各自计数，不会并成一条`() {
+        val dir = tmp()
+        val book = PitBook(File(dir, "pits.json"))
+        val guard = FailureGuard(book)
+        val wechat = PitSite.of("ui_tap", tap(540), "com.tencent.mm")
+        val taobao = PitSite.of("ui_tap", tap(540), "com.taobao.taobao")
+
+        repeat(2) { i ->
+            guard.onExecuted(
+                "wx-$i", failed = true, tool = "ui_tap",
+                code = "click_not_found", sample = "确认", site = wechat
+            )
+        }
+        repeat(4) { i ->
+            guard.onExecuted(
+                "tb-$i", failed = true, tool = "ui_tap",
+                code = "click_not_found", sample = "确认", site = taobao
+            )
+        }
+
+        assertEquals("两个 App 是两个位置", 2, book.size())
+        assertEquals("微信 2 次", 2, book.snapshot().first { it.key.startsWith("com.tencent.mm/") }.hits)
+        assertEquals("淘宝 4 次", 4, book.snapshot().first { it.key.startsWith("com.taobao.taobao/") }.hits)
+        assertTrue("两个键都查得到", book.pitAt(wechat)?.hits == 2 && book.pitAt(taobao)?.hits == 4)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `查不到带包名的记录时，绝不拿别的 App 的坑来顶（预警宁可不响）`() {
+        val dir = tmp()
+        val book = PitBook(File(dir, "pits.json"))
+        val guard = FailureGuard(book)
+        val taobao = PitSite.of("ui_tap", tap(540), "com.taobao.taobao")
+        val wechat = PitSite.of("ui_tap", tap(540), "com.tencent.mm")
+
+        repeat(5) {
+            guard.onExecuted(
+                "tb-$it", failed = true, tool = "ui_tap",
+                code = "click_not_found", sample = "确认", site = taobao
+            )
+        }
+        repeat(2) {
+            guard.onExecuted(
+                "wx-cur", failed = true, tool = "ui_tap",
+                code = "click_not_found", sample = "确认", site = wechat
+            )
+        }
+
+        val verdict = guard.check("wx-cur", duplicateInBatch = false, site = wechat)
+        val hint = (verdict as GuardVerdict.Blocked).hint
+        assertTrue("微信自己错过 2 次就该说 2 次，不能把淘宝的 5 次算进来", hint.contains("历史累计失败 2 次"))
+        assertFalse("更不该说 7 次", hint.contains("7 次"))
         dir.deleteRecursively()
     }
 }

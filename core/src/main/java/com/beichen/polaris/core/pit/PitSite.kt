@@ -40,11 +40,43 @@ import kotlinx.serialization.json.JsonPrimitive
  * 会把「左上角的按钮」和「右下角的按钮」合并成一个坑，预警就会指向错误的地方；
  * 用精确坐标又会退化成指纹。100px 网格是这两者之间唯一稳的刻度：手指误差、
  * 分辨率缩放的量级都在这个尺度以下，而两个不同按钮很少落进同一格。
+ *
+ * ## 为什么还要带包名（2026-12-11）
+ *
+ * 「确认」这种文案每个 App 都有。不带包名时，微信里的「确认」与淘宝里的「确认」
+ * 会并成同一个坑：坏处不是多记了几次，而是**预警指错地方**——在淘宝点「确认」时
+ * 被告知「这里历史上错过 5 次」，而它其实是在微信里错的。用户一旦发现提示说的是
+ * 别处，就会学会忽略全部提示，坑图也就白攒了。
+ *
+ * 所以碰屏的工具把**前台包名**拼在键前面：`com.tencent.mm/ui_tap#确认`。
+ *
+ * 三条边界：
+ *  - **只拼碰屏的工具**（`ui_*`）。`write_file` 的坑与前台是哪个 App 无关，
+ *    拼上去反而会让同一路径在切 App 后变成两个坑。`app_launch` 也不拼——
+ *    它失败时前台还是**启动前那个**应用，拼上去等于把坑记到别人家门口。
+ *  - **包名不合法就当没有**。包名来自窗口事件，脏值是可能的（类名、空串、
+ *    带空白的怪字符串）。宁可退回不带包名的键，也不要让一个脏串把键撑坏。
+ *  - **北辰自己的包名不算**。前台是自家对话页/悬浮球时，点到的按钮属于我们，
+ *    与用户的 App 无关；记进来只会让「自家界面」变成高频坑。注入方先过 [withoutOwner]，
+ *    「前台是哪个 App」属于数据源的责任，本类只管拼键。
+ *
+ * 代价要说清：升级前攒下的坑没有包名，**拿到包名之后就查不到了**，等于重新攒。
+ * 这不是遗漏——那些记录无法归属到任何一个 App，硬拿来用就是上面那种「指错地方」。
+ * 拿不到包名时（窗口事件丢了、超过 60 秒）仍然按老键查，老记录继续有效。
  */
 object PitSite {
 
     /** 无文案无 id 时，坐标按这个像素网格粗化。见类注释。 */
     const val GRID = 100
+
+    /**
+     * 包名长度上限。Android 的包名规范没写死，但 128 已远超任何真实包名；
+     * 超过它的一定是脏数据（比如把整段类名或日志行塞进来了）。
+     */
+    const val MAX_PACKAGE = 128
+
+    /** 合法包名：至少两段、点分隔、每段以字母开头。见 [packagePrefix]。 */
+    private val PACKAGE = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$""")
 
     /** 锚点保留长度。够认出按钮（「确认支付」四个字），又不至于把整段正文塞进键里。 */
     const val MAX_ANCHOR = 24
@@ -75,8 +107,46 @@ object PitSite {
      *
      * @param tool 工具名（`ui_tap` / `write_file` / …）。
      * @param args 该次调用的原始参数。
+     * @param pkg 调用发生时的前台包名（拿不到传空串）。只在碰屏工具上生效，见类注释。
      */
-    fun of(tool: String, args: JsonObject): String {
+    fun of(tool: String, args: JsonObject, pkg: String = ""): String =
+        packagePrefix(tool, pkg) + bareSite(tool, args)
+
+    /**
+     * 这个工具的失败该不该记在「某个 App」名下。
+     *
+     * 用前缀判而不是白名单：以后加 `ui_xxx` 自动就对了，不会因为忘改一张名单
+     * 又退回「跨 App 并坑」——那种坏法不报错，只是预警开始指错地方。
+     */
+    fun usesScreen(tool: String): Boolean = tool.startsWith("ui_")
+
+    /**
+     * 键前缀（`com.x/` 或空串）。
+     *
+     * 两条拒绝：非碰屏工具、脏包名。自家包名由注入方先经 [withoutOwner] 抹掉——
+     * 「前台是哪个 App」是数据源的责任，位置键只管「键怎么拼」。
+     */
+    fun packagePrefix(tool: String, pkg: String): String {
+        if (!usesScreen(tool)) return ""
+        val p = pkg.trim()
+        if (p.isEmpty()) return ""
+        if (p.length > MAX_PACKAGE || !PACKAGE.matches(p)) return ""
+        return "$p/"
+    }
+
+    /**
+     * 自家界面不算坑：前台是北辰自己的对话页/悬浮球时，点到的是我们的按钮，
+     * 与用户的 App 无关。注入前台包名时先过这一道，返回空串即「不拼包名」。
+     *
+     * 返回值去掉首尾空白：调用方拿到的就是能直接拼进键的包名，不必再 trim 一次。
+     */
+    fun withoutOwner(pkg: String, ownPackage: String): String {
+        val p = pkg.trim()
+        return if (p == ownPackage.trim()) "" else p
+    }
+
+    /** 不带包名的位置键（本类改造前的全部逻辑，原样保留）。 */
+    private fun bareSite(tool: String, args: JsonObject): String {
         val anchor = ANCHORS.firstNotNullOfOrNull { k -> text(args, k)?.let(::scrub)?.takeIf { it.isNotEmpty() } }
         // 整串都是变量（金额/日期/验证码）时 scrub 返回单个 `#`：键里再拼一个 `#`
         // 就成了 `ui_tap##`，与「无锚点」的 `ui_tap#` 只差一个符号——两者在语义上

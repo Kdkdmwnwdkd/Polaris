@@ -268,8 +268,9 @@ class RealAgentLoop(
      * 用户看到的是一堆「已取消」而不是一句人话。
      */
     private val turnBudgetMs: Long = LoopDefaults.TURN_BUDGET_MS,
-    /** 坑图（§11.21.2）：跨会话失败位置表；null = 不记。**只用于预警，绝不回流熔断**（见 `PitBook` 类注释）。 */
-    private val pits: com.beichen.polaris.core.pit.PitBook? = null
+    /** 坑图（§11.21.2）：失败位置表（null = 不记）+ 位置键的前台包名（空串 = 不拼）；**绝不回流熔断**。 */
+    private val pits: com.beichen.polaris.core.pit.PitBook? = null,
+    private val foregroundPackage: () -> String = { "" }
 ) : AgentLoop {
 
     /**
@@ -1157,8 +1158,8 @@ class RealAgentLoop(
             maxResultChars = ContextBudget.toolResultLimitChars(llmProvider().providerId, contextBudgetTokens),
             // R1：把「越过执行边界」的记账点交给执行器——放在审批之后，见 beforeEffect 注释
             beforeEffect = { call -> turn?.toolDispatched(step, call.id) ?: true },
-            // fullRegistry：让执行器区分「工具不存在」与「存在但分组未启用」
-            fullRegistry = registry,
+            // fullRegistry：区分「工具不存在」与「存在但分组未启用」；foregroundPackage：坑图位置键（§11.21.2）
+            fullRegistry = registry, foregroundPackage = foregroundPackage,
             turnRemainingMs = turnDeadlineMs?.let { d -> { (d - Monotonic.nowMs()).coerceAtLeast(0L) } }
         )
 

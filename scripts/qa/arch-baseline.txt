@@ -299,7 +299,10 @@ lines app/src/main/java/com/beichen/polaris/ui/ModelConfigScreen.kt 2469
 # core/agent/ToolScope.kt（48 行）。只减 7 行，因为规划本来就在 KernelExposure 里。
 # 价值全在判据：视图不收紧 → 被裁工具照常执行（裁剪白做，且本该开组的调用被静默放行）；
 # 视图收紧过头 → 元工具消失，模型再也开不了组，只能猜工具名。两个都不报错。
-lines core/src/main/java/com/beichen/polaris/core/agent/RealAgentLoop.kt 1388
+# 2026-12-11 上调 1 行（1388 → 1389）：坑图位置键的前台包名要跨层传到执行器
+# （§11.21.2）。增的是一个构造参数与它的一行注释，没有可抽的块——真正拼键的逻辑
+# 在 `PitSite`（纯函数，有独立判据与变异组），这里只负责把它交给 `RegistryToolExecutor`。
+lines core/src/main/java/com/beichen/polaris/core/agent/RealAgentLoop.kt 1389
 # 2026-11-22 下调（RealAgentLoop 1504 → 1409）：R5 的回合时钟与回合状态搬到
 # core/agent/TurnClock.kt（113 行，其中搬走的正文 95 行）。
 # 不是为了行数，是为了判据：inner class 读 this@RealAgentLoop.scope，抽成顶层类

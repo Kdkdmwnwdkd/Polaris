@@ -1832,6 +1832,42 @@ MUTATIONS = [
         "new": "        val pit = pits?.pitAt(fingerprint)",
         "expect": ["拦截文案按位置键"],
     },
+    {
+        # 包名算出来却不用：两个 App 的「确认」又并成一条，预警开始指错门牌。
+        "id": "PK1 包名算出来不拼进键",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        packagePrefix(tool, pkg) + bareSite(tool, args)",
+        "new": "        \"\" + bareSite(tool, args)",
+        "expect": ["碰屏工具带上包名"],
+    },
+    {
+        # 所有工具都拼包名：同一份文件在切了 App 之后成了两个坑。
+        "id": "PK2 文件类工具也拼包名",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "    fun usesScreen(tool: String): Boolean = tool.startsWith(\"ui_\")",
+        "new": "    fun usesScreen(tool: String): Boolean = true",
+        "expect": ["文件类工具不拼包名"],
+    },
+    {
+        # 包名不校验：窗口事件里的脏值（类名、换行）会直接把键撑坏。
+        "id": "PK3 脏包名也拼进键",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        if (p.length > MAX_PACKAGE || !PACKAGE.matches(p)) return \"\"",
+        "new": "        if (p.isEmpty()) return \"\"",
+        "expect": ["包名脏值一律当没有"],
+    },
+    {
+        # 自家包名不过滤：用户点自家对话页的按钮失败，也算成他的坑。
+        "id": "PK4 自家界面也记成坑",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        return if (p == ownPackage.trim()) \"\" else p",
+        "new": "        return p",
+        "expect": ["自家包名先被抹掉"],
+    },
     # ---------------- 执行期守门（§11.21.1 第二段，2026-12-09） ----------------
     {
         # 空计划也拦：用户批了个空计划，之后干什么都被拒——比不拦更难排查。

@@ -119,4 +119,64 @@ class PitSiteTest {
         assertTrue(PitSite.hasVariableDigits("订单 20261127001"))
         assertFalse(PitSite.hasVariableDigits("确认 3 项"))
     }
+
+    /* ------------------------- 包名（2026-12-11） ------------------------- */
+
+    @Test
+    fun `碰屏工具带上包名：两个 App 里同名的确认是两个坑`() {
+        val wechat = args("text" to "确认")
+        assertEquals("com.tencent.mm/ui_tap#确认", PitSite.of("ui_tap", wechat, "com.tencent.mm"))
+        assertEquals("com.taobao.taobao/ui_tap#确认", PitSite.of("ui_tap", wechat, "com.taobao.taobao"))
+        assertNotEquals(
+            PitSite.of("ui_tap", wechat, "com.tencent.mm"),
+            PitSite.of("ui_tap", wechat, "com.taobao.taobao")
+        )
+    }
+
+    @Test
+    fun `同一个 App 换了页面仍是同一个坑（包名不是路径）`() {
+        val a = PitSite.of("ui_tap", args("text" to "确认", "x" to 540, "y" to 1200), "com.tencent.mm")
+        val b = PitSite.of("ui_tap", args("text" to "确认", "x" to 541, "y" to 1201), "com.tencent.mm")
+        assertEquals(a, b)
+    }
+
+    @Test
+    fun `文件类工具不拼包名：同一路径不该因为切了 App 变成两个坑`() {
+        val args = args("path" to "/sdcard/a.txt")
+        assertEquals(PitSite.of("write_file", args), PitSite.of("write_file", args, "com.tencent.mm"))
+        assertFalse(PitSite.usesScreen("write_file"))
+        assertFalse("启动失败时前台还是旧 App，拼上去等于记到别人家", PitSite.usesScreen("app_launch"))
+    }
+
+    @Test
+    fun `不传包名时与改造前逐字一致（存量调用点零改动）`() {
+        assertEquals("ui_tap#确认", PitSite.of("ui_tap", args("text" to "确认")))
+        assertEquals("ui_tree#", PitSite.of("ui_tree", JsonObject(emptyMap())))
+    }
+
+    @Test
+    fun `包名脏值一律当没有：空串、空白、无点、超长、带分隔符`() {
+        val a = args("text" to "确认")
+        assertEquals("ui_tap#确认", PitSite.of("ui_tap", a, "   "))
+        assertEquals("ui_tap#确认", PitSite.of("ui_tap", a, "android"))
+        assertEquals("ui_tap#确认", PitSite.of("ui_tap", a, "com.tencent.mm\nui_tap#x"))
+        assertEquals("ui_tap#确认", PitSite.of("ui_tap", a, "a".repeat(PitSite.MAX_PACKAGE + 1)))
+        assertEquals("ui_tap#确认", PitSite.of("ui_tap", a, "com/tencent/mm"))
+        assertEquals("ui_tap#确认", PitSite.of("ui_tap", a, "com. tencent.mm"))
+    }
+
+    @Test
+    fun `自家包名先被抹掉：前台是北辰自己的界面时不记`() {
+        // 过滤在数据源侧（app 注入前台包名时调它），位置键只认「拿到的包名」。
+        assertEquals("", PitSite.withoutOwner("com.beichen.polaris", "com.beichen.polaris"))
+        assertEquals("com.tencent.mm", PitSite.withoutOwner("com.tencent.mm", "com.beichen.polaris"))
+        assertEquals("空包名不判", "", PitSite.withoutOwner("", ""))
+        assertEquals("com.tencent.mm", PitSite.withoutOwner(" com.tencent.mm ", "com.beichen.polaris"))
+    }
+
+    @Test
+    fun `包名原样保留大小写，不做归一`() {
+        // 包名在 Android 上大小写敏感；擅自 lowercase 会让两个不同包撞成一个键。
+        assertEquals("com.Example.App/ui_tap#确认", PitSite.of("ui_tap", args("text" to "确认"), "com.Example.App"))
+    }
 }

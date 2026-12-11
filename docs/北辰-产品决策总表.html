@@ -64,12 +64,12 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-07 19:40</p>
+<p class="sub">最后更新 2026-12-11 11:40</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
 仓库里不再出现 <code>xxx-2026-11-28.md</code>、<code>xxx-2026-11-29.md</code> 这种按天分裂的文档。</p>
-<p>最后更新：<strong>2026-12-07 19:40</strong>（§5.2 第二块：命令生成收进 seam；§9.6 第 3 条：app_launch 支持 DeepLink）<br />
+<p>最后更新：<strong>2026-12-07 12:55</strong>（§7 第 1、2、6 条验完：提示段加时间戳守卫、工具表字节稳定性上 harness、通知验证码默认打码）<br />
 文档位置：<code>docs/北辰-产品决策总表.md</code>（HTML 同名，随 md 一起重新生成）</p>
 <p><strong>数字规矩</strong>：凡写进本表的统计数字，必须带指针（哪个文件 / 哪条命令 / 表里哪一行）。<br />
 有指针的会自己过期，没指针的会一直骗人——<strong>改数字时连指针一起改，改不出来就说明这个数字本来就不该写。</strong></p>
@@ -784,14 +784,23 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 <p>现在 <code>ShellChannel</code> 已经抽象了一层，但 <code>AgentAccessibilityService</code> 仍是独立路径。<strong>这个抽象现在不做，等官方口子开了再改，就是重构整个循环。现在做只是一层接口。</strong></p>
 <p><strong>已做（2026-12-06）</strong>：<code>core/hand/HandContract.kt</code> —— <code>HandAction</code>（动作数据）/ <code>HandDeclaration</code>（每只手自述可用性与原因）/ <code>HandRouter.route()</code>（纯函数），零 <code>android.*</code>，<strong>17 条 JVM 判据</strong>。四条规则：读树与按节点点只有无障碍能做；非 ASCII 送不进 <code>input text</code>；无障碍优先于 shell；都不可用时逐条列原因。</p>
 <p>已接入 <code>ui_input</code>，并顺带修掉一个真 bug：无障碍挂掉时输入中文会发一条被系统<strong>静默丢弃</strong>的 <code>input text</code>，界面没变 → 回执判 <code>_no_effect</code> → 提示「确认 clickable 未被遮挡」，把「这条路输不了中文」伪装成「你点错了」。</p>
-<p><strong>第二块（2026-12-07）</strong>：命令生成也收进 seam。修前每个工具自己写 <code>shizukuCommand = { "input tap $x $y" }</code>，「这只手支持哪些动作」散在 5 个文件里，而 <code>input text 你好</code> 是<strong>静默丢弃</strong>——代码里看不出来。现在：</p>
+<p><strong>第二块（2026-12-07）</strong>：命令生成也收进 seam。修前每个工具自己写<br />
+<code>shizukuCommand = { "input tap $x $y" }</code>，「这只手支持哪些动作」散在 5 个文件里，<br />
+而 <code>input text 你好</code> 是<strong>静默丢弃</strong>——代码里看不出来。现在：</p>
 <ul>
-<li><code>core/hand/ShellCommand.kt</code>：<code>HandAction → 命令</code>（<code>Tap/LongPress/Swipe/TypeText/Key</code> 有命令，<code>TapNode/ReadTree</code> 明确返回 null），<code>escape()</code> 与 <code>keyCodeFor()</code> 也在这里，<strong>一处生成</strong>；</li>
+<li><code>core/hand/ShellCommand.kt</code>：<code>HandAction → 命令</code>（<code>Tap/LongPress/Swipe/TypeText/Key</code> 有命令，<br />
+<code>TapNode/ReadTree</code> 明确返回 null），<code>escape()</code> 与 <code>keyCodeFor()</code> 也在这里，<strong>一处生成</strong>；</li>
 <li><code>runOnService(action = …)</code> 取代 <code>shizukuCommand = { … }</code>，五个工具各改一行；</li>
 <li><code>HandAction.LongPress</code> 单列（不复用 Swipe）：长按是否生效可判断，滑动不行。</li>
 </ul>
-<p>判据 <code>scripts/qa/hand-seam-verification.py</code>（不编译，纯结构）四条：app 层不得出现 <code>input</code> 命令字面量；调 <code>runOnService</code> 的工具必须显式给 <code>action</code>；<code>ShellCommand.of</code> 必须逐支返回该返回的（<code>Tap/LongPress/Swipe/TypeText/Key</code> 不许 null，<code>TapNode/ReadTree</code> 不许非 null，<strong>不许 <code>else -&gt;</code> 兜底</strong>）；<code>app_launch</code> 的 <code>uri</code> 与「DeepLink」措辞不得被悄悄删掉。六个变异全捕获。harness 179 → 180。</p>
-<p>接口层至此 <strong>2/2</strong>。剩下的第二个实现（AppFunction 声明式调用）仍等官方口子——但那已经不是「接口没准备好」，而是「多一个实现」。</p>
+<p>判据 <code>scripts/qa/hand-seam-verification.py</code>（不编译，纯结构）四条：app 层不得出现 <code>input</code><br />
+命令字面量；调 <code>runOnService</code> 的工具必须显式给 <code>action</code>；<code>ShellCommand.of</code> 必须逐支返回<br />
+该返回的（<code>Tap/LongPress/Swipe/TypeText/Key</code> 不许 null，<code>TapNode/ReadTree</code> 不许非 null，<br />
+<strong>不许 <code>else -&gt;</code> 兜底</strong>）；<code>app_launch</code> 的 <code>uri</code> 与「DeepLink」措辞不得被悄悄删掉。<br />
+六个变异全捕获（命令字面量回潮 / 删 action / 加 else / LongPress 改 null / TapNode 发命令 /<br />
+删掉 uri 与提示）。harness 179 → 180。</p>
+<p>接口层至此 <strong>2/2</strong>。剩下的第二个实现（AppFunction 声明式调用）仍等官方口子——但那已经<br />
+不是「接口没准备好」，而是「多一个实现」。</p>
 <h3>5.3 heartbeat（已做 2026-12-06）</h3>
 <p>超过 20 秒没有新内容，在流尾显示一行：<code>已 N 秒无新内容 · 可中断重试</code>（N 是实际等待秒数）。</p>
 <p>这是 §2 的强制配套——正文憋着不出的那二十秒，和卡死长得一模一样。</p>
@@ -872,7 +881,7 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
 <tr>
 <td>7</td>
 <td>截图/OCR 是否会把金融 App 的画面交出去</td>
-<td>✅ <strong>2026-12-07 已验并补判据</strong>。三条入口（<code>ui_tree</code> / <code>ui_screenshot</code> / OCR）2026-12-02 就接了 <code>SensitiveScreenGuard</code>，名单规则有 <code>SensitiveAppsTest</code>；缺的是「第四个入口忘接」——那不会报错，只表现为「新工具能读到银行页面」。新增 <code>screen-read-wiring-verification.py</code>：扫所有实现 <code>AgentTool</code> 的类（按接口判，不按 Tool 后缀），凡碰读屏 API 的必须自带守卫，且守卫要排在执行读之前。四个变异全捕获。harness 178 → 179</td>
+<td>✅ <strong>2026-12-07 已验并补判据</strong>。三条入口（<code>ui_tree</code> / <code>ui_screenshot</code> / OCR）2026-12-02 就接了 <code>SensitiveScreenGuard</code>，名单规则有 <code>SensitiveAppsTest</code>；缺的是「第四个入口忘接」——那不会报错，只表现为「新工具能读到银行页面」。新增 <code>screen-read-wiring-verification.py</code>：扫所有实现 <code>AgentTool</code> 的类（按接口判，不按 Tool 后缀），凡碰读屏 API 的必须自带守卫，且守卫要排在执行读之前。四个变异全捕获（删 OCR 守卫 / 守卫挪到读后 / 新增不带 Tool 后缀的入口 / 新增假 Tool）。harness 178 → 179</td>
 </tr>
 </tbody>
 </table></div>
@@ -4615,7 +4624,8 @@ commit(action = &quot;退款&quot;)
 <p>跟 §11.19.3「意图回声」的区别：回声是复述<strong>目标</strong>（"我要退的是哪一单"），演练是复述<strong>路径</strong>（"我打算怎么退，哪一步会出边界"）。回声是一句话，演练是一张表。<strong>回声防理解错，演练防路径错。</strong></p>
 <p>成本：首次任务多一轮推理。只对"首次做的任务"和"含边界外动作的任务"开，熟路径直接走。</p>
 <p><strong>已做（2026-12-09）：第一段真的看了界面，不再只是"说一遍计划"。</strong></p>
-<p>仓库里早有 <code>plan_propose</code>（W-25），但它只收一段自然语言步骤——模型完全可以在没打开过任何页面的情况下写「第 5 步点确认退款」，用户看到的是<strong>一句没有依据的话</strong>。</p>
+<p>仓库里早有 <code>plan_propose</code>（W-25），但它只收一段自然语言步骤——模型完全可以在没打开过<br />
+任何页面的情况下写「第 5 步点确认退款」，用户看到的是<strong>一句没有依据的话</strong>。</p>
 <p>现在 <code>core/agent/Rehearsal.kt</code>（零 Android）给 <code>plan_propose</code> 加了前置闸门：</p>
 <div class="tblwrap"><table>
 <thead>
@@ -4647,35 +4657,60 @@ commit(action = &quot;退款&quot;)
 </tr>
 </tbody>
 </table></div>
-<p>风险清单直接写进计划卡片的步骤行（不新增 UI）：<code>点「确认退款」　⚠️ 出界·确认退款</code>。三档：<strong>出界</strong>（对外发生/花钱）、<strong>不可撤</strong>（卸载、清空、注销）、<strong>未定位</strong>（演练时没找到）。</p>
+<p>风险清单直接写进计划卡片的步骤行（不新增 UI）：<code>点「确认退款」　⚠️ 出界·确认退款</code>。<br />
+三档：<strong>出界</strong>（对外发生/花钱）、<strong>不可撤</strong>（卸载、清空、注销）、<strong>未定位</strong>（演练时没找到）。</p>
 <p>两处口径容易做反，都已钉住：</p>
 <ol>
-<li><strong>「确认」单独不算出界</strong>。它每个页面都有，命中率接近 100%，算进去等于每步弹窗，用户会学会闭眼点允许，防护归零。只认带对象的「确认退款 / 确认订单 / 确认删除」。</li>
-<li><strong>「申请退款」是边界内，「确认退款」才出界</strong>。前者商家还没处理、可撤；后者钱真出去。把前者也报警，用户每退一单都被多问一次。</li>
+<li><strong>「确认」单独不算出界</strong>。它每个页面都有，命中率接近 100%，算进去等于每步弹窗，<br />
+   用户会学会闭眼点允许，防护归零。只认带对象的「确认退款 / 确认订单 / 确认删除」。</li>
+<li><strong>「申请退款」是边界内，「确认退款」才出界</strong>。前者商家还没处理、可撤；后者钱真出去。<br />
+   把前者也报警，用户每退一单都被多问一次。</li>
 </ol>
-<p>批准后给模型的简报必须写三件事：<strong>不要重新规划</strong>（用户批的是这一份）、<strong>未定位的先重定位</strong>（找不到就停，不许盲点）、<strong>出界的到点先确认</strong>（批准计划 ≠ 批准把钱付出去）。</p>
-<p>判据：单测 25 条 + harness 22 条，变异门禁新增 <code>rehearsal</code> 组六条（屏幕证据不优先 / 申请退款误报 / 闸门恒开 / 未定位静默丢 / 一步报两条 / 简报不禁止重规划）全部靶向精确。</p>
+<p>批准后给模型的简报必须写三件事：<strong>不要重新规划</strong>（用户批的是这一份）、<strong>未定位的先重定位</strong><br />
+（找不到就停，不许盲点）、<strong>出界的到点先确认</strong>（批准计划 ≠ 批准把钱付出去）。</p>
+<p>判据：单测 25 条 + harness 22 条，变异门禁新增 <code>rehearsal</code> 组六条（屏幕证据不优先 /<br />
+申请退款误报 / 闸门恒开 / 未定位静默丢 / 一步报两条 / 简报不禁止重规划）全部靶向精确。</p>
 <p><strong>第二段（2026-12-09 同日）：把「不再重新规划」从一句请求变成一条约束。</strong></p>
-<p>第一段交付后，那句「不要重新规划」只写在给模型的简报里——是请求，不是闸门。模型完全可以在批准后顺手多点一个「确认支付」，理由还很正当（「用户的目标就是退这单」）。<code>core/agent/Playbook.kt</code> 补上执行期守门：</p>
+<p>第一段交付后，那句「不要重新规划」只写在给模型的简报里——是请求，不是闸门。模型完全<br />
+可以在批准后顺手多点一个「确认支付」，理由还很正当（「用户的目标就是退这单」）。<br />
+<code>core/agent/Playbook.kt</code> 补上执行期守门：</p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th>只在…</th><th>否则</th></tr>
+<tr>
+<th>只在…</th>
+<th>否则</th>
+</tr>
 </thead>
 <tbody>
-<tr><td>有已批准的计划</td><td>无计划 → 一切照旧，不新增任何摩擦</td></tr>
-<tr><td>这次动作命中出界词（与 <code>Rehearsal</code> 同一张表）</td><td>边界内的动作（滑动、返回、读屏）随便做</td></tr>
-<tr><td>计划文本里没提到它</td><td>计划里写了 → 放行，这就是「按计划」</td></tr>
+<tr>
+<td>有已批准的计划</td>
+<td>无计划 → 一切照旧，不新增任何摩擦</td>
+</tr>
+<tr>
+<td>这次动作命中出界词（与 <code>Rehearsal</code> 同一张表）</td>
+<td>边界内的动作（滑动、返回、读屏）随便做</td>
+</tr>
+<tr>
+<td>计划文本里没提到它</td>
+<td>计划里写了 → 放行，这就是「按计划」</td>
+</tr>
 </tbody>
 </table></div>
-<p>命中即由 <code>ToolExecutor</code> 在执行前拦下，返回 <code>plan_out_of_scope</code>，提示模型<strong>只能重新提计划让用户批</strong>，不许换工具、改参数或拆小步绕过。剧本由 <code>PlanTool</code> 在批准那一刻 <code>start</code>。</p>
+<p>命中即由 <code>ToolExecutor</code> 在执行前拦下，返回 <code>plan_out_of_scope</code>，提示模型<strong>只能重新提计划<br />
+让用户批</strong>，不许换工具、改参数或拆小步绕过。剧本由 <code>PlanTool</code> 在批准那一刻 <code>start</code>。</p>
 <p>三个口径钉死：</p>
 <ol>
-<li><strong>不做同义词合并</strong>。「付款」与「支付」不互认——合并稍不留神就会把「查看付款记录」当成覆盖了「确认支付」。误放行的代价是钱出去，误拦的代价是多批一次。</li>
+<li><strong>不做同义词合并</strong>。「付款」与「支付」不互认——合并稍不留神就会把「查看付款记录」<br />
+   当成覆盖了「确认支付」。误放行的代价是钱出去，误拦的代价是多批一次。</li>
 <li><strong>坐标点击（无文案）不拦</strong>。判不出对象就不假装判得出，否则 <code>ui_tap</code> 等于被废掉。</li>
-<li><strong>过期与覆盖</strong>。TTL 30 分钟，新计划批准即覆盖旧的。没有这两条，一条旧剧本会在半小时后拦住用户真正想做的事，而且没法解释。</li>
+<li><strong>过期与覆盖</strong>。TTL 30 分钟，新计划批准即覆盖旧的。没有这两条，一条旧剧本会在<br />
+   半小时后拦住用户真正想做的事，而且没法解释。</li>
 </ol>
-<p>判据：单测 12 条 + harness 12 条，变异组 <code>playbook</code> 四条（空计划也拦 / 只比整句不比词 / 过期只放行不清理 / 新计划不覆盖旧计划）全部靶向精确。</p>
-<p><strong>还没做的</strong>：逐步比对进度。比对「现在走到第几步」需要屏幕证据，而工具层拿到的只有单次调用结果——一个 <code>ui_click</code> 的成功结果里没有下一页的完整文案。硬做会让进度在两个猜测之间来回跳，<strong>误报比不报更糟</strong>（用户会学会忽略提示）。守边界不需要进度，所以先做守边界。</p>
+<p>判据：单测 12 条 + harness 12 条，变异组 <code>playbook</code> 四条（空计划也拦 / 只比整句不比词 /<br />
+过期只放行不清理 / 新计划不覆盖旧计划）全部靶向精确。</p>
+<p><strong>还没做的</strong>：逐步比对进度。比对「现在走到第几步」需要屏幕证据，而工具层拿到的只有<br />
+单次调用结果——一个 <code>ui_click</code> 的成功结果里没有下一页的完整文案。硬做会让进度在两个<br />
+猜测之间来回跳，<strong>误报比不报更糟</strong>（用户会学会忽略提示）。守边界不需要进度，所以先做守边界。</p>
 <h4>11.21.2 坑地图：失败不是日志，是雷区坐标</h4>
 <p>现在说"失败轨迹进库"。但进了库也只是躺在那。要让它<strong>可查、可定位、可预警</strong>。</p>
 <p>一个"坑"只有三个属性：</p>
@@ -4711,29 +4746,115 @@ commit(action = &quot;退款&quot;)
 <p>三个属性里只有两个能确定地拿到，就只做这两个——填一个猜的「后果」，用户会当真。</p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th>属性</th><th>落地</th><th>说明</th></tr>
+<tr>
+<th>属性</th>
+<th>落地</th>
+<th>说明</th>
+</tr>
 </thead>
 <tbody>
-<tr><td>位置</td><td><code>core/pit/PitSite.kt</code></td><td>工具名 + 文案锚点（抹掉变量）→ 资源 id → 100px 网格 → 工具本身</td></tr>
-<tr><td>频率</td><td><code>PitBook.hits</code></td><td>纯计数，不让模型估（模型估「大概错过几次」必然编）</td></tr>
-<tr><td>后果</td><td>留空</td><td>「点了会扣款还是只是没反应」得看界面变化，今天拿不到</td></tr>
+<tr>
+<td>位置</td>
+<td><code>core/pit/PitSite.kt</code></td>
+<td>工具名 + 文案锚点（抹掉变量）→ 资源 id → 100px 网格 → 工具本身</td>
+</tr>
+<tr>
+<td>频率</td>
+<td><code>PitBook.hits</code></td>
+<td>纯计数，不让模型估（模型估「大概错过几次」必然编）</td>
+</tr>
+<tr>
+<td>后果</td>
+<td>留空</td>
+<td>「点了会扣款还是只是没反应」得看界面变化，今天拿不到</td>
+</tr>
 </tbody>
 </table></div>
-<p><strong>这里踩过的错法值得记一笔。</strong> 第一版直接把 <code>FailureGuard.fingerprint</code> 当位置键。指纹的用途是「同一次调用」，参数逐字折进去——<code>{"x":540,"y":1200}</code> 与 <code>{"x":541,"y":1201}</code> 是两个指纹；列表项里「订单 20261127001」与「…002」也是两个。于是 <code>WARN_HITS = 3</code> 永远够不到：落盘、聚合、阈值、预警代码全都在，<strong>不报错、不崩溃，安静地什么都不做</strong>。这类 bug 没有运行时症状，只有「用了一个月才发现它从没预警过」。</p>
+<p><strong>这里踩过的错法值得记一笔。</strong> 第一版直接把 <code>FailureGuard.fingerprint</code> 当位置键。<br />
+指纹的用途是「同一次调用」，参数逐字折进去——<code>{"x":540,"y":1200}</code> 与 <code>{"x":541,"y":1201}</code><br />
+是两个指纹；列表项里「订单 20261127001」与「…002」也是两个。于是 <code>WARN_HITS = 3</code><br />
+永远够不到：落盘、聚合、阈值、预警代码全都在，<strong>不报错、不崩溃，安静地什么都不做</strong>。<br />
+这类 bug 没有运行时症状，只有「用了一个月才发现它从没预警过」。</p>
 <p>现在两套口径分工明确：</p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th></th><th>指纹</th><th>位置键</th></tr>
+<tr>
+<th></th>
+<th>指纹</th>
+<th>位置键</th>
+</tr>
 </thead>
 <tbody>
-<tr><td>回答</td><td>这是不是同一次调用</td><td>用户眼里的「这里」是哪里</td></tr>
-<tr><td>用于</td><td>熔断（同参打转）</td><td>坑图（同一地方反复错）</td></tr>
-<tr><td>含坐标/单号</td><td>是</td><td>否（抹成 <code>#</code> / 100px 网格）</td></tr>
+<tr>
+<td>回答</td>
+<td>这是不是同一次调用</td>
+<td>用户眼里的「这里」是哪里</td>
+</tr>
+<tr>
+<td>用于</td>
+<td>熔断（同参打转）</td>
+<td>坑图（同一地方反复错）</td>
+</tr>
+<tr>
+<td>含坐标/单号</td>
+<td>是</td>
+<td>否（抹成 <code>#</code> / 100px 网格）</td>
+</tr>
 </tbody>
 </table></div>
-<p>位置键<strong>只用于查</strong>——<code>check</code> 拿它取历史次数拼进拦截文案，<code>onExecuted</code> 拿它落坑——<strong>绝不参与「拦不拦」</strong>。判定仍只看指纹，否则等于把 W-8 修掉的「跨会话永久毒化」装回来。老记录是按指纹存的，所以查询先按位置键、查不到再退回指纹，不至于让它们一夜之间消失。</p>
-<p>用例：同一个「确认」按钮三次点按落在相邻像素上，指纹三个、坑图一条、<code>hits=3</code>、预警能响（<code>PitBookVerification</code> 的「同一按钮换坐标」）。变异组 <code>pit</code> 五条守的正是这条链的每一环：抹数字的门槛、坐标进不进网格、金额是否整串抹、位置键传没传下去、文案按谁查。</p>
-<p><strong>已知局限（下一步）：</strong> 键里还没有包名与页面特征。两个 App 里都叫「确认」的按钮会并成同一个坑——预警仍会响，但可能说的是「别处那个确认」。原文的「包名 + 页面特征」要等 <code>ToolExecutor</code> 能稳定拿到前台包名再补，属于数据源问题，不是算法问题。</p>
+<p>位置键<strong>只用于查</strong>——<code>check</code> 拿它取历史次数拼进拦截文案，<code>onExecuted</code> 拿它落坑——<br />
+<strong>绝不参与「拦不拦」</strong>。判定仍只看指纹，否则等于把 W-8 修掉的「跨会话永久毒化」装回来。<br />
+老记录是按指纹存的，所以查询先按位置键、查不到再退回指纹，不至于让它们一夜之间消失。</p>
+<p>用例：同一个「确认」按钮三次点按落在相邻像素上，指纹三个、坑图一条、<code>hits=3</code>、预警能响<br />
+（<code>PitBookVerification</code> 的「同一按钮换坐标」）。变异组 <code>pit</code> 五条守的正是这条链的每一环：<br />
+抹数字的门槛、坐标进不进网格、金额是否整串抹、位置键传没传下去、文案按谁查。</p>
+<p><strong>已做（2026-12-11）：键里补上包名——两个 App 的「确认」不再并成一个坑。</strong></p>
+<p>前台包名早就有了（<code>DeviceContextStore</code>，带 60 秒新鲜度），缺的是把它接进位置键。<br />
+现在 <code>PitSite.of(tool, args, pkg, ownPackage)</code> 把包名拼在键前：<code>com.tencent.mm/ui_tap#确认</code>。</p>
+<p>四条口径都钉住了：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>只拼碰屏工具（<code>ui_*</code> 前缀）</td>
+<td>同一份文件切了 App 还是同一处；<code>app_launch</code> 失败时前台还是<strong>启动前</strong>那个应用，拼上去等于记到别人家</td>
+</tr>
+<tr>
+<td>用<strong>新鲜</strong>包名（超过 60 秒当没有）</td>
+<td>窗口事件在部分 ROM 上会丢，旧包名配新失败会让坑长在用户早已离开的 App 上</td>
+</tr>
+<tr>
+<td>脏包名当没有（两段点分、≤128、无空白）</td>
+<td>包名来自窗口事件，可能拿到类名或换行；宁可退回老键，也不让脏串把键撑坏</td>
+</tr>
+<tr>
+<td>自家包名不记</td>
+<td>前台是北辰自己的对话页/悬浮球时，点到的是我们的按钮，与用户的 App 无关</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>两处时序陷阱，都不是运行时症状，只能靠判据钉：</strong></p>
+<ol>
+<li><strong>超时路径必须复用发起时的位置键。</strong> 写工具预算 600 秒，等回来时用户早切走了；<br />
+   在这里重算 <code>PitSite.of(...)</code> 会把「在微信里点确认超时」记成「在淘宝里点确认超时」。<br />
+   所以 <code>site</code> 在调用开始时算一次，<code>timeoutOutcome</code> 收参数而不是自己算。</li>
+<li><strong>查询绝不跨 App 回退。</strong> 带包名的键查不到时，不拿「别的 App 的同一文案」顶账，<br />
+   也不拿升级前的无包名老键顶账——预警宁可不响，也不能指错门牌（这就是这一条要修的原始症状）。</li>
+</ol>
+<p>代价写在明处：<strong>升级前攒的坑没有包名，拿到包名之后查不到了，等于重新攒。</strong><br />
+那些记录无法归属到任何一个 App，硬拿来用就是上面那个「指错地方」。拿不到包名时<br />
+（窗口事件丢了、超过 60 秒）仍按老键查，老记录继续有效。</p>
+<p>判据：单测 7 条（PitSite）+ 2 条（PitBook 联动）+ harness 6 条（其中 2 条读<br />
+<code>ToolExecutor.kt</code> 源码，钉「超时不许重算」与「包名必须真的传进 of」）；变异组 <code>pit</code><br />
+新增 4 条（包名不拼 / 文件类也拼 / 脏包名照拼 / 自家界面也记）全部靶向精确。<br />
+还有两半没做：<strong>页面特征</strong>（同一个 App 里「首页的确认」与「支付页的确认」仍是同一个坑，<br />
+需要工具返回的页面标识，今天只在单次调用里拿得到）、以及坑图的用户界面（现在只落盘与预警，<br />
+没有一页能看「我最常踩哪些坑」）。</p>
 <h4>11.21.3 沉默的默认值：把一部分"事前问"换成"事后撤"</h4>
 <p>手机上的弹窗有个死循环：<strong>问得越多，人越无脑点是；人越无脑点是，问得越没用。</strong></p>
 <p>反方向的一条：对<strong>确定可逆</strong>的动作，不问，直接做，但给一个真的能按的撤销气泡。</p>
@@ -4779,16 +4900,29 @@ commit(action = &quot;退款&quot;)
 </tr>
 </tbody>
 </table></div>
-<p>第三条最贵：它不报错、不崩溃，只是把用户存下的字吞掉，而用户以为还在。所以 <code>FileBackupStore.restoreDetailed</code> 现在做四件事：回滚前先造一条 <code>kind=undo</code> 的副本（<strong>撤销也可撤销</strong>）；删除后确认真的不存在；写回后按块比对内容；每一档失败各有名字（<code>NO_BACKUP</code> / <code>PATH_ESCAPE</code> / <code>COPY_FAILED</code> / <code>VERIFY_FAILED</code> / <code>DELETE_FAILED</code>），编辑器直接把 <code>label()</code> 弹出来——「回滚失败」四个字既说不清现在是什么状态，也指不出下一步。</p>
+<p>第三条最贵：它不报错、不崩溃，只是把用户存下的字吞掉，而用户以为还在。所以 <code>FileBackupStore.restoreDetailed</code><br />
+现在做四件事：回滚前先造一条 <code>kind=undo</code> 的副本（<strong>撤销也可撤销</strong>）；删除后确认真的不存在；<br />
+写回后按块比对内容（整份读入内存会 OOM，30MB 的文件不该为一次撤销读 60MB）；每一档失败各有名字（<code>NO_BACKUP</code> / <code>PATH_ESCAPE</code> /<br />
+<code>COPY_FAILED</code> / <code>VERIFY_FAILED</code> / <code>DELETE_FAILED</code>），编辑器直接把 <code>label()</code> 弹出来——<br />
+「回滚失败」四个字既说不清现在是什么状态，也指不出下一步。</p>
 <p>两个口径：</p>
 <ul>
-<li><strong>撤销副本不是历史落点。</strong> 它只给「反悔」用，<code>restoreFile</code> 的整组回滚不把它算进去；混进来会让「改过几次」变成假的（回滚完反而显示 4 次），也会多退一步。</li>
+<li><strong>撤销副本不是历史落点。</strong> 它只给「反悔」用，<code>restoreFile</code> 的整组回滚不把它算进去；<br />
+  混进来会让「改过几次」变成假的（回滚完反而显示 4 次），也会多退一步。</li>
 <li><strong>整组回滚只留一条撤销副本</strong>，不是每步一条——用户想反悔的只有「整组回滚之前」那一刻。</li>
 </ul>
-<p>判据：单测 9 条 + harness 14 条；变异组 <code>restore</code> 七条全部 CAUGHT（不留副本 / 删除不校验 / 写回不校验 / 撤销副本混进整组 / 备份不在报成功 / 副本标错类 / 不检查写回结果）。为了能验到「写回内容不对」这条分支（正常文件系统上造不出来），比对器做成可注入：默认按字节比，测试注入恒 false 的比对方——验的是规则本身，不是磁盘。</p>
+<p>判据：单测 9 条 + harness 14 条；变异组 <code>restore</code> 七条全部 CAUGHT（不留副本 / 删除不校验 /<br />
+写回不校验 / 撤销副本混进整组 / 备份不在报成功 / 副本标错类 / 不检查写回结果）。为了能验到<br />
+「写回内容不对」这条分支（正常文件系统上造不出来），比对器做成可注入：默认按字节比，<br />
+测试注入恒 false 的比对方——验的是规则本身，不是磁盘。</p>
 <p><strong>已做（2026-12-10）：15 秒撤销气泡——不问，直接做，按下去真能撤。</strong></p>
-<p>窗口逻辑是 <code>core/undo/UndoWindow.kt</code>（零 Android，时间由调用方传入，所以「15 秒」能在 JVM 里被断言，不用等真机）。界面接在编辑器：保存与删除之后，页面顶部出现一条「保存 a.txt · 12 秒内可撤 ［撤销］［不用］」。</p>
-<p>顺手修掉一个一直没人注意的洞：<strong>编辑器保存以前根本不产生备份</strong>。<code>backupBeforeWrite</code> 只挂在 Agent 的 <code>write_file</code> / <code>edit_file</code> 上，用户在编辑器里手改一次再保存，上一版就永久没了，备份列表里也找不到——所以那之前的「回滚」只对 Agent 的改动有效。现在保存与删除都先留副本，撤销走的仍是 <code>restoreDetailed</code> 那条已经验证过的路。</p>
+<p>窗口逻辑是 <code>core/undo/UndoWindow.kt</code>（零 Android，时间由调用方传入，所以「15 秒」能在 JVM 里<br />
+被断言，不用等真机）。界面接在编辑器：保存与删除之后，页面顶部出现一条<br />
+「保存 a.txt · 12 秒内可撤 ［撤销］［不用］」。</p>
+<p>顺手修掉一个一直没人注意的洞：<strong>编辑器保存以前根本不产生备份</strong>。<code>backupBeforeWrite</code> 只挂在<br />
+Agent 的 <code>write_file</code> / <code>edit_file</code> 上，用户在编辑器里手改一次再保存，上一版就永久没了，<br />
+备份列表里也找不到——所以那之前的「回滚」只对 Agent 的改动有效。现在保存与删除都先留副本，<br />
+撤销走的仍是 <code>restoreDetailed</code> 那条已经验证过的路。</p>
 <p>三个口径写进状态机，都被判据钉住：</p>
 <div class="tblwrap"><table>
 <thead>
@@ -4812,12 +4946,25 @@ commit(action = &quot;退款&quot;)
 </tr>
 </tbody>
 </table></div>
-<p><code>needsAsk</code> 不是一句标记，它有落点：下一次点「保存」时先弹「上次撤销没成功，这次保存会直接覆盖当前文件」，确认后才写。这就是总表原文的<strong>「还原失败就退化成事前问」</strong>——不是每次都问，只在真的出过「撤不回来」之后问。</p>
-<p>同类的第三处保护在编辑器：保存之后又改过、还没保存时点「撤销」，先确认一次。否则刚打的字会被静默吞掉——不报错，只是用户写的东西没了，和「撤错对象」是同一种错。</p>
-<p>资格判定在 <code>core/undo/UndoEligible.kt</code>，顺序本身就是判据：<strong>黑名单 → 出界 → 本地可逆 → 有副本</strong>。黑名单（付款 / 支付 / 转账 / 下单 / 提交订单 / 购买 / 发送 / 拨号）压过「有副本」，因为付款失败重试会写日志、会留回滚副本——只按 <code>hasBackup</code> 判，界面就会给「确认支付」开一个 15 秒的撤销气泡，而钱已经出去了。</p>
-<p>这里刻意保留一处<strong>误伤</strong>：「修改支付方式」是设置项，仍会被黑名单拦掉。不做排除词，是因为排除词一旦写宽（整句含「方式」就放行），「确认支付，方式选余额」会被一起放行。误拦只是少一个气泡，用户仍可到备份页手动回滚；误放行是钱出去。</p>
-<p>判据：单测 22 条 + harness 9 条；变异组 <code>undo</code> 八条全部 CAUGHT（超时边界 <code>&gt;</code> / 过期仍可撤 / 失败不要求事前问 / 新动作不顶旧窗口 / 没副本也开窗 / 失败报成功 / 黑名单漏「支付」/ 资格判定不看副本）。harness 走真实临时目录，验的是「文件真的回去了」而不是「take 返回了 Undone」——后者证明不了前者。</p>
-<p><strong>尚未做的</strong>：① 对话页的撤销气泡——agent 写文件后目前只在计划卡片/审批里说后果，写完成的那一刻还没有一次性按钮（编辑器与备份页能撤，但用户得自己过去）；② 设置类改动回滚（<code>ConfigStore</code> 没有「旧值」概念，<code>AppearanceState</code> 也只留现值）；③ 跨会话撤销。</p>
+<p><code>needsAsk</code> 不是一句标记，它有落点：下一次点「保存」时先弹<br />
+「上次撤销没成功，这次保存会直接覆盖当前文件」，确认后才写。这就是总表原文的<br />
+<strong>「还原失败就退化成事前问」</strong>——不是每次都问，只在真的出过「撤不回来」之后问。</p>
+<p>同类的第三处保护在编辑器：保存之后又改过、还没保存时点「撤销」，先确认一次。<br />
+否则刚打的字会被静默吞掉——不报错，只是用户写的东西没了，和「撤错对象」是同一种错。</p>
+<p>资格判定在 <code>core/undo/UndoEligible.kt</code>，顺序本身就是判据：<strong>黑名单 → 出界 → 本地可逆 → 有副本</strong>。<br />
+黑名单（付款 / 支付 / 转账 / 下单 / 提交订单 / 购买 / 发送 / 拨号）压过「有副本」，因为<br />
+付款失败重试会写日志、会留回滚副本——只按 <code>hasBackup</code> 判，界面就会给「确认支付」开一个<br />
+15 秒的撤销气泡，而钱已经出去了。</p>
+<p>这里刻意保留一处<strong>误伤</strong>：「修改支付方式」是设置项，仍会被黑名单拦掉。不做排除词，是因为<br />
+排除词一旦写宽（整句含「方式」就放行），「确认支付，方式选余额」会被一起放行。误拦只是<br />
+少一个气泡，用户仍可到备份页手动回滚；误放行是钱出去。</p>
+<p>判据：单测 22 条 + harness 9 条；变异组 <code>undo</code> 八条全部 CAUGHT<br />
+（超时边界 <code>&gt;</code> / 过期仍可撤 / 失败不要求事前问 / 新动作不顶旧窗口 / 没副本也开窗 /<br />
+失败报成功 / 黑名单漏「支付」/ 资格判定不看副本）。harness 走真实临时目录，<br />
+验的是「文件真的回去了」而不是「take 返回了 Undone」——后者证明不了前者。</p>
+<p><strong>尚未做的</strong>：① 对话页的撤销气泡——agent 写文件后目前只在计划卡片/审批里说后果，<br />
+写完成的那一刻还没有一次性按钮（编辑器与备份页能撤，但用户得自己过去）；② 设置类改动回滚<br />
+（<code>ConfigStore</code> 没有「旧值」概念，<code>AppearanceState</code> 也只留现值）；③ 跨会话撤销。</p>
 <h4>11.21.4 后果预演：这一步会让哪些东西失效</h4>
 <p>手机上一个动作的连带影响，比电脑上大得多——因为同一个账号登了几十个 App、共享一套权限和数据。</p>
 <div class="tblwrap"><table>
@@ -4849,7 +4996,8 @@ commit(action = &quot;退款&quot;)
 <p>这些<strong>不能靠模型推理</strong>（它会编得很像真的）。只能靠一张人工维护 + 观察积累的<strong>依赖图</strong>，查询是确定性的：<code>effectsOf(action) -&gt; [受影响对象]</code>。</p>
 <p>产品上就一句话：点之前告诉你"这个动作还会顺带影响 X、Y"。用户最恨的不是失败，是"我只想干 A，你怎么把 B 弄坏了"。</p>
 <p><strong>已做（2026-12-09）：规则表 + 两个说话的位置。</strong></p>
-<p><code>core/effects/Effects.kt</code> 是一张确定性映射：<code>of(动作文案) -&gt; [受影响对象]</code>，零推理、零 Android。九条规则覆盖卸载 / 退出 / 注销 / 清数据 / 清缓存 / 退款 / 取消订单 / 撤权限 / 解绑。</p>
+<p><code>core/effects/Effects.kt</code> 是一张确定性映射：<code>of(动作文案) -&gt; [受影响对象]</code>，零推理、零 Android。<br />
+九条规则覆盖卸载 / 退出 / 注销 / 清数据 / 清缓存 / 退款 / 取消订单 / 撤权限 / 解绑。</p>
 <p>两个落点，对应两种路径：</p>
 <div class="tblwrap"><table>
 <thead>
@@ -4877,12 +5025,23 @@ commit(action = &quot;退款&quot;)
 <li><strong>最具体优先</strong>：一句话里出现「清除应用数据」和「清除缓存」，只报前者（长词赢）。</li>
 <li><strong>排除词</strong>：点「退款详情」「退款政策说明」不是退款；搜索框里打「退款」更不是。</li>
 <li><strong>只读不查</strong>：只读调用没有外部效果，查了就是假提示。</li>
-<p>审批正文原来只有一对坐标（「点击屏幕上的 (540, 1200)」），配上后果就成了没头没尾的一句——说了后果，没说是什么事。所以带文案的点击现在写成「点击「确认退款」(540, 1200)」。</p>
 </ul>
-<p><strong>这张表最容易的烂法是「写了永远不响」。</strong> 规则词写偏一个字，整条永远匹配不上——不报错、不崩溃，只是用户再也看不到提示。所以第一组判据不是查得准，而是 <code>EffectsTest</code> 里有一张<strong>独立的人话例句表</strong>：每条规则一句，且规则表与例句表必须一一对应（新增规则不写例句，测试直接红）。例句刻意不复用规则词——拿实现拼句子永远能命中，等于拿实现当答案。</p>
-<p><strong>修的时候踩到一个值得记的坑：</strong> 「最具体优先」第一版写成 <code>maxOfOrNull { it.second }</code>，比的是 <strong>String 字典序</strong>。「清除应用数据」按 Unicode 排在「清除缓存」后面，于是一句话里两条规则都命中时，报的是<strong>较不具体</strong>的那条。类型没报错、逻辑看着对，错的是比较的维度——现在只比长度，<code>EF7</code> 这条变异守着它。</p>
-<p>判据：单测 26 条 + harness 20 条；变异组 <code>effects</code> 七条全部 CAUGHT（卸载要求对象词 / 只读也查 / 空提示 / 不排序 / 排除词失效 / 不归一空格大小写 / 不取最具体规则）。</p>
-<p><strong>未做：</strong> ① 依赖图仍是人工表，没有「观察积累」那一半——现在只能靠人往里加；② 键里没有包名，两个 App 都叫「退款」会共用一条规则（同 §11.21.2 的数据源问题）；③ <code>shell_run</code> 的 <code>command</code> 不在 <code>Playbook.actionOf</code> 的取词字段里，<code>rm -rf</code> 这类命令暂时查不到后果——要等参数解析接上命令语义。</p>
+<p>审批正文原来只有一对坐标（「点击屏幕上的 (540, 1200)」），配上后果就成了没头没尾的一句<br />
+——说了后果，没说是什么事。所以带文案的点击现在写成「点击「确认退款」(540, 1200)」。</p>
+<p><strong>这张表最容易的烂法是「写了永远不响」。</strong> 规则词写偏一个字，整条永远匹配不上——<br />
+不报错、不崩溃，只是用户再也看不到提示。所以第一组判据不是查得准，而是<br />
+<code>EffectsTest</code> 里有一张<strong>独立的人话例句表</strong>：每条规则一句，且规则表与例句表必须一一对应<br />
+（新增规则不写例句，测试直接红）。例句刻意不复用规则词——拿实现拼句子永远能命中，等于拿实现当答案。</p>
+<p><strong>修的时候踩到一个值得记的坑：</strong> 「最具体优先」第一版写成 <code>maxOfOrNull { it.second }</code>，<br />
+比的是 <strong>String 字典序</strong>。「清除应用数据」按 Unicode 排在「清除缓存」后面，于是<br />
+一句话里两条规则都命中时，报的是<strong>较不具体</strong>的那条。类型没报错、逻辑看着对，<br />
+错的是比较的维度——现在只比长度，<code>EF7</code> 这条变异守着它。</p>
+<p>判据：单测 26 条 + harness 20 条；变异组 <code>effects</code> 七条全部 CAUGHT<br />
+（卸载要求对象词 / 只读也查 / 空提示 / 不排序 / 排除词失效 / 不归一空格大小写 / 不取最具体规则）。</p>
+<p><strong>未做：</strong> ① 依赖图仍是人工表，没有「观察积累」那一半——现在只能靠人往里加；<br />
+② 键里没有包名，两个 App 都叫「退款」会共用一条规则（同 §11.21.2 的数据源问题）；<br />
+③ <code>shell_run</code> 的 <code>command</code> 不在 <code>Playbook.actionOf</code> 的取词字段里，<code>rm -rf</code> 这类命令<br />
+暂时查不到后果——要等参数解析接上命令语义。</p>
 <h4>11.21.5 成本可见：每一步花了多少钱、多少电、多少时间</h4>
 <p>手机 agent 有一笔隐形账，用户从来不知道：这轮花了 0.3 元 token、掉了 6% 电、用了 40MB 流量、耗时 2 分 10 秒。</p>
 <p>显示出来会带来一个副产品，比成本本身更值钱：<strong>两档报价</strong>。</p>
@@ -4890,9 +5049,15 @@ commit(action = &quot;退款&quot;)
 <p>"这件事我可以 40 秒做完，大概 0.05 元，但可能点错一两次；也可以 3 分钟做完，0.3 元，每一步都核对。你要哪个？"</p>
 </blockquote>
 <p>没有人这么做过，因为大家默认"agent 的钱不是用户的钱"。但手机用户对电和流量是敏感的，对"值不值"是有判断的。<strong>把选择权交回去，本身就是一种尊重</strong>——也正好对上这个项目"为我自己服务"的底色。</p>
-<p><strong>已做（2026-12-10）：一回合一句话的小票。</strong><code>core/agent/RunReceipt.kt</code>（零 Android），回合结束后在对话页顶部出现一条细条：「这轮 3 步 · 41 秒 · 约 0.05 元 · 2.1 MB」，点「知道了」即消失。</p>
-<p>四样里只报三样，<strong>电量不报</strong>——不是没做完，是不该猜。同一段 CPU 时间在亮屏/息屏、大小核、5G/WiFi 下的耗电差三四倍，写一个「6%」出来看着专业，其实是把拍出来的数字当测量值递给用户，而用户会拿它做「值不值」的判断。流量不一样：它是字节数，能实测（截图的 base64 长度），误差来自压缩，量级可信。</p>
-<p><strong>沉默是功能的一部分。</strong>每句闲聊都弹「1 步 · 3 秒 · 不到 1 分钱」，三天就会条件反射地无视它，等真出现「这轮 0.8 元」时也看不见。门槛写死在 <code>shouldShow</code>：2 步 / 20 秒 / 1 分钱，任一满足才说。</p>
+<p><strong>已做（2026-12-10）：一回合一句话的小票。</strong> <code>core/agent/RunReceipt.kt</code>（零 Android），<br />
+回合结束后在对话页顶部出现一条细条：「这轮 3 步 · 41 秒 · 约 0.05 元 · 2.1 MB」，点「知道了」即消失。</p>
+<p>四样里只报三样，<strong>电量不报</strong>——不是没做完，是不该猜。同一段 CPU 时间在亮屏/息屏、<br />
+大小核、5G/WiFi 下的耗电差三四倍，写一个「6%」出来看着专业，其实是把拍出来的数字<br />
+当测量值递给用户，而用户会拿它做「值不值」的判断。流量不一样：它是字节数，能实测<br />
+（截图的 base64 长度），误差来自压缩，量级可信。</p>
+<p><strong>沉默是功能的一部分。</strong> 每句闲聊都弹「1 步 · 3 秒 · 不到 1 分钱」，三天就会条件反射<br />
+地无视它，等真出现「这轮 0.8 元」时也看不见。门槛写死在 <code>shouldShow</code>：2 步 / 20 秒 / 1 分钱，<br />
+任一满足才说。</p>
 <p>三处「说错」比「不显示」更坏，各有判据与变异守着：</p>
 <div class="tblwrap"><table>
 <thead>
@@ -4916,8 +5081,13 @@ commit(action = &quot;退款&quot;)
 </tr>
 </tbody>
 </table></div>
-<p>反过来还有一条：<strong>算不出钱不等于没花钱</strong>。没牌价的模型（自建、中转）只要用了 tokens，小票就必须出现，并写明「费用未知（acme-private-1 没有牌价）」——把「不知道」静默掉，比说未知更误导。</p>
-<p><strong>尚未做的</strong>：① <strong>两档报价</strong>——原文那个「40 秒 / 0.05 元 或 3 分钟 / 0.3 元」需要按策略估算成本，而现在没有策略层（没有「快」与「稳」两条可选的执行路径），硬编两个数字就是编；② <code>regenerate</code>（重来）这条路径暂不报，只有 send 报——用户主动重来时同样花了钱；③ 电量归因。</p>
+<p>反过来还有一条：<strong>算不出钱不等于没花钱</strong>。没牌价的模型（自建、中转）只要用了 tokens，<br />
+小票就必须出现，并写明「费用未知（acme-private-1 没有牌价）」——把「不知道」静默掉，<br />
+比说未知更误导。</p>
+<p><strong>尚未做的</strong>：① <strong>两档报价</strong>——原文那个「40 秒 / 0.05 元 或 3 分钟 / 0.3 元」需要按策略<br />
+估算成本，而现在没有策略层（没有「快」与「稳」两条可选的执行路径），硬编两个数字就是编；<br />
+② <code>regenerate</code>（重来）这条路径暂不报，只有 send 报——用户主动重来时同样花了钱；<br />
+③ 电量归因。</p>
 <h4>11.21.6 记忆的所有权：能看、能改、能删</h4>
 <p>"不放心"的直接回应不是"请相信我"，是"<strong>你自己看</strong>"。</p>
 <p>三件事，缺一不可：</p>
@@ -4945,9 +5115,13 @@ commit(action = &quot;退款&quot;)
 </table></div>
 <p>还有一个被忽略的作用：<strong>它是唯一能让"用久了变好"被用户感知到的机制。</strong> 没有这一页，用户永远不知道它在学，只会觉得"有时候挺灵有时候不灵"。</p>
 <p><strong>已做（2026-12-10）：补上「改」里一直缺的那一项——标「永远别忘」。</strong></p>
-<p>看 / 改 / 导出三件事早就在记忆页上：图谱与列表两种看法、点开看全文、编辑（内容 / 重要度 / 标签）、忘掉、清空、导出 Markdown。唯独「标永远别忘」只有数据层有——<code>pinned</code> 从 §11.5 起就参与三条规则：不进时间衰减、容量满时不被淘汰、新事实与它冲突时<strong>不覆盖</strong>（宁可两条并存）。</p>
-<p>问题是<strong>只有写入那一刻能钉</strong>。用户看着一条早就存在的记忆（比如「身份证放第二个抽屉」），界面上没有任何入口把它变成「永远别忘」——数据层有这条路，界面没有，等于没有。现在补上 <code>MemoryStore.setPinned(id, pinned)</code> 与详情卡的「永远别忘 / 取消置顶」。</p>
-<p>两处语义刻意钉死，因为都很容易写歪：</p>
+<p>看 / 改 / 导出三件事早就在记忆页上：图谱与列表两种看法、点开看全文、编辑（内容 / 重要度 / 标签）、<br />
+忘掉、清空、导出 Markdown。唯独「标永远别忘」只有数据层有——<code>pinned</code> 从 §11.5 起就参与三条规则：<br />
+不进时间衰减、容量满时不被淘汰、新事实与它冲突时<strong>不覆盖</strong>（宁可两条并存）。</p>
+<p>问题是<strong>只有写入那一刻能钉</strong>。用户看着一条早就存在的记忆（比如「身份证放第二个抽屉」），<br />
+界面上没有任何入口把它变成「永远别忘」——数据层有这条路，界面没有，等于没有。</p>
+<p>现在补上 <code>MemoryStore.setPinned(id, pinned)</code> 与详情卡的「永远别忘 / 取消置顶」。<br />
+两处语义刻意钉死，因为都很容易写歪：</p>
 <div class="tblwrap"><table>
 <thead>
 <tr>
@@ -4970,15 +5144,23 @@ commit(action = &quot;退款&quot;)
 </tr>
 </tbody>
 </table></div>
-<p>判据：7 条单测 + 6 条 harness（全部走真实临时目录，验「重开之后仍钉着」而不是「内存里是 true」），<code>mempin</code> 组五条变异全捕获（不落盘 / 照样被顶掉 / 顺手复活 / 假成功 / 幂等刷新时间）；harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住状态筛选、钉住条目的冲突提示。</p>
+<p>判据：7 条单测 + 6 条 harness（全部走真实临时目录，验「重开之后仍钉着」而不是「内存里是 true」），<br />
+<code>mempin</code> 组五条变异全捕获（不落盘 / 照样被顶掉 / 顺手复活 / 假成功 / 幂等刷新时间）；<br />
+harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住状态筛选、钉住条目的冲突提示。</p>
 <h4>11.21.7 可中断性：每个任务在执行前就声明"哪里能停"</h4>
 <p>上一轮说的人机接力是"交接"，更基础的是"<strong>能不能干净地停</strong>"。</p>
 <p>用户不敢让它跑长任务，很大一部分原因是：<strong>不知道中途停下来会不会留个烂摊子。</strong>（表单填了一半、订单提交到一半、草稿存了三个）</p>
 <p>做法：在 Action IR 和技能里标 <code>safePoint: Boolean</code>——停在这里，状态是干净的（要么没开始，要么能一步回到开始）。用户按停止时，运行层退到<strong>最近一个 safePoint</strong>，不是停在原地。</p>
 <p>这相当于数据库的 savepoint。有了它，"长任务"才敢交给它——因为<strong>随时可以后悔，才敢开始</strong>。</p>
 <p><strong>已做（2026-12-08）：只做了这句话的前半截，但正好是最缺的那半截。</strong></p>
-<p>"退到最近 safePoint"需要回滚能力，我们还没有；已有的只是「能不能确定停下时发生了什么」——<code>ToolCallOutcome</code> 三分支（<code>Completed</code> / <code>Interrupted</code> 只读确定未完成 / <code>Unknown</code> 写可能已生效）从 T01 起就在。真正缺的是<strong>把这三个分支翻译成用户能懂的一句话</strong>：原来不管前面做过什么，停止语都是同一句「⏹ 已根据请求停止。」</p>
-<p>现在 <code>core/agent/StopSummary.kt</code>（零 Android，只管措辞）配 <code>ui/StopNotice.kt</code>（只管归类）生成摘要——<strong>接在 <code>ChatViewModel</code> 的取消分支上</strong>，不是 loop 里那条 <code>shouldContinue</code> 分支：后者生产上零调用（用户点停止走 <code>Job.cancel()</code>，见 <code>AgentLoop</code> 的 R-19 注释），写在那儿等于写一段永远不执行的话。事实来自 <code>_messages</code> 里本回合的工具卡（按 <code>ToolCall.id</code> 上屏）：</p>
+<p>"退到最近 safePoint"需要回滚能力，我们还没有；已有的只是「能不能确定停下时发生了什么」——<br />
+<code>ToolCallOutcome</code> 三分支（<code>Completed</code> / <code>Interrupted</code> 只读确定未完成 / <code>Unknown</code> 写可能已生效）<br />
+从 T01 起就在。真正缺的是<strong>把这三个分支翻译成用户能懂的一句话</strong>：原来不管前面做过什么，<br />
+停止语都是同一句「⏹ 已根据请求停止。」</p>
+<p>现在 <code>core/agent/StopSummary.kt</code>（零 Android，只管措辞）配 <code>ui/StopNotice.kt</code>（只管归类）<br />
+生成摘要——<strong>接在 <code>ChatViewModel</code> 的取消分支上</strong>，不是 loop 里那条 <code>shouldContinue</code> 分支：<br />
+后者生产上零调用（用户点停止走 <code>Job.cancel()</code>，见 <code>AgentLoop</code> 的 R-19 注释），写在那儿<br />
+等于写一段永远不执行的话。事实来自 <code>_messages</code> 里本回合的工具卡（按 <code>ToolCall.id</code> 上屏）：</p>
 <div class="tblwrap"><table>
 <thead>
 <tr>
@@ -5011,11 +5193,20 @@ commit(action = &quot;退款&quot;)
 </table></div>
 <p>三条口径都是"错了不报错、只让用户默默少看一眼"的那类：</p>
 <ol>
-<li><strong>拿不到工具定义时按"写"算</strong>。注意这与 <code>ToolExecutor.onInterrupt</code> 的 <code>?: true</code> 方向相反，不是笔误——那边判"这次调用有没有副作用"（未知工具压根没执行，确实没有），这边是对用户的一句承诺，宁可信其有。</li>
+<li><strong>拿不到工具定义时按"写"算</strong>。注意这与 <code>ToolExecutor.onInterrupt</code> 的 <code>?: true</code> 方向相反，<br />
+   不是笔误——那边判"这次调用有没有副作用"（未知工具压根没执行，确实没有），这边是对用户的<br />
+   一句承诺，宁可信其有。</li>
 <li><strong>失败 ≠ 生效</strong>。写工具报错要说"没成功"，否则用户会去核对一件没发生的事。</li>
-<li><strong>被中断的写单独一句</strong>，绝不能并进"没有改动"。把它并进去是这一条最严重的错法：一句话里同时说"什么都没动"和"某步可能已生效"，用户只会读到前半句。</li>
+<li><strong>被中断的写单独一句</strong>，绝不能并进"没有改动"。把它并进去是这一条最严重的错法：<br />
+   一句话里同时说"什么都没动"和"某步可能已生效"，用户只会读到前半句。</li>
 </ol>
-<p>判据：单测 24 条（措辞 14 + 归类 10）+ harness 14 条；变异门禁新增 <code>stop</code> 组四条（未知按只读 / 失败算生效 / 被中断的写仍说"没改动" / 被中断的写静默丢弃）与 <code>notice</code> 组三条（把"可能已生效"当"确定没发生" / 转圈中的写卡被忽略 / 报错当成功），七条全部靶向精确。两处「归类」真机才会现形，所以单独成组：<code>cancelled_unknown</code> 是 <code>cancelled</code> 的前缀，顺序反一次，「可能已生效」就永远读成「确定没发生」，而代码看起来完全正常。<strong>尚未做的</strong>：<code>safePoint</code> 标记与"退回"本身——那要有可逆能力（§11.21.3 的撤销窗口）才谈得上，不在这一轮的射程内。</p>
+<p>判据：单测 24 条（措辞 14 + 归类 10）+ harness 14 条；变异门禁新增 <code>stop</code> 组四条<br />
+（未知按只读 / 失败算生效 / 被中断的写仍说"没改动" / 被中断的写静默丢弃）与 <code>notice</code><br />
+组三条（把"可能已生效"当"确定没发生" / 转圈中的写卡被忽略 / 报错当成功），七条全部靶向精确。<br />
+两处「归类」真机才会现形，所以单独成组：<code>cancelled_unknown</code> 是 <code>cancelled</code> 的前缀，<br />
+顺序反一次，「可能已生效」就永远读成「确定没发生」，而代码看起来完全正常。<br />
+<strong>尚未做的</strong>：<code>safePoint</code> 标记与"退回"本身——那要有可逆能力（§11.21.3 的撤销窗口）才谈得上，<br />
+不在这一轮的射程内。</p>
 <h4>11.21.8 先验跨设备：一台学会，两台会用</h4>
 <p>外设架构的自然红利。但要说准，不能吹：</p>
 <div class="tblwrap"><table>
@@ -5052,13 +5243,24 @@ commit(action = &quot;退款&quot;)
 <pre><code>可中断（7）→ 两段式（1）→ 坑地图（2）→ 后果预演（4）→ 沉默默认值（3）→ 成本（5）→ 所有权（6）→ 跨设备（8）
 </code></pre>
 <ul>
-<li><strong>可中断必须最先</strong>：不能干净地停，演练到一半也没法退。</li>
-<li><strong>两段式的第一段已落地</strong>（2026-12-09）：<code>plan_propose</code> 现在要求带「」的目标先只读确认，没验的计划不会提交给用户；风险清单按文案判，写在计划卡片的步骤行上。</li>
-<li>坑地图要攒，越早开越好，但可以先只记不查。</li>
+<li><strong>可中断必须最先</strong>：不能干净地停，演练到一半也没法退。<br />
+  （2026-12-08：第一格已落地——判定层早在 T01 就完整，本轮补上"停完告诉用户停在哪"。<br />
+  退回 safePoint 仍需可逆能力，见 §11.21.7 末段。）</li>
+<li><strong>两段式的第一段已落地</strong>（2026-12-09）：<code>plan_propose</code> 现在要求带「」的目标先只读确认，<br />
+  没验的计划不会提交给用户；风险清单按文案判，写在计划卡片的步骤行上。</li>
+<li>坑地图要攒，越早开越好，但可以先只记不查。<br />
+  （2026-12-09：位置与频率已落地，预警接在熔断文案上。2026-12-11：位置键补上包名，<br />
+  两个 App 的「确认」不再并成一个坑；仍缺页面特征。）</li>
 <li><strong>后果预演已落地（2026-12-09）</strong>：<code>core/effects/Effects.kt</code> 的规则表 + <code>PlanTool</code> 卡片行 + <code>ApprovalPreview</code> 审批正文。仍缺两半：依赖图没有「观察积累」，键里没有包名（与坑图同一个数据源问题）。</li>
-<li><strong>事后撤已落地（2026-12-10）</strong>：<code>core/undo/UndoWindow.kt</code> 的 15 秒窗口 + <code>UndoEligible</code> 的资格判定，接在编辑器的保存与删除上（顺手补上「编辑器保存以前不产生备份」这个洞）。仍缺：对话页的一次性气泡、设置类改动的旧值回滚、跨会话撤销。</li>
-<li><strong>成本可见的第一半已落地（2026-12-10）</strong>：<code>core/agent/RunReceipt.kt</code> 一回合一句话（步数 / 耗时 / 费用 / 流量），接在对话页顶部，门槛 2 步 / 20 秒 / 1 分钱。两档报价仍缺——它要先有「快 / 稳」两条执行路径才谈得上，现在硬编两个数字就是编。</li>
-<li><strong>记忆所有权已落地（2026-12-10）</strong>：看 / 改 / 导出在记忆页上早已齐（图谱与列表、编辑、忘掉、导出 Markdown），本轮补的是「改」里唯一缺的那项——<code>MemoryStore.setPinned</code> + 详情卡「永远别忘」，让 <code>pinned</code> 不再只有「写入那一刻」能设。</li>
+<li><strong>事后撤已落地（2026-12-10）</strong>：<code>core/undo/UndoWindow.kt</code> 的 15 秒窗口 + <code>UndoEligible</code> 的<br />
+  资格判定，接在编辑器的保存与删除上（顺手补上「编辑器保存以前不产生备份」这个洞）。<br />
+  仍缺：对话页的一次性气泡、设置类改动的旧值回滚、跨会话撤销。</li>
+<li><strong>成本可见的第一半已落地（2026-12-10）</strong>：<code>core/agent/RunReceipt.kt</code> 一回合一句话（步数 / 耗时 / 费用 / 流量），<br />
+  接在对话页顶部，门槛 2 步 / 20 秒 / 1 分钱。两档报价仍缺——它要先有「快 / 稳」两条执行路径才谈得上，<br />
+  现在硬编两个数字就是编。</li>
+<li><strong>记忆所有权已落地（2026-12-10）</strong>：看 / 改 / 导出在记忆页上早已齐（图谱与列表、编辑、忘掉、导出 Markdown），<br />
+  本轮补的是「改」里唯一缺的那项——<code>MemoryStore.setPinned</code> + 详情卡「永远别忘」，让 <code>pinned</code> 不再只有<br />
+  「写入那一刻」能设。</li>
 <li>跨设备最后：前面七条都在单机上成立，它只是放大器。</li>
 </ul>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
@@ -5347,7 +5549,7 @@ commit(action = &quot;退款&quot;)
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>177 个 runner 全跑到，PASS=141 / SKIP=36 / FAIL=0</strong>（SKIP 全部是缺 APK 与 AGP 产物，已逐条登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；同上，2026-12-06 复跑）+ 文本断言 <strong>1777 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>55 个文件 / 638 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>188 个 runner 全跑到，PASS=187 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-11 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>73 个文件 / 894 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -5718,11 +5920,11 @@ commit(action = &quot;退款&quot;)
 </tr>
 <tr>
 <td>2026-12-07</td>
-<td><strong>§5.2 第二块：命令生成收进 seam，「工具只说动作」</strong>。修前五个工具各写一句 <code>shizukuCommand = { "input tap $x $y" }</code>——「这只手支持哪些动作」散在 5 个文件里，而 <code>input text 你好</code> 是静默丢弃，代码里看不出来。新增 <code>core/hand/ShellCommand.kt</code>：<code>HandAction → 命令</code> 一处生成，<code>TapNode/ReadTree</code> 明确返回 null；<code>runOnService(action = …)</code> 取代 lambda；<code>LongPress</code> 单列。判据四条纯结构：app 层不得出现 <code>input</code> 命令字面量 / 调 <code>runOnService</code> 必须显式给 action / <code>ShellCommand.of</code> 逐支返回该返回的且不许 <code>else</code> 兜底 / <code>app_launch</code> 的 <code>uri</code> 与 DeepLink 措辞不得被删。六个变异全捕获。harness 179 → 180。<strong>接口层 1/2 → 2/2。</strong><br>连带第三次「断言钉死实现位置」：<code>run-wiring</code> 里查 <code>ui_key</code> 源码有没有 <code>"input keyevent $c"</code>，命令一搬就假红。拆成两条——<code>ui_key</code> 仍把动作交给手 / 那只手确实会发 keyevent；断言基线 1777 → 1778（两条都是「某文件必须出现某串」，没有行为函数可调，属正当 +1）。</td>
+<td><strong>§5.2 第二块：命令生成收进 seam，「工具只说动作」</strong>。修前五个工具各写一句 <code>shizukuCommand = { "input tap $x $y" }</code>——「这只手支持哪些动作」散在 5 个文件里，而 <code>input text 你好</code> 是静默丢弃，代码里看不出来。新增 <code>core/hand/ShellCommand.kt</code>：<code>HandAction → 命令</code> 一处生成，<code>TapNode/ReadTree</code> 明确返回 null；<code>runOnService(action = …)</code> 取代 lambda；<code>LongPress</code> 单列（长按是否生效可判断，滑动不行）。判据四条纯结构：app 层不得出现 <code>input</code> 命令字面量 / 调 <code>runOnService</code> 必须显式给 action / <code>ShellCommand.of</code> 逐支返回该返回的且不许 <code>else</code> 兜底 / <code>app_launch</code> 的 <code>uri</code> 与 DeepLink 措辞不得被删。六个变异全捕获。harness 179 → 180。<strong>接口层 1/2 → 2/2。</strong><br>连带第三次「断言钉死实现位置」：<code>run-wiring</code> 里查 <code>ui_key</code> 源码有没有 <code>"input keyevent $c"</code>，命令一搬就假红。拆成两条——<code>ui_key</code> 仍把动作交给手 / 那只手确实会发 keyevent；断言基线 1777 → 1778（两条都是「某文件必须出现某串」，没有行为函数可调，属正当 +1）。</td>
 </tr>
 <tr>
 <td>2026-12-07</td>
-<td><strong>§7 第 7 条：给「读屏入口都得过隐身」补上判据</strong>。三条入口 12-02 就接了守卫，缺的从来不是规则而是「第四个入口忘接」——那不会报错，只表现为「新工具能读到银行页面」。新增 <code>screen-read-wiring-verification.py</code>：按 <code>: AgentTool</code> 识别入口（不按 <code>*Tool</code> 后缀，命名习惯不能当判据），凡碰 <code>takeScreenshotViaA11y</code> / <code>rootInActiveWindow</code> / <code>ShellUiBackend.dumpTree</code> 的类必须自带守卫，且守卫要排在 execute 内第一次读之前（构造参数里的注入点不算「读了」）。四个变异全捕获。harness 178 → 179。</td>
+<td><strong>§7 第 7 条：给「读屏入口都得过隐身」补上判据</strong>。三条入口 12-02 就接了守卫，缺的从来不是规则而是「第四个入口忘接」——那不会报错，只表现为「新工具能读到银行页面」。新增 <code>screen-read-wiring-verification.py</code>：按 <code>: AgentTool</code> 识别入口（不按 <code>*Tool</code> 后缀，命名习惯不能当判据），凡碰 <code>takeScreenshotViaA11y / rootInActiveWindow / ShellUiBackend.dumpTree</code> 的类必须自带守卫，且守卫要排在 execute 内第一次读之前（构造参数里的注入点不算「读了」）。四个变异全捕获。harness 178 → 179。</td>
 </tr>
 <tr>
 <td>2026-12-07</td>
@@ -5740,41 +5942,15 @@ commit(action = &quot;退款&quot;)
 <td>2026-12-08</td>
 <td><strong>§11.21.7 可中断性（第一格）：停止时不再只说「已停止」</strong>。判定层其实早在 T01 就完整（<code>Interrupted</code> 只读确定未完成 / <code>Unknown</code> 写可能已生效），缺的是把它翻译成用户能懂的一句话——原来点停止不管前面做过什么，都是同一句「⏹ 已停止。本次没有生成任何内容。」。新增 <code>core/agent/StopSummary.kt</code>（零 Android，只管措辞）+ <code>ui/StopNotice.kt</code>（把工具卡归类成"成功/失败/被中断"），接在 <code>ChatViewModel</code> 的取消分支上（<code>shouldContinue</code> 那条 loop 分支生产上零调用，写那儿等于死代码）：只读过说「没有改动任何东西」，写成功说「N 步改动已生效（名字）+ 要撤回说一声」，写失败说「没成功」（不写成已生效），被中断的写单独一句「是否已生效不确定，建议先看一眼当前界面」。三条口径都是「错了不报错、只让人默默少看一眼」的那类，其中<strong>拿不到工具定义按写算</strong>与 <code>onInterrupt</code> 的 <code>?: true</code> 方向相反——那边判事实，这边是承诺。单测 24 条 + harness 14 条；变异门禁新增 <code>stop</code> 组四条 + <code>notice</code> 组三条全捕获；<code>ChatViewModel</code> 与 <code>RealAgentLoop</code> 均净增 0 行（2785 = 冻结上限 / 1386 ≤ 1388）。<strong>safePoint 与「退回」仍未做</strong>：那要先有可逆能力（§11.21.3）</td>
 </tr>
-<tr>
-<td>2026-12-09</td>
-<td><strong>§11.21.1 两段式执行（第一段）：计划先看过界面，再给用户批</strong>。<code>plan_propose</code> 原来只收自然语言步骤，模型可以没打开过任何页面就写「第 5 步点确认退款」。新增 <code>core/agent/Rehearsal.kt</code>（零 Android）：带「」目标的步骤必须先只读确认，没验的计划不提交批准（退回 <code>ui_tree</code>）；工具能读屏时锚点在屏上自动算验过（唯一不靠自报的证据），跨页目标由模型回填 <code>verified</code>。出界/不可撤按文案关键词判（资金词复用 <code>UiDangerWords</code>），三档写进计划卡片步骤行。两处口径钉死：「确认」单独不算出界（每页都有，算进去等于每步弹窗）；「申请退款」边界内、「确认退款」才出界。批准后简报强制三件事：不重新规划、未定位先重找、出界到点确认。25 条单测 + 22 条 harness，新增 <code>rehearsal</code> 变异组六条全捕获；harness 基线 181 → 182。<strong>未做</strong>：按计划逐步执行并逐步比对</td>
-</tr>
-<tr>
-<td>2026-12-09</td>
-<td><strong>§11.21.2 坑地图：位置属性落地，修一个安静的错误</strong>。第一版拿 <code>FailureGuard.fingerprint</code> 当位置键——指纹含坐标与订单号，同一按钮点两次落在相邻像素就是两个键，<code>WARN_HITS=3</code> 永远够不到：落盘、聚合、阈值、预警全在，不报错、不崩溃，安静地什么都不做。新增 <code>core/pit/PitSite.kt</code>：工具名 + 文案锚点（抹 ≥4 位数字，整串金额/日期/时刻抹成 <code>#</code>）→ 资源 id → 100px 网格 → 工具本身。位置键<strong>只用于查</strong>（拦截文案的历史次数、落坑），判定仍只看指纹，否则等于把 W-8 的跨会话毒化装回来；老记录按指纹存，查询先位置键、查不到退回指纹。单测 16 条 + harness 2 条，<code>pit</code> 组五条变异全捕获。<strong>已知局限</strong>：键里没有包名/页面特征，两个 App 的「确认」会并成一个坑（等 <code>ToolExecutor</code> 能稳定拿前台包名再补）</td>
-</tr>
-<tr>
-<td>2026-12-09</td>
-<td><strong>§11.21.1 第二段：批准之后只在计划内动手</strong>。第一段把「不要重新规划」写进简报——是请求不是闸门，模型仍可在批准后顺手点「确认支付」。新增 <code>core/agent/Playbook.kt</code>（零 Android）：只批了查订单就点付款 → <code>ToolExecutor</code> 在执行前拦下（<code>plan_out_of_scope</code>），提示只能重新提计划。三个口径钉死：不做同义词合并（「付款」不认「支付」，合并会把「查看付款记录」当成覆盖了付款）/ 坐标点击不拦（判不出对象就不假装判得出）/ TTL 30 分钟且新计划覆盖旧的（否则旧剧本半小时后拦住用户真正想做的事）。12 条单测 + 12 条 harness，<code>playbook</code> 组四条全捕获；harness 基线 182 → 183。<strong>未做</strong>：逐步比对进度（需要屏幕证据，硬做会让进度在两个猜测之间跳，误报比不报更糟）</td>
-</tr>
-<tr>
-<td>2026-12-09</td>
-<td><strong>§11.21.3 事后撤：先把「撤不回来」修成真能撤</strong>。这一节的前提是撤销真的能用，而工作区回滚有三处<strong>在装</strong>：删不掉也说「已回滚」（不看 <code>delete()</code> 返回值）、写半截也说「已回滚」（<code>copyTo</code> 之后直接 true）、<strong>撤销本身撤不回来</strong>（回滚前不留副本，点错一次那版永久没了）。第三条最贵——不报错、不崩溃，只是把用户存下的字吞掉而用户以为还在。<code>FileBackupStore.restoreDetailed</code> 现在：回滚前造一条 <code>kind=undo</code> 副本（撤销也可撤销）、删除后确认不存在、写回后按块比对内容（整份读入内存会 OOM）、失败分五档各有名字，编辑器直接弹 <code>label()</code>。两个口径：撤销副本不是历史落点（<code>restoreFile</code> 不计入，否则「改过几次」变假、还会多退一步）；整组回滚只留一条撤销副本而不是每步一条。9 条单测 + 14 条 harness，<code>restore</code> 组七条变异全捕获；为验「写回内容不对」这条正常磁盘造不出的分支，比对器做成可注入。harness 基线 184 → 185。<strong>未做</strong>：15 秒撤销气泡、设置类改动回滚、跨会话撤销</td>
-</tr>
-<tr>
-<td>2026-12-09</td>
-<td><strong>§11.21.4 后果预演：点之前告诉你还会顺带弄坏什么</strong>。手机上一个动作的连带影响比电脑大——同一个账号登了几十个 App、共享一套权限。新增 <code>core/effects/Effects.kt</code>（零 Android）：确定性规则表 <code>of(动作文案) -&gt; [受影响对象]</code>，九条规则覆盖卸载/退出/注销/清数据/清缓存/退款/取消订单/撤权限/解绑。两个落点：计划走 <code>PlanTool</code> 的步骤行，直接执行走 <code>ApprovalPreview</code> 的审批正文（审批是「点之前」最后一处能说话的地方）。三条口径防噪音：最具体优先（长词赢）、排除词（点「退款详情」不是退款）、只读不查。<strong>这张表最容易的烂法是「写了永远不响」</strong>——规则词写偏一个字，整条永远匹配不上，不报错、不崩溃。所以第一组判据不是查得准，而是 <code>EffectsTest</code> 里一张<strong>独立人话例句表</strong>（每条规则一句，规则表与例句表一一对应，新增规则不写例句直接红；例句不复用规则词，否则等于拿实现当答案）。顺手修一个真错：「最具体优先」第一版用 <code>maxOfOrNull { it.second }</code> 比 <strong>String 字典序</strong>，「清除应用数据」排在「清除缓存」后面，两条都命中时反而报较不具体的那条。现只比长度，<code>EF7</code> 守。26 条单测 + 20 条 harness，<code>effects</code> 组七条变异全捕获；harness 基线 183 → 184。<strong>未做</strong>：依赖图仍是人工表（没有观察积累）；键里没有包名；<code>shell_run</code> 的 command 不在取词字段里，<code>rm -rf</code> 暂时查不到后果</td>
-</tr>
-<tr>
-<td>2026-12-10</td>
-<td><strong>§11.21.6 记忆所有权：补上「标永远别忘」</strong>。看/改/导出早就在记忆页（图谱与列表、详情、编辑、忘掉、清空、导出 Markdown），唯独 <code>pinned</code> 只有数据层有——它从 §11.5 起就参与三条规则（不进衰减、不被淘汰、冲突不覆盖），但<strong>只有写入那一刻能钉</strong>，用户看着一条早就存在的记忆，界面上没有任何入口把它钉上，等于没有。补 <code>MemoryStore.setPinned(id, pinned)</code> + 详情卡「永远别忘 / 取消置顶」。三处语义刻意钉死：钉住<strong>不复活</strong>已失效条目（用户要的是「别再拿它回答」，不是「重新用它」）；重复钉同一边不改 <code>updatedAt</code>（否则点两下它跳到列表最前，用户看到「我没改，它却动了」）；不存在的 id 必须返回 false（否则界面不提示不刷新，用户以为钉住了，淘汰时照样消失）。7 条单测 + 6 条 harness（走真实临时目录，验「重开仍钉着」而不是「内存里是 true」），<code>mempin</code> 组五条变异全捕获；harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住筛选、钉住条目的冲突提示</td>
-</tr>
-<tr>
-<td>2026-12-10</td>
-<td><strong>§11.21.5 成本可见：一回合一句话的小票</strong>。<code>core/agent/RunReceipt.kt</code>（零 Android）：回合结束后对话页顶部出现「这轮 3 步 · 41 秒 · 约 0.05 元 · 2.1 MB」，点「知道了」消失。四样里<strong>只报三样，电量不报</strong>——同一段 CPU 时间在亮屏/息屏、大小核、5G/WiFi 下耗电差三四倍，写一个「6%」是把拍出来的数字当测量值，而用户会拿它判断「值不值」；流量是字节数，能实测（截图 base64 长度），量级可信。<strong>沉默是功能的一部分</strong>：门槛 2 步 / 20 秒 / 1 分钱，任一满足才说，否则三天就被条件反射地无视。三处「说错」比「不显示」更坏，各有判据与变异：未知价格按 0 算（说成「不到 1 分钱」，用户以为白用）、忘乘 7.2 汇率（美元当元，差七倍且数字看着正常）、没记到耗时写「0 秒」（读成瞬间完成）。反过来还有一条：<strong>算不出钱不等于没花钱</strong>——没牌价的模型只要用了 tokens 就必须出现，并写明「费用未知（模型名 没有牌价）」。15 条单测 + 14 条 harness（整句端到端），<code>receipt</code> 组六条变异全捕获；harness 基线 186 → 187。<strong>未做</strong>：两档报价（没有策略层，硬编两个数字就是编）、<code>regenerate</code> 路径暂不报、电量归因</td>
-</tr>
-<tr>
-<td>2026-12-10</td>
-<td><strong>§11.21.3 后半：15 秒撤销气泡——不问，直接做，按下去真能撤</strong>。窗口逻辑 <code>core/undo/UndoWindow.kt</code>（零 Android，时间由调用方传入，「15 秒」因此能在 JVM 里被断言）。界面接在编辑器：保存与删除后页面顶部出现「保存 a.txt · 12 秒内可撤 ［撤销］［不用］」。顺手修掉一个一直没人注意的洞：<strong>编辑器保存以前根本不产生备份</strong>——<code>backupBeforeWrite</code> 只挂在 Agent 的 <code>write_file</code>/<code>edit_file</code> 上，用户手改一次再保存，上一版永久没了，备份列表里也找不到，所以那之前的「回滚」只对 Agent 的改动有效。三个口径写进状态机：超时即接受（第 15.000 秒起 <code>take</code> 返回 <code>TooLate</code>，<code>perform</code> 一次都不调）/ 撤不回来不许说撤销了（进 <code>FAILED</code> 并把 <code>needsAsk</code> 置真）/ 新动作顶掉旧窗口（否则连存两次，按撤销撤的是第一次，不报错只是撤错对象）。<code>needsAsk</code> 有落点：下一次点保存先弹「上次撤销没成功，这次会直接覆盖」——这就是原文的「还原失败退化成事前问」。资格判定 <code>core/undo/UndoEligible.kt</code>，顺序即判据：<strong>黑名单 → 出界 → 本地可逆 → 有副本</strong>；黑名单压过「有副本」，因为付款失败重试会留日志副本，只按 <code>hasBackup</code> 判就会给「确认支付」开 15 秒气泡而钱已经出去。刻意保留一处误伤：「修改支付方式」仍被拦——排除词写宽会连「确认支付，方式选余额」一起放行，误拦只少一个气泡，误放行是钱出去。22 条单测 + 9 条 harness（全部走真实临时目录，验的是「文件真的回去了」而不是「take 返回 Undone」），<code>undo</code> 组八条变异全捕获；harness 基线 185 → 186。<strong>未做</strong>：对话页的一次性气泡（agent 写完的那一刻还没有按钮）、设置类改动的旧值回滚、跨会话撤销</td>
-</tr>
 </tbody>
 </table></div>
 <hr />
+<p>| 2026-12-09 | <strong>§11.21.1 两段式执行（第一段）：计划先看过界面，再给用户批</strong>。<code>plan_propose</code> 原来只收自然语言步骤，模型可以没打开过任何页面就写「第 5 步点确认退款」。新增 <code>core/agent/Rehearsal.kt</code>（零 Android）：带「」目标的步骤必须先只读确认，没验的计划不提交批准（退回 <code>ui_tree</code>）；工具能读屏时锚点在屏上自动算验过（唯一不靠自报的证据），跨页目标由模型回填 <code>verified</code>。出界/不可撤按文案关键词判（资金词复用 <code>UiDangerWords</code>），三档写进计划卡片步骤行。两处口径钉死：「确认」单独不算出界（每页都有，算进去等于每步弹窗）；「申请退款」边界内、「确认退款」才出界。批准后简报强制三件事：不重新规划、未定位先重找、出界到点确认。25 条单测 + 22 条 harness，新增 <code>rehearsal</code> 变异组六条全捕获；harness 基线 181 → 182。<strong>未做</strong>：按计划逐步执行并逐步比对 |<br />
+| 2026-12-09 | <strong>§11.21.2 坑地图：位置属性落地，修一个安静的错误</strong>。第一版拿 <code>FailureGuard.fingerprint</code> 当位置键——指纹含坐标与订单号，同一按钮点两次落在相邻像素就是两个键，<code>WARN_HITS=3</code> 永远够不到：落盘、聚合、阈值、预警全在，不报错、不崩溃，安静地什么都不做。新增 <code>core/pit/PitSite.kt</code>：工具名 + 文案锚点（抹 ≥4 位数字，整串金额/日期/时刻抹成 <code>#</code>）→ 资源 id → 100px 网格 → 工具本身。位置键<strong>只用于查</strong>（拦截文案的历史次数、落坑），判定仍只看指纹，否则等于把 W-8 的跨会话毒化装回来；老记录按指纹存，查询先位置键、查不到退回指纹。单测 16 条 + harness 2 条，<code>pit</code> 组五条变异全捕获。<strong>已知局限</strong>：键里没有包名/页面特征，两个 App 的「确认」会并成一个坑（等 <code>ToolExecutor</code> 能稳定拿前台包名再补） |<br />
+| 2026-12-09 | <strong>§11.21.1 第二段：批准之后只在计划内动手</strong>。第一段把「不要重新规划」写进简报——是请求不是闸门，模型仍可在批准后顺手点「确认支付」。新增 <code>core/agent/Playbook.kt</code>（零 Android）：只批了查订单就点付款 → <code>ToolExecutor</code> 在执行前拦下（<code>plan_out_of_scope</code>），提示只能重新提计划。三个口径钉死：不做同义词合并（「付款」不认「支付」，合并会把「查看付款记录」当成覆盖了付款）/ 坐标点击不拦（判不出对象就不假装判得出）/ TTL 30 分钟且新计划覆盖旧的（否则旧剧本半小时后拦住用户真正想做的事）。12 条单测 + 12 条 harness，<code>playbook</code> 组四条全捕获；harness 基线 182 → 183。<strong>未做</strong>：逐步比对进度（需要屏幕证据，硬做会让进度在两个猜测之间跳，误报比不报更糟） |<br />
+| 2026-12-09 | <strong>§11.21.3 事后撤：先把「撤不回来」修成真能撤</strong>。这一节的前提是撤销真的能用，而工作区回滚有三处<strong>在装</strong>：删不掉也说「已回滚」（不看 <code>delete()</code> 返回值）、写半截也说「已回滚」（<code>copyTo</code> 之后直接 true）、<strong>撤销本身撤不回来</strong>（回滚前不留副本，点错一次那版永久没了）。第三条最贵——不报错、不崩溃，只是把用户存下的字吞掉而用户以为还在。<code>FileBackupStore.restoreDetailed</code> 现在：回滚前造一条 <code>kind=undo</code> 副本（撤销也可撤销）、删除后确认不存在、写回后按块比对内容（不整份读入内存）、失败分五档各有名字，编辑器直接弹 <code>label()</code>。两个口径：撤销副本不是历史落点（<code>restoreFile</code> 不计入，否则「改过几次」变假、还会多退一步）；整组回滚只留一条撤销副本而不是每步一条。9 条单测 + 14 条 harness，<code>restore</code> 组七条变异全捕获；为验「写回内容不对」这条正常磁盘造不出的分支，比对器做成可注入。harness 基线 184 → 185。<strong>未做</strong>：15 秒撤销气泡、设置类改动回滚、跨会话撤销 |<br />
+| 2026-12-09 | <strong>§11.21.4 后果预演：点之前告诉你还会顺带弄坏什么</strong>。手机上一个动作的连带影响比电脑大——同一个账号登了几十个 App、共享一套权限。新增 <code>core/effects/Effects.kt</code>（零 Android）：确定性规则表 <code>of(动作文案) -&gt; [受影响对象]</code>，九条规则覆盖卸载/退出/注销/清数据/清缓存/退款/取消订单/撤权限/解绑。两个落点：计划走 <code>PlanTool</code> 的步骤行，直接执行走 <code>ApprovalPreview</code> 的审批正文（审批是「点之前」最后一处能说话的地方）。三条口径防噪音：最具体优先（长词赢）、排除词（点「退款详情」不是退款）、只读不查。<strong>这张表最容易的烂法是「写了永远不响」</strong>——规则词写偏一个字，整条永远匹配不上，不报错、不崩溃。所以第一组判据不是查得准，而是 <code>EffectsTest</code> 里一张<strong>独立人话例句表</strong>（每条规则一句，规则表与例句表一一对应，新增规则不写例句直接红；例句不复用规则词，否则等于拿实现当答案）。顺手修一个真错：「最具体优先」第一版用 <code>maxOfOrNull { it.second }</code> 比 <strong>String 字典序</strong>，「清除应用数据」排在「清除缓存」后面，两条都命中时反而报较不具体的那条。现只比长度，<code>EF7</code> 守。26 条单测 + 20 条 harness，<code>effects</code> 组七条变异全捕获；harness 基线 183 → 184。<strong>未做</strong>：依赖图仍是人工表（没有观察积累）；键里没有包名；<code>shell_run</code> 的 command 不在取词字段里，<code>rm -rf</code> 暂时查不到后果 |<br />
+| 2026-12-10 | <strong>§11.21.3 后半：15 秒撤销气泡——不问，直接做，按下去真能撤</strong>。窗口逻辑 <code>core/undo/UndoWindow.kt</code>（零 Android，时间由调用方传入，「15 秒」因此能在 JVM 里被断言）。界面接在编辑器：保存与删除后页面顶部出现「保存 a.txt · 12 秒内可撤 ［撤销］［不用］」。顺手修掉一个一直没人注意的洞：<strong>编辑器保存以前根本不产生备份</strong>——<code>backupBeforeWrite</code> 只挂在 Agent 的 <code>write_file</code>/<code>edit_file</code> 上，用户手改一次再保存，上一版永久没了，备份列表里也找不到，所以那之前的「回滚」只对 Agent 的改动有效。三个口径写进状态机：超时即接受（第 15.000 秒起 <code>take</code> 返回 <code>TooLate</code>，<code>perform</code> 一次都不调）/ 撤不回来不许说撤销了（进 <code>FAILED</code> 并把 <code>needsAsk</code> 置真）/ 新动作顶掉旧窗口（否则连存两次，按撤销撤的是第一次，不报错只是撤错对象）。<code>needsAsk</code> 有落点：下一次点保存先弹「上次撤销没成功，这次会直接覆盖」——这就是原文的「还原失败退化成事前问」。资格判定 <code>core/undo/UndoEligible.kt</code>，顺序即判据：<strong>黑名单 → 出界 → 本地可逆 → 有副本</strong>；黑名单压过「有副本」，因为付款失败重试会留日志副本，只按 <code>hasBackup</code> 判就会给「确认支付」开 15 秒气泡而钱已经出去。刻意保留一处误伤：「修改支付方式」仍被拦——排除词写宽会连「确认支付，方式选余额」一起放行，误拦只少一个气泡，误放行是钱出去。22 条单测 + 9 条 harness（全部走真实临时目录，验的是「文件真的回去了」而不是「take 返回 Undone」），<code>undo</code> 组八条变异全捕获；harness 基线 185 → 186。<strong>未做</strong>：对话页的一次性气泡（agent 写完的那一刻还没有按钮）、设置类改动的旧值回滚、跨会话撤销 |</p>
 <h2>附一：沿革（历史文档不再更新，只留档）</h2>
 <div class="tblwrap"><table>
 <thead>
@@ -5835,23 +6011,17 @@ commit(action = &quot;退款&quot;)
 <td>Anthropic《Writing effective tools for agents》：30–50 个工具劣化线、<code>response_format</code> 206→72 token、示例把 72% 提到 90%、单次工具输出 25k token 上限</td>
 </tr>
 <tr>
-<td>手机端工程细节</td>
-<td>Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换</td>
-</tr>
-<tr>
-<td>开源源码</td>
-<td>OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr</td>
-</tr>
-<tr>
-<td>国内实录</td>
-<td>坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code></td>
-</tr>
-<tr>
-<td>设计</td>
-<td>Trae / Claude Code / Cursor 的四层折叠模型（A 当前动作永不折 / B 载荷 / C 推理默认收 / D 原始轨迹）</td>
+<td>2026-12-10</td>
+<td><strong>§11.21.5 成本可见：一回合一句话的小票</strong>。<code>core/agent/RunReceipt.kt</code>（零 Android）：回合结束后对话页顶部出现「这轮 3 步 · 41 秒 · 约 0.05 元 · 2.1 MB」，点「知道了」消失。四样里<strong>只报三样，电量不报</strong>——同一段 CPU 时间在亮屏/息屏、大小核、5G/WiFi 下耗电差三四倍，写一个「6%」是把拍出来的数字当测量值，而用户会拿它判断「值不值」；流量是字节数，能实测（截图 base64 长度），量级可信。<strong>沉默是功能的一部分</strong>：门槛 2 步 / 20 秒 / 1 分钱，任一满足才说，否则三天就被条件反射地无视。三处「说错」比「不显示」更坏，各有判据与变异：未知价格按 0 算（说成「不到 1 分钱」，用户以为白用）、忘乘 7.2 汇率（美元当元，差七倍且数字看着正常）、没记到耗时写「0 秒」（读成瞬间完成）。反过来还有一条：<strong>算不出钱不等于没花钱</strong>——没牌价的模型只要用了 tokens 就必须出现，并写明「费用未知（模型名 没有牌价）」。15 条单测 + 14 条 harness（整句端到端），<code>receipt</code> 组六条变异全捕获；harness 基线 186 → 187。<strong>未做</strong>：两档报价（没有策略层，硬编两个数字就是编）、<code>regenerate</code> 路径暂不报、电量归因</td>
 </tr>
 </tbody>
 </table></div>
+<p>| 2026-12-10 | <strong>§11.21.6 记忆所有权：补上「标永远别忘」</strong>。看/改/导出早就在记忆页（图谱与列表、详情、编辑、忘掉、清空、导出 Markdown），唯独 <code>pinned</code> 只有数据层有——它从 §11.5 起就参与三条规则（不进衰减、不被淘汰、冲突不覆盖），但<strong>只有写入那一刻能钉</strong>，用户看着一条早就存在的记忆，界面上没有任何入口把它钉上，等于没有。补 <code>MemoryStore.setPinned(id, pinned)</code> + 详情卡「永远别忘 / 取消置顶」。三处语义刻意钉死：钉住<strong>不复活</strong>已失效条目（用户要的是「别再拿它回答」，不是「重新用它」）；重复钉同一边不改 <code>updatedAt</code>（否则点两下它跳到列表最前，用户看到「我没改，它却动了」）；不存在的 id 必须返回 false（否则界面不提示不刷新，用户以为钉住了，淘汰时照样消失）。7 条单测 + 6 条 harness（走真实临时目录，验「重开仍钉着」而不是「内存里是 true」），<code>mempin</code> 组五条变异全捕获；harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住筛选、钉住条目的冲突提示 |<br />
+| 2026-12-11 | <strong>§11.21.2 坑地图补上包名：两个 App 的「确认」不再是同一个坑</strong>。上一轮留下的「已知局限」是键里没有包名——数据源其实早就有了（<code>DeviceContextStore.foregroundPackageFresh()</code>，带 60 秒新鲜度），缺的是接进 <code>PitSite.of</code>。现在碰屏工具的键变成 <code>com.tencent.mm/ui_tap#确认</code>，四条口径钉死：只拼 <code>ui_*</code>（写文件与前台无关；<code>app_launch</code> 失败时前台还是启动前那个应用，拼上去等于记到别人家）；只用新鲜包名（旧包名配新失败会让坑长在用户早已离开的 App 上）；脏包名当没有（两段点分、≤128、无空白——窗口事件可能拿到类名或换行）；自家包名不记（前台是北辰自己时点到的是我们的按钮）。<strong>两处时序陷阱只能靠判据钉</strong>：① 超时路径必须复用调用发起时的 site——写工具预算 600 秒，等回来用户早切走了，重算会把「微信里点确认超时」记成「淘宝里点确认超时」；② 查询绝不跨 App 回退——带包名查不到时不拿别的 App 或升级前无包名老键顶账，预警宁可不响也不能指错门牌。代价写在明处：升级前攒的坑没有包名，拿到包名之后查不到，等于重新攒（那些记录无法归属到任何 App）；拿不到包名时仍按老键查。7 条 PitSite 单测 + 2 条 PitBook 联动 + 6 条 harness（其中 2 条读源码：<code>ToolExecutor.kt</code> 钉「超时不许重算」与「包名必须真传进 of」，<code>ChatViewModel.kt</code> 钉装配点真的接了新鲜包名与自家过滤），<code>pit</code> 组新增四条变异全捕获（9/9）。<strong>未做</strong>：页面特征（同一 App 里首页与支付页的「确认」仍是同一个坑）、坑图的用户界面 |</p>
+<p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
+| 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
+| 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />
+| 设计 | Trae / Claude Code / Cursor 的四层折叠模型（A 当前动作永不折 / B 载荷 / C 推理默认收 / D 原始轨迹） |</p>
 <p><strong>抄法纪律：只取结论，不抄实现。</strong> 每次落地前用 <code>grep</code> 证明代码里没有对应实现（例如 "AI SDK|UIMessage" → 0 处）。</p>
 <p class="foot">北辰 · Polaris · 这份文件由仓库内 markdown 生成，源文件：<code>北辰-产品决策总表.md</code></p>
 </div>

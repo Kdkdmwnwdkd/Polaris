@@ -268,7 +268,18 @@ class RegistryToolExecutor(
      *
      * 默认 null = 不限制，测试替身与技能路径行为与改造前逐字节相同。
      */
-    private val turnRemainingMs: (() -> Long?)? = null
+    private val turnRemainingMs: (() -> Long?)? = null,
+    /**
+     * 调用发生时的**前台包名**（坑图位置键用，§11.21.2）。
+     *
+     * 由 app 层注入 `DeviceContextStore.foregroundPackageFresh()`——**必须用「新鲜」版本**：
+     * 窗口事件在部分 ROM 上会丢，一个几分钟前的包名配上一个刚才的失败，会把这个坑
+     * 记到用户早已离开的 App 名下。拿不到就返回空串，键退回不带包名的老形态。
+     *
+     * 默认空串 = 不拼包名。harness / 技能路径不注入，行为与改造前逐字节相同。
+     * 自家包名的过滤在注入方（`PitSite.withoutOwner`），这里只负责拼。
+     */
+    private val foregroundPackage: () -> String = { "" }
 ) : BatchToolExecutor {
 
     /** 基础契约入口：duplicateInBatch 缺省 false（单发调用无同批前驱）。 */
@@ -353,7 +364,11 @@ class RegistryToolExecutor(
         val fingerprint = failureGuard.fingerprint(call.name, call.arguments)
         // 坑图的「位置」：与指纹分开算。指纹含坐标与订单号，换个点按位置就变，
         // 拿它当位置会让同一个按钮永远攒不到第二次（详见 PitSite 类注释）。
-        val site = PitSite.of(call.name, call.arguments)
+        //
+        // 包名也在这里算，而且**只算这一次**：超时路径（写工具最长 600 秒）如果重新读
+        // 前台，那时用户早已切到别的 App，坑会被记到错的门牌上。所以 timeoutOutcome
+        // 收的是这个 site，不是重新算一遍。
+        val site = PitSite.of(call.name, call.arguments, foregroundPackage())
         when (val verdict = failureGuard.check(fingerprint, duplicateInBatch, site)) {
             is GuardVerdict.Blocked -> {
                 AgentLogger.w("Tool", "熔断拦截 ${call.name}：${verdict.message}")
@@ -550,7 +565,7 @@ class RegistryToolExecutor(
                 withTimeoutOrNull(effectiveBudget) { tool.execute(call.arguments) }
                     ?: return timeoutOutcome(
                         call, tool.name, ToolBudget.readOnlyOf(tool), fingerprint, effectiveBudget,
-                        System.currentTimeMillis() - start
+                        System.currentTimeMillis() - start, site
                     )
             }
             val cost = System.currentTimeMillis() - start
@@ -620,7 +635,14 @@ class RegistryToolExecutor(
         readOnly: Boolean,
         fingerprint: String,
         budgetMs: Long,
-        costMs: Long
+        costMs: Long,
+        /**
+         * 调用**发起时**算好的位置键（含当时的前台包名）。
+         *
+         * 不能在这里重新算：写工具预算 600 秒，等回来时用户早切走了，重算会把
+         * 「在微信里点确认超时」记成「在淘宝里点确认超时」——预警从此指错门牌。
+         */
+        site: String
     ): ToolCallOutcome.Completed {
         val seconds = budgetMs / 1000
         // 只读超时是环境性的（服务没起、网络卡住），与 service_not_ready 同类：不计入熔断。
@@ -630,7 +652,7 @@ class RegistryToolExecutor(
             // 只读超时被 transient 挡在坑图之外（环境问题不是坑）；写超时会记进来。
             tool = toolName, code = "timeout",
             sample = call.arguments.toString().take(160),
-            site = PitSite.of(call.name, call.arguments)
+            site = site
         )
         AgentLogger.w(
             "Tool",
