@@ -1,0 +1,135 @@
+package com.beichen.polaris.ui
+
+import com.beichen.polaris.core.UiItem
+import com.beichen.polaris.core.ToolCall
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 停止摘要的接线层：把 `_messages` 里的工具卡翻成一句人话。
+ *
+ * 这一层的错法与 `StopSummary` 不同——那边错在措辞，这边错在**归类**：
+ * 把「被中断」当「失败」、把 `cancelled` 当 `cancelled_unknown`（顺序反了）、
+ * 把还在转圈的写卡当成已完成。三种都不会报错，只让用户少看一眼或白紧张一次。
+ */
+class StopNoticeTest {
+
+    private fun tool(
+        name: String,
+        result: String = "[ok] code=ok\nmessage: 完成",
+        isError: Boolean = false,
+        running: Boolean = false,
+    ) = UiItem.Tool(
+        call = ToolCall("id-$name-${result.hashCode()}", name, JsonObject(emptyMap())),
+        result = result,
+        isError = isError,
+        running = running,
+    )
+
+    private fun readOnlyOf(vararg readOnly: String): (String) -> Boolean? =
+        { name -> if (name in readOnly) true else false }
+
+    @Test
+    fun `只读卡说没有改动`() {
+        val text = StopNotice.of(
+            listOf(tool("ui_tree"), tool("ui_screenshot")),
+            readOnlyOf("ui_tree", "ui_screenshot"),
+        )
+        assertTrue(text, text.contains("2 步查看"))
+        assertTrue(text, text.contains("没有改动"))
+    }
+
+    @Test
+    fun `写卡成功说已生效`() {
+        val text = StopNotice.of(listOf(tool("ui_tap")), readOnlyOf())
+        assertTrue(text, text.contains("1 步改动已生效"))
+        assertTrue(text, text.contains("ui_tap"))
+    }
+
+    @Test
+    fun `写卡业务失败不说已生效`() {
+        val text = StopNotice.of(
+            listOf(tool("write_file", result = "[error] code=io_error\nmessage: 没权限", isError = true)),
+            readOnlyOf(),
+        )
+        assertFalse(text, text.contains("已生效"))
+        assertTrue(text, text.contains("没成功"))
+    }
+
+    /** `cancelled_unknown` 是「写可能已生效」，必须单独报；不能并进「没改动」。 */
+    @Test
+    fun `中断的写报不确定且不说没改动`() {
+        val text = StopNotice.of(
+            listOf(
+                tool("ui_tree"),
+                tool(
+                    "ui_tap",
+                    result = "[error] code=cancelled_unknown\nmessage: 该调用已被用户停止",
+                    isError = true,
+                ),
+            ),
+            readOnlyOf("ui_tree"),
+        )
+        assertTrue(text, text.contains("不确定"))
+        assertTrue(text, text.contains("ui_tap"))
+        assertFalse(text, text.contains("没有改动"))
+    }
+
+    /** `cancelled` 是「确定没发生」：既不算成功也不算失败，一句都不该出现。 */
+    @Test
+    fun `中断的只读不报不确定也不算失败`() {
+        val text = StopNotice.of(
+            listOf(
+                tool("ui_tree", result = "[error] code=cancelled\nmessage: 已停止", isError = true),
+                tool("ui_tap"),
+            ),
+            readOnlyOf("ui_tree"),
+        )
+        assertFalse(text, text.contains("不确定"))
+        assertFalse(text, text.contains("没成功"))
+        assertTrue(text, text.contains("1 步改动已生效"))
+    }
+
+    /** 还在转圈的写卡：终态没到，只能按「可能已生效」报。 */
+    @Test
+    fun `还在转圈的写卡报不确定`() {
+        val text = StopNotice.of(listOf(tool("pay_confirm", result = "", running = true)), readOnlyOf())
+        assertTrue(text, text.contains("不确定"))
+        assertTrue(text, text.contains("pay_confirm"))
+    }
+
+    /** 还在转圈的只读卡：确定没发生什么，提了只会制造焦虑。 */
+    @Test
+    fun `还在转圈的只读卡不提`() {
+        val text = StopNotice.of(
+            listOf(tool("ui_tree", result = "", running = true)),
+            readOnlyOf("ui_tree"),
+        )
+        assertFalse(text, text.contains("不确定"))
+        assertFalse(text, text.contains("ui_tree"))
+    }
+
+    @Test
+    fun `非工具项被忽略`() {
+        val text = StopNotice.of(
+            listOf(UiItem.User("你好"), UiItem.Assistant("我在"), tool("ui_tap")),
+            readOnlyOf(),
+        )
+        assertTrue(text, text.contains("1 步改动已生效"))
+    }
+
+    @Test
+    fun `拿不到定义按写处理`() {
+        val text = StopNotice.of(listOf(tool("mcp__x__do")), { null })
+        assertTrue(text, text.contains("已生效"))
+        assertFalse(text, text.contains("没有改动"))
+    }
+
+    @Test
+    fun `空表不说没改动以外的任何结论`() {
+        val text = StopNotice.of(emptyList(), readOnlyOf())
+        assertTrue(text, text.contains("什么都没改"))
+    }
+}

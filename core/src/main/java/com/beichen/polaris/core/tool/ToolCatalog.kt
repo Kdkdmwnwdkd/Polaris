@@ -105,7 +105,9 @@ object ToolCatalog {
         CatalogTool("write_file", "file", Capability.PRIVILEGED, Approval.FILE_WRITE),
         CatalogTool("edit_file", "file", Capability.PRIVILEGED, Approval.FILE_WRITE),
         // ── ui：看屏幕、点按、输入、问用户
-        CatalogTool("ui_tree", "ui", Capability.DANGEROUS, Approval.UI_SCREENSHOT),
+        // 读屏归 UI_READ（只读），截图归 UI_SCREENSHOT（整屏像素）。两者分开的理由见
+        // Approval.UI_READ 注释：第 2 档放行前者、拦住后者，共用一组就做不到这件事。
+        CatalogTool("ui_tree", "ui", Capability.DANGEROUS, Approval.UI_READ),
         CatalogTool("ui_tap", "ui", Capability.DANGEROUS, Approval.UI_ACTION),
         CatalogTool("ui_long_press", "ui", Capability.DANGEROUS, Approval.UI_ACTION),
         CatalogTool("ui_swipe", "ui", Capability.DANGEROUS, Approval.UI_ACTION),
@@ -224,6 +226,39 @@ object ToolCatalog {
      */
     object Approval {
         const val UI_ACTION = "ui_action"
+
+        /**
+         * 界面动作里**不可逆**的那一档：屏幕上出现了转账/付款/确认支付这类字眼时，
+         * 这一次点击的后果不是「界面跳一下」，是「钱出去了」。
+         *
+         * 与 [SHELL_DESTRUCTIVE] 对称，理由完全一样：用户点「本次会话不再询问界面点击与输入」
+         * 时，同意的是「帮我点返回、点搜索」，不是「以后随便点转账」。所以这一档
+         * **永不进入会话白名单**，第 1、2 档每次单独确认。
+         *
+         * 第 3 档（全自动）仍然不问——那一档的语义就是「我完全放心让它自己干」，
+         * 由用户显式选择承担。
+         *
+         * 由 [com.beichen.polaris.core.agent.ApprovalScope] 产出，目录里没有成员：
+         * 同一个 `ui_tap` 是不是高危，取决于**点之前屏幕上写了什么**，不取决于工具名。
+         */
+        const val UI_DESTRUCTIVE = "ui_destructive"
+
+        /**
+         * 读屏：把当前界面上的文字与控件读出来，**只读、不改屏幕**。
+         *
+         * 2026-12-02 从 [UI_SCREENSHOT] 拆出来。原来 `ui_tree` 与 `ui_screenshot` 共用
+         * `ui_screenshot` 组，后果是第 2 档每轮第一次看屏幕都要弹一次「确认执行危险操作 /
+         * ui_tree / {}」——参数是空的，卡片上除了工具名什么都没有，用户只能盲点允许。
+         * 这种弹窗不是审批，是噪音；弹得越多，真该看的那一次越容易被顺手点过。
+         *
+         * 拆开的依据是动作性质不同，不是风险高低不同：
+         *  - 读屏产出**结构化文字**（OCR 下的文本 + 坐标），是本机处理，不出设备；
+         *  - 截图产出**整屏像素**，能看见密码框、余额、聊天记录，且会进模型上下文。
+         *
+         * 所以第 2 档放行读屏、仍然拦截图（App 级隐身未做，见决策表 §3.5）。
+         * `ocr_image` 不带 path 时截当前屏，和 `ui_screenshot` 是同一个动作，仍留在原组。
+         */
+        const val UI_READ = "ui_read"
         const val UI_SCREENSHOT = "ui_screenshot"
         const val APP_MANAGE = "app_manage"
         const val FILE_WRITE = "file_write"

@@ -5,6 +5,7 @@ import com.beichen.polaris.core.ConfigSanitizer
 import com.beichen.polaris.core.LLMConfig
 import com.beichen.polaris.core.ProviderManager
 import com.beichen.polaris.core.llm.Diagnosis
+import com.beichen.polaris.core.llm.ErrorText
 import com.beichen.polaris.core.llm.FailureKind
 import com.beichen.polaris.core.llm.RecoveryAction
 import com.beichen.polaris.core.llm.diagnoseException
@@ -24,10 +25,7 @@ import kotlinx.coroutines.withContext
  * 提到 top-level 而不是留在宿主里：401 气泡（friendlyMessage）与测试卡片是两个消费点，
  * 指纹口径必须只有一处，否则同一次失败在两个位置会显示两种长度。
  */
-internal fun keyFingerprint(apiKey: String): String {
-    val insp = ConfigSanitizer.inspectKey(apiKey)
-    return "len=${insp.length} head=${insp.head} tail=${insp.tail}"
-}
+internal fun keyFingerprint(apiKey: String): String = ErrorText.keyFingerprint(apiKey)
 
 /**
  * 「测试连接」域（3.1 第五批拆分，自 ChatViewModel 原地搬出）。

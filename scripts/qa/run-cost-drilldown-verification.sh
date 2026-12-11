@@ -16,6 +16,7 @@ PRICING="core/src/main/java/com/beichen/polaris/core/llm/ModelPricing.kt"
 STORE="core/src/main/java/com/beichen/polaris/core/ConversationStore.kt"
 UI="core/src/main/java/com/beichen/polaris/core/UiItem.kt"
 VM="app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt"
+CFG="app/src/main/java/com/beichen/polaris/ui/ModelConfigController.kt"
 PROJ="app/src/main/java/com/beichen/polaris/ui/ConversationProjection.kt"
 SCREEN="app/src/main/java/com/beichen/polaris/ui/ModelConfigScreen.kt"
 
@@ -32,8 +33,8 @@ has "写入侧透传模型归属" "$STORE" "modelId = modelId"
 has "还原侧带回模型归属" "$STORE" "modelId = modelId"
 has "气泡携带模型归属" "$UI" 'val modelId: String = ""'
 has "投影层给气泡打归属" "$PROJ" "modelId = currentModelId()"
-has "本地推理统一记归属" "$VM" '"local-llama" else _config.value.model'
-has "重生成也记归属" "$VM" "modelId = currentModelLabel()"
+has "本地推理统一记归属" "$CFG" 'providerId == ProviderCatalog.STYLE_LOCAL_LLAMA) "local-llama"'
+has "重生成也记归属" "$VM" "modelId = modelCtl.currentModel()"
 has "视图模型有下钻入口" "$VM" "override fun costDrillDown()"
 has "设置页有费用参考分区" "$SCREEN" "费用参考（当前会话）"
 has "未知价格如实标注" "$SCREEN" "价格未知，未计入合计"

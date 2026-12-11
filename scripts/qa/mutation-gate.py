@@ -158,6 +158,151 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.automation.ScreenChangeReceiptTest"],
     },
+    # 停止摘要的接线层（app/ui）。与 core 的 stop 组分开：那边守措辞，这边守归类
+    # （被中断 vs 失败、cancelled vs cancelled_unknown、转圈中的卡算哪一类）。
+    "notice": {
+        "sources": [
+            "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+            "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "app/src/test/java/com/beichen/polaris/ui/StopNoticeTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.ui.StopNoticeTest"],
+    },
+    # 坑图位置键（§11.21.2，2026-12-09）。零 Android 组：PitSite / PitBook / FailureGuard
+    # 三个源文件都只依赖 stdlib + 序列化。它守的是「位置算得对不对、算出来有没有被用上」——
+    # 这两件事坏了都不报错，只让坑图安静地攒不到阈值（WARN_HITS=3 永远够不到）。
+    "pit": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitSiteTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitBookSiteTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.pit.PitSiteTest",
+            "com.beichen.polaris.core.pit.PitBookSiteTest",
+        ],
+    },
+    # 坑图人话层（§11.21.2 后半，2026-12-11）。零 Android 组：PitDigest 只依赖
+    # PitBook.WARN_HITS。它守的是「界面上读起来对不对」——坏法全是「不报错、只是
+    # 读着别扭或读不懂」：把内部 code 印给用户、把坐标原样念出来、把两个应用并成一组、
+    # 把「3 天前」说成负数。这类缺陷连编都编得过，只能靠措辞断言钉住。
+    "pitdig": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitDigestTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.pit.PitDigestTest"],
+    },
+    # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
+    # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
+    # 与审批/存储无关，单独成组每条变异不到两秒。
+    "rehearsal": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/RehearsalTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.RehearsalTest"],
+    },
+    # 执行期守门（§11.21.1 第二段，2026-12-09）。编译闭包 = Playbook + Rehearsal + 词表。
+    # 它守的是「批准之后有没有真的被约束住」：这一层坏了没有异常、没有日志，
+    # 只是「用户批了查订单、模型顺手付了款」在代码层面完全合法。
+    "playbook": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/PlaybookTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.PlaybookTest"],
+    },
+    # 后果预演（§11.21.4，2026-12-09）。零依赖组：Effects.kt 只用 stdlib，编译闭包
+    # = 一个源文件。它唯一的坏法是「规则永远匹配不上」——不报错、不崩溃，只是用户
+    # 再也看不到「这一步还会顺带弄坏什么」。所以变异全部指向「哪条规则/哪个分支配错」。
+    "effects": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+            "core/src/test/java/com/beichen/polaris/core/effects/EffectsTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.effects.EffectsTest"],
+    },
+    # 回滚诚实性（§11.21.3，2026-12-09）。编译闭包 = 备份仓 + 原子写 + 文本 diff。
+    # 这一组的坏法全是「装成功」：不报错、不崩溃，只是界面说「已回滚」而事实不是，
+    # 或者把用户点错的那一版永久吞掉。所以变异全部指向「哪一步的校验被省掉」。
+    "restore": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+            "core/src/main/java/com/beichen/polaris/core/workspace/TextDiff.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/test/java/com/beichen/polaris/core/workspace/RestoreHonestyTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.workspace.RestoreHonestyTest"],
+    },
+    # 事后撤窗口（§11.21.3 后半，2026-12-10）。零 Android 组：窗口状态机 + 资格判定，
+    # 编译闭包只有两个源文件与两个测试。
+    #
+    # 这一组守的是「撤销这两个字会不会变成一句空话」：
+    #   · 超时还能撤 → 责任不清（用户以为已经认可，按钮却还在）；
+    #   · 撤失败说成功 → 文件没变，用户以为变了；
+    #   · 新动作之后还能撤旧动作 → 撤错对象，且没有任何提示。
+    # 三种都不报错、不崩溃，只是用户对自己手机状态的认知与事实不一致。
+    "undo": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+            "core/src/main/java/com/beichen/polaris/core/undo/UndoEligible.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/UndoWindowTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/UndoEligibleTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.undo.UndoWindowTest",
+            "com.beichen.polaris.core.undo.UndoEligibleTest",
+        ],
+    },
+    # 「永远别忘」（§11.21.6，2026-12-10）。编译闭包 = 记忆仓 + 原子写 + 自动抽取。
+    # 组的坏法全是「钉了等于没钉」：只改内存不落盘、冲突时照样被顶掉、
+    # 钉住顺手把失效条目复活、不存在的 id 也报成功。它们都不崩，只是用户
+    # 那句「这条永远别忘」被当成了耳旁风。
+    "mempin": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt",
+            "app/src/test/java/com/beichen/polaris/memory/MemoryPinnedTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.memory.MemoryPinnedTest"],
+    },
+    # 成本小票（§11.21.5，2026-12-10）。编译闭包 = 小票 + 价表。
+    # 这一组的坏法全是「说错话」：把未知算成免费、把美元当元、把 0 秒说成瞬间完成。
+    # 它们都不崩、不报错，只是让用户按一个错的数量级去判断「值不值」。
+    "receipt": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/llm/ModelPricing.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/RunReceiptTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.RunReceiptTest"],
+    },
+    # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
+    # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
+    # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
+    # 混进大组会让每条变异多编几百行，而它自己跑一遍不到两秒。
+    "stop": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/StopSummaryTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.StopSummaryTest"],
+    },
     # 运行时并发原语（P1 第一轮）。零依赖组：只 import kotlinx.coroutines（classpath
     # 已有），不 import android.*——两级并发（(session,source) 互斥 + backend 许可）
     # 与代次号都是纯机制，脱离 Android 在 JVM 上逐条验证。这就是 v4 §3.2 的「地基」。
@@ -259,8 +404,10 @@ GROUPS = {
             "com.beichen.polaris.core.runtime.QuotaResolverTest",
         ],
     },
-    # 系统提示的分段决策（2026-11-23）。零依赖组：PromptSegments + SystemPromptPlan
-    # 一行 import 都没有，编 300 行不到两秒。
+    # 系统提示的分段决策（2026-11-23）。零依赖组：PromptSegments + DefaultPrompt
+    # + SystemPromptPlan，一行 import 都没有，编 300 行不到两秒。
+    # （2026-12-07 P11 要断言「默认身份段不含时间戳」，把提示文本从 AgentLoop.kt
+    #  抽成 DefaultPrompt.kt 才编得进来——否则这一组得拖进整个执行态。）
     #
     # 它守的是一条**错了不会报错、只会变慢**的规则：记忆段若混进 FROZEN/SESSION，
     # 每轮记忆一变整段前缀作废，端侧重新 prefill，日志里只有一条 INFO。把它编进
@@ -268,6 +415,7 @@ GROUPS = {
     "prompt": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/PromptSegments.kt",
+            "core/src/main/java/com/beichen/polaris/core/DefaultPrompt.kt",
             "core/src/main/java/com/beichen/polaris/core/SystemPromptPlan.kt",
             "core/src/test/java/com/beichen/polaris/core/SystemPromptPlanTest.kt",
         ],
@@ -408,33 +556,48 @@ MUTATIONS = [
         "expect": ["STRICT 任何组合都弹窗"],
     },
     {
-        "id": "M6 AUTO 档全放行（连 shell 也不问）",
+        "id": "M6 AUTO 档全放行（连不可逆操作也不问）",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
-        "old": "        AUTO -> sessionAllowed || group in AUTO_ALLOW_GROUPS",
+        # 2026-12-01 改档位语义后锚点随之更新：第 3 档不再是「组白名单」，
+        # 而是「只放可记忆的」。mutation 必须打在新规则上，否则匹配 0 处，
+        # 门禁会静默失去这一格（--strict 下报的是锚点缺失，不是语义变了）。
+        "old": "        AUTO -> memorizable",
         "new": "        AUTO -> true",
-        "expect": ["AUTO 高风险组仍按白名单判"],
+        "expect": ["AUTO 不可记忆的授权仍要问"],
     },
     {
         "id": "M7 STANDARD 档失效（未授权也放行）",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
-        "old": "        else -> sessionAllowed",
+        "old": "        else -> sessionAllowed || (memorizable && group in SMART_ALLOW_GROUPS)",
         "new": "        else -> true",
-        "expect": ["STANDARD 只看白名单"],
+        "expect": ["STANDARD 高风险组必须弹窗"],
+    },
+    {
+        # 坑一的守卫：把 memorizable 那道门去掉，只剩「组在清单里」。
+        # 这正是「顺手把 shell 组加进放行清单」会写出来的代码，必须判红。
+        "id": "M7b 第 2 档只按组放行（去掉不可记忆门）",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
+        "old": "        else -> sessionAllowed || (memorizable && group in SMART_ALLOW_GROUPS)",
+        "new": "        else -> sessionAllowed || group in SMART_ALLOW_GROUPS",
+        "expect": ["STANDARD 不可记忆的普通 shell 也要问"],
     },
     {
         "id": "M8 读回重写清零截断计数（第一版的真实 bug）",
         "file": "core/src/main/java/com/beichen/polaris/core/ConversationStore.kt",
         "group": "storage",
-        "old": "        truncatedChars = truncatedChars + droppedChars(text)\n    )\n\n    is UiItem.Assistant",
-        "new": "        truncatedChars = droppedChars(text)\n    )\n\n    is UiItem.Assistant",
+        # 09ef48b8 把 take() 换成 clipText()、droppedChars 改名 droppedText 后，
+        # 原片段失配（匹配 0 处）。锚点必须落在 **User 分支**：ConversationTruncationTest
+        # 的「读回重写不清零截断计数」用的是 UiItem.User，锚到 Assistant 分支会 SURVIVED。
+        "old": "        truncatedChars = truncatedChars + droppedText(text)\n    )",
+        "new": "        truncatedChars = droppedText(text)\n    )",
         "expect": ["读回重写不清零"],
     },
     {
         "id": "M9 推理过程截断不计数",
         "file": "core/src/main/java/com/beichen/polaris/core/ConversationStore.kt",
         "group": "storage",
-        "old": "        truncatedChars = truncatedChars +\n            droppedChars(text) + droppedChars(reasoning.orEmpty())",
-        "new": "        truncatedChars = truncatedChars + droppedChars(text)",
+        "old": "        truncatedChars = truncatedChars +\n            droppedText(text) + droppedText(reasoning.orEmpty()),",
+        "new": "        truncatedChars = truncatedChars +\n            droppedText(text),",
         "expect": ["多个被截断字段"],
     },
     {
@@ -1114,8 +1277,10 @@ MUTATIONS = [
         "id": "M51 回合状态默认值变成 failed（没设过状态时把成功回合记成失败）",
         "group": "trace",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/TurnClock.kt",
-        "old": "    var value: String = \"completed\"",
-        "new": "    var value: String = \"failed\"",
+        # 默认值改成 fail-closed 的 Unknown 之后，原片段（String = "completed"）失配。
+        # 语义不变：把「没设过状态」记成失败，T6 必须红。
+        "old": "    var value: TurnExit = TurnExit.Unknown",
+        "new": "    var value: TurnExit = TurnExit.Failed",
         "expect": ["T6"],
     },
     {
@@ -1506,6 +1671,622 @@ MUTATIONS = [
         "old": "                images = turn.user.images,\n                fileNames = turn.user.fileNames,",
         "new": "                images = emptyList(),\n                fileNames = emptyList(),",
         "expect": ["切回会话时逐轮重建也带附件"],
+    },
+    # ---------------- 停止语（§11.21.7，2026-12-08） ----------------
+    {
+        # 未知工具按只读：摘要就会说「没有改动任何东西」，而它其实可能是 MCP 写操作。
+        # 这是本文最危险的方向——`onInterrupt` 的默认值是 true，照抄过来正好反了。
+        "id": "SS1 拿不到工具定义时按只读算（把承诺说成「没动过」）",
+        "group": "stop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+        "old": "        Step(name, readOnly ?: false, ok)",
+        "new": "        Step(name, readOnly ?: true, ok)",
+        "expect": ["拿不到工具定义时按写处理"],
+    },
+    {
+        # 失败也算生效：写工具报错时用户会被告知「改动已生效」并去核对一件没发生的事，
+        # 真有别的改动时反而漏看。
+        "id": "SS2 写失败也算成已生效",
+        "group": "stop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+        "old": "        val wrote = steps.filter { !it.readOnly && it.ok }",
+        "new": "        val wrote = steps.filter { !it.readOnly }",
+        "expect": ["写失败不许说已生效"],
+    },
+    {
+        # 「没有改动任何东西」与后面的 ⚠️ 打架：用户只读到前半句，于是不去核对。
+        "id": "SS3 有被中断的写时仍说「没有改动任何东西」（自相矛盾）",
+        "group": "stop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+        "old": '                    sb.append(if (haltedWrite.isEmpty()) "，没有改动任何东西。" else "。")',
+        "new": '                    sb.append("，没有改动任何东西。")',
+        "expect": ["被中断的写单独报不确定"],
+    },
+    {
+        # 觉得「提示太长」把最后那句删掉：用户彻底不知道要去核对。
+        "id": "SS4 被中断的写被静默丢弃（最该核对的那句消失）",
+        "group": "stop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
+        "old": "        if (haltedWrite.isNotEmpty()) {",
+        "new": "        if (false) {",
+        "expect": ["被中断的写单独报不确定", "只有被中断的写时不许说啥也没改"],
+    },
+    # ---------------- 停止摘要的归类（app/ui，2026-12-08） ----------------
+    {
+        # 把 cancelled_unknown 也当成「确定没发生」：摘要里连提都不提，
+        # 而它恰恰是唯一需要用户去看一眼的那一步。
+        "id": "SN1 把「写可能已生效」当成「确定没发生」",
+        "group": "notice",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+        "old": 'CODE.find(item.result)?.groupValues?.get(1) == "cancelled_unknown" -> halted += name',
+        "new": 'CODE.find(item.result)?.groupValues?.get(1) != null -> halted += name',
+        "expect": ["中断的只读不报不确定也不算失败"],
+    },
+    {
+        # 还在转圈的写卡直接忽略：终态事件没到（取消竞态/进程被杀），
+        # 用户看到「没有改动任何东西」，而它可能已经点了提交。
+        "id": "SN2 还在转圈的写卡被忽略",
+        "group": "notice",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+        "old": "                item.running -> if (readOnly != true) halted += name",
+        "new": "                item.running -> Unit",
+        "expect": ["还在转圈的写卡报不确定"],
+    },
+    {
+        # 失败当成功：写工具报错时说「改动已生效」，用户去核对一件没发生的事。
+        "id": "SN3 写卡报错也被当成成功",
+        "group": "notice",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+        "old": "                else -> steps += StopSummary.stepOf(name, readOnly, ok = !item.isError)",
+        "new": "                else -> steps += StopSummary.stepOf(name, readOnly, ok = true)",
+        "expect": ["写卡业务失败不说已生效"],
+    },
+    # ---------------- 两段式演练（§11.21.1，2026-12-09） ----------------
+    {
+        # 屏幕证据被当成摆设：工具明明读到了，仍要模型自报——于是「先看一遍」
+        # 退化成「模型说看过了」。
+        "id": "RH1 屏幕证据不优先（工具看到了也不算）",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": "                    screen != null && screen.contains(anchor) -> Unit",
+        "new": "                    false -> Unit",
+        "expect": ["屏幕里有的锚点自动算已演练"],
+    },
+    {
+        # 「退款」一律算出界：用户每退一单都被多问一次，很快就学会闭眼点批准，
+        # 防护反而归零。
+        "id": "RH2 把申请退款也算出界（过度报警）",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": '        add("确认退款")',
+        "new": '        add("退款")',
+        "expect": ["申请退款是边界内，确认退款才出界"],
+    },
+    {
+        # 闸门恒开：没演练的计划照样提交用户批准，用户以为它看过了。
+        "id": "RH3 没演练也放行",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": "        val blocked: Boolean get() = needsRehearsal.isNotEmpty()",
+        "new": "        val blocked: Boolean get() = false",
+        "expect": ["有锚点没验证就挡住"],
+    },
+    {
+        # 找不到目标被静默吞掉：用户批准时不知道第 3 步的按钮根本不存在。
+        "id": "RH4 未定位被静默丢弃",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": "                    s.index in verified.missing -> risks += Risk(s.index, Kind.UNLOCATED, anchor)",
+        "new": "                    s.index in verified.missing -> Unit",
+        "expect": ["找不到目标要单独报未定位"],
+    },
+    {
+        # 一步报两条：同一行出现两个 ⚠️，卡片变吵，用户开始扫读而不是逐条看。
+        "id": "RH5 一步同时报出界与不可撤",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": "            } else if (irre != null) {",
+        "new": "            }\n            if (irre != null) {",
+        "expect": ["一步只报最高档"],
+    },
+    {
+        # 简报不写「不要重新规划」：模型会按自己的理解重排步骤，用户批的那份作废。
+        "id": "RH6 简报不禁止重新规划",
+        "group": "rehearsal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+        "old": '                .append("不要重新规划、不要合并或跳过步骤。\\n")',
+        "new": '                .append("按顺序执行。\\n")',
+        "expect": ["简报要求不重新规划"],
+    },
+    # ---------------- 坑图位置键（§11.21.2，2026-12-09） ----------------
+    {
+        # 只抹 9 位以上：订单号（12 位）还会被抹，但手机号/验证码（6-8 位）不会，
+        # 于是「同一列表项」每隔几次就成了新坑。
+        "id": "PS1 只抹超长数字（6-8 位的单号/验证码留在键里）",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "    private val LONG_DIGITS = Regex(\"\"\"\\d{4,}\"\"\")",
+        "new": "    private val LONG_DIGITS = Regex(\"\"\"\\d{9,}\"\"\")",
+        "expect": ["验证码是变量"],
+    },
+    {
+        # 坐标直接用原值：像素抖动就是新位置，坑永远攒不到 3 次。
+        "id": "PS2 坐标不进网格（像素抖动即新坑）",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": '        return "@${Math.floorDiv(x, GRID) * GRID},${Math.floorDiv(y, GRID) * GRID}"',
+        "new": '        return "@$x,$y"',
+        "expect": ["只有坐标时按一百像素网格"],
+    },
+    {
+        # 金额不整串抹：`￥89.00` 变成 `￥#.#`，看起来还像金额，等于白抹。
+        "id": "PS3 金额不整串抹（留下 ￥#.# 的半截）",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        if (MONEY.matches(s) || DATE.matches(s) || CLOCK.matches(s)) return \"#\"",
+        "new": "        if (DATE.matches(s) || CLOCK.matches(s)) return \"#\"",
+        "expect": ["整串金额整个抹掉"],
+    },
+    {
+        # 位置键算了但没传下去：坑图退回按指纹记，换坐标就是新坑。
+        "id": "PS4 位置键算出来却不传给坑图",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+        "old": "            if (tool.isNotEmpty()) pits?.onFailed(tool, site.ifEmpty { fingerprint }, code, sample)",
+        "new": "            if (tool.isNotEmpty()) pits?.onFailed(tool, fingerprint, code, sample)",
+        "expect": ["同一按钮换坐标"],
+    },
+    {
+        # 拦截文案仍按指纹查历史：换了参数就查不到，模型只能看到「本轮 2 次」。
+        "id": "PS5 拦截文案仍按指纹查历史",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+        "old": "        val pit = pits?.pitAt(site.ifEmpty { fingerprint })",
+        "new": "        val pit = pits?.pitAt(fingerprint)",
+        "expect": ["拦截文案按位置键"],
+    },
+    {
+        # 包名算出来却不用：两个 App 的「确认」又并成一条，预警开始指错门牌。
+        "id": "PK1 包名算出来不拼进键",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        packagePrefix(tool, pkg) + bareSite(tool, args)",
+        "new": "        \"\" + bareSite(tool, args)",
+        "expect": ["碰屏工具带上包名"],
+    },
+    {
+        # 所有工具都拼包名：同一份文件在切了 App 之后成了两个坑。
+        "id": "PK2 文件类工具也拼包名",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "    fun usesScreen(tool: String): Boolean = tool.startsWith(\"ui_\")",
+        "new": "    fun usesScreen(tool: String): Boolean = true",
+        "expect": ["文件类工具不拼包名"],
+    },
+    {
+        # 包名不校验：窗口事件里的脏值（类名、换行）会直接把键撑坏。
+        "id": "PK3 脏包名也拼进键",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        if (p.length > MAX_PACKAGE || !PACKAGE.matches(p)) return \"\"",
+        "new": "        if (p.isEmpty()) return \"\"",
+        "expect": ["包名脏值一律当没有"],
+    },
+    {
+        # 自家包名不过滤：用户点自家对话页的按钮失败，也算成他的坑。
+        "id": "PK4 自家界面也记成坑",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        return if (p == ownPackage.trim()) \"\" else p",
+        "new": "        return p",
+        "expect": ["自家包名先被抹掉"],
+    },
+    # ---------------- 坑图人话层（§11.21.2 后半，2026-12-11） ----------------
+    {
+        # 通用组不再强制排最后：次数最高的那条无主记录会顶到最前，
+        # 用户点进去发现「不知道是哪个 App」，这一页的第一屏就成了废信息。
+        "id": "PD1 通用组插到最前",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "            compareBy<PitGroup> { it.appKey.isEmpty() } // false(0) 在前，通用(true=1) 在后",
+        "new": "            compareBy<PitGroup> { false }",
+        "expect": ["通用组永远排最后"],
+    },
+    {
+        # 未知 code 统一成「原因不明」：不同故障看起来像同一个问题，用户没法判断要不要管。
+        "id": "PD2 未知原因吞成「原因不明」",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "        else -> code.ifBlank { \"原因不明\" }",
+        "new": "        else -> \"原因不明\"",
+        "expect": ["结果码翻成人话"],
+    },
+    {
+        # 坐标原样念出来：「点了「@500,1200」」——用户既看不懂，也不知道那是什么。
+        "id": "PD3 坐标原样念给用户",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "        anchor.startsWith(\"@\") && ',' in anchor -> \"屏幕上的某个位置\"",
+        "new": "        anchor.startsWith(\"@\") && ',' in anchor -> \"「$anchor」\"",
+        "expect": ["没有文案的锚点"],
+    },
+    {
+        # 天/小时换算系数写错：72 小时说成「6 天前」，一切都不报错，只是时间全错。
+        "id": "PD4 小时换天算错（12 小时当一天）",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "        val day = hour / 24",
+        "new": "        val day = hour / 12",
+        "expect": ["多久以前"],
+    },
+    {
+        # 查不到应用名写「未知应用」：三组全叫同一个名字，等于没分组。
+        "id": "PD5 查不到应用名就说「未知应用」",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "                appLabel = if (pkg.isEmpty()) GENERIC_LABEL else appName(pkg) ?: pkg,",
+        "new": "                appLabel = if (pkg.isEmpty()) GENERIC_LABEL else appName(pkg) ?: \"未知应用\",",
+        "expect": ["查不到应用名就显示包名"],
+    },
+    {
+        # 「会提醒」的门槛与预警门槛脱钩：界面标着会提醒，实际第 3 次并不提醒。
+        "id": "PD6 徽章门槛比预警多一次",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "                        warns = p.hits >= PitBook.WARN_HITS",
+        "new": "                        warns = p.hits > PitBook.WARN_HITS",
+        "expect": ["到 3 次才标"],
+    },
+    # ---------------- 执行期守门（§11.21.1 第二段，2026-12-09） ----------------
+    {
+        # 空计划也拦：用户批了个空计划，之后干什么都被拒——比不拦更难排查。
+        "id": "PB1 空计划也拦（批了空计划就成了一张永久拒绝）",
+        "group": "playbook",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "        if (steps.isEmpty()) return null",
+        "new": "        if (false) return null",
+        "expect": ["空计划不拦"],
+    },
+    {
+        # 只比整句、不比词：计划写「完成支付」而按钮叫「立即支付」就被误拦，
+        # 计划一批准就开始弹窗，用户很快学会闭眼点同意。
+        "id": "PB2 只比整句不比词（计划写付款、按钮叫支付就误拦）",
+        "group": "playbook",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "        if (steps.any { it.contains(word) }) return null",
+        "new": "        if (false) return null",
+        "expect": ["计划里的词与按钮文案对得上"],
+    },
+    {
+        # 过期放行但不清理：剧本留在内存里，下一次 gate 又走一遍 expired 分支——
+        # 行为上无害，但 steps() 仍报着旧计划，UI 会显示「计划执行中」。
+        "id": "PB3 过期只放行不清理（剧本赖在内存里）",
+        "group": "playbook",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "            current = null\n            return null",
+        "new": "            return null",
+        "expect": ["过期的剧本"],
+    },
+    {
+        # 新计划不覆盖旧计划：用户重新批了一份确实要付款的计划，点确认支付仍被旧剧本拦。
+        "id": "PB4 新计划不覆盖旧计划（重新批准也解不开旧锁）",
+        "group": "playbook",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "        current = if (steps.isEmpty()) null else Playbook(steps, System.currentTimeMillis())",
+        "new": "        current = current ?: if (steps.isEmpty()) null else Playbook(steps, System.currentTimeMillis())",
+        "expect": ["新计划覆盖旧计划"],
+    },
+    # ---- 后果预演（§11.21.4）--------------------------------------------------
+    {
+        # 「卸载」要求后面还必须跟「应用」：按钮上就印着「卸载」两个字，
+        # 对象名在标题栏——加了这个条件，最常见的那种按钮反而漏报。
+        "id": "EF1 卸载要求对象词（按钮只写「卸载」就漏报）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "            anyOf = listOf(\"卸载\"),\n            notWith = listOf(",
+        "new": "            anyOf = listOf(\"卸载\"),\n            with = listOf(\"应用\"),\n            notWith = listOf(",
+        "expect": ["卸载应用"],
+    },
+    {
+        # 只读动作也查：搜索框里打「退款」就弹「运费险用掉」。假提示比没提示贵——
+        # 用户被假报三次之后，真的那次也不看。
+        "id": "EF2 只读动作也查后果（搜索词被当成点击）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        if (readOnly) return emptyList()",
+        "new": "        if (false) return emptyList()",
+        "expect": ["只读调用不查后果"],
+    },
+    {
+        # 没有后果时返回空串而不是 null：卡片上会多出一行空的「还会顺带：」。
+        "id": "EF3 无后果时返回空串（卡片多一行空提示）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        if (hits.isEmpty()) return null",
+        "new": "        if (hits.isEmpty()) return \"\"",
+        "expect": ["没有后果时不产生空提示行"],
+    },
+    {
+        # 不按 Kind 排序：规则表里的书写顺序会漏到用户眼前，「会坏的」和「会丢的」混着排。
+        "id": "EF4 不按 Kind 排序（会坏的混在会丢的后面）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        val parts = hits.sortedBy { it.effect.kind.ordinal }.map { it.effect.what }",
+        "new": "        val parts = hits.map { it.effect.what }",
+        "expect": ["提示按"],
+    },
+    {
+        # 排除词失效：点「退款详情」「退款政策」都报「运费险用掉」。
+        "id": "EF5 排除词失效（点退款详情也报后果）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        if (rule.notWith.any { text.contains(it) }) return null",
+        "new": "        if (false) return null",
+        "expect": ["退款详情不是退款"],
+    },
+    {
+        # 不归一空格与大小写：「清除 App 数据」匹配不上「清除app数据」。
+        "id": "EF6 不归一空格/大小写（中英混写的按钮不认）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        raw.lowercase().replace(Regex(\"\"\"\\s+\"\"\"), \"\")",
+        "new": "        raw.trim()",
+        "expect": ["中英混写"],
+    },
+    {
+        # 不按长度取最高分：所有命中的规则一起报，「清除应用数据并清除缓存」会
+        # 同时报出清数据与清缓存两套后果。
+        "id": "EF7 不取最具体的规则（相近规则一起报）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "            .filter { it.second.length == top }",
+        "new": "            .filter { true }",
+        "expect": ["一句话里出现两条规则"],
+    },
+    # ---- 回滚诚实性（§11.21.3）--------------------------------------------------
+    {
+        # 回滚前不留副本：状态「干净」了，但用户点错一次就永久丢掉刚写的那版。
+        # 这是这一组里最贵的一条——它不报错，只是把人存的字吞掉。
+        "id": "RS1 回滚前不留副本（撤销本身撤不回来）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        if (keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_UNDO)",
+        "new": "        if (false && keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_UNDO)",
+        "expect": ["回滚本身也能被撤回"],
+    },
+    {
+        # 删除不看返回值：文件还在（或根本不是普通文件），界面照样说「已回滚」。
+        "id": "RS2 删除不校验（删不掉也报成功）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "            if (target.exists() && !target.delete()) return@runCatching RestoreResult.DELETE_FAILED\n            return@runCatching if (target.exists()) RestoreResult.DELETE_FAILED else RestoreResult.OK",
+        "new": "            if (target.exists()) target.delete()\n            return@runCatching RestoreResult.OK",
+        "expect": ["删除失败要报失败"],
+    },
+    {
+        # 写回后不回读：写半截/根本没写也报成功，用户以为改动没了，其实文件是坏的。
+        "id": "RS3 写回后不校验（半截文件也报成功）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        if (!contentEquals(target, src)) return@runCatching RestoreResult.VERIFY_FAILED",
+        "new": "        if (false) return@runCatching RestoreResult.VERIFY_FAILED",
+        "expect": ["写回后校验不通过"],
+    },
+    {
+        # 撤销副本混进整组回滚：多退一步（退到回滚前又退回去），而且「改过几次」变成假的。
+        "id": "RS4 撤销副本被当成历史落点（整组回滚多退一步）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        val targets = list().filter { it.relPath == relPath && it.kind == KIND_WRITE }",
+        "new": "        val targets = list().filter { it.relPath == relPath }",
+        "expect": ["撤销副本不参与整组回滚"],
+    },
+    {
+        # 备份记录不在也返回 OK：用户以为回滚了，其实什么都没发生。
+        "id": "RS5 备份不在也报成功",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        if (!meta.isFile) return@runCatching RestoreResult.NO_BACKUP",
+        "new": "        if (!meta.isFile) return@runCatching RestoreResult.OK",
+        "expect": ["备份不在了要报"],
+    },
+    {
+        # 撤销副本标成 write：界面把它当成一次改动，用户看到「回滚完改过 4 次」。
+        "id": "RS6 撤销副本标成写前备份（界面次数变假）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        if (keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_UNDO)",
+        "new": "        if (keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_WRITE)",
+        "expect": ["撤销副本不参与整组回滚"],
+    },
+    {
+        # 不看 copyTo 的结果：写不进去也往下走，最后靠比对器兜底——
+        # 但比对器只判「像不像」，报出来的原因会从「写不进去」变成「校验不一致」，
+        # 用户被指去查文件内容，而真正的问题是文件被占着。
+        "id": "RS7 不检查写回是否成功（原因报错成校验失败）",
+        "group": "restore",
+        "file": "core/src/main/java/com/beichen/polaris/core/workspace/FileBackupStore.kt",
+        "old": "        val copied = runCatching { src.copyTo(target, overwrite = true) }.isSuccess",
+        "new": "        val copied = true",
+        "expect": ["写回失败要报 COPY_FAILED"],
+    },
+    # ---- 成本小票（§11.21.5）-----------------------------------------------------
+    {
+        # 查不到价时按 0 算：界面会说「费用不到 1 分钱」，用户以为白用。
+        # 未知和免费是两件事，混在一起就是把不确定性伪装成好消息。
+        "id": "RC1 没牌价按免费算（未知伪装成 0 元）",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "            (promptTokens / 1_000_000.0) * it.per1MIn + (completionTokens / 1_000_000.0) * it.per1MOut\n        }",
+        "new": "            (promptTokens / 1_000_000.0) * it.per1MIn + (completionTokens / 1_000_000.0) * it.per1MOut\n        } ?: 0.0",
+        "expect": ["价格未知但有用量"],
+    },
+    {
+        # 忘了乘汇率：0.27 美元写成 0.27 元，差七倍，而数字看着完全正常。
+        "id": "RC2 美元当元写（少乘汇率）",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        val cny = costUsd * USD_TO_CNY",
+        "new": "        val cny = costUsd",
+        "expect": ["美元换成元"],
+    },
+    {
+        # 耗时 0 也说「0 秒」：那会被读成「瞬间完成」，而事实是没记到。
+        "id": "RC3 没记到耗时也说 0 秒",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        if (ms <= 0) return null",
+        "new": "        if (ms < 0) return null",
+        "expect": ["耗时没记到"],
+    },
+    {
+        # 未知价格直接不显示：把「不知道花了多少」静默掉，比说未知更坏。
+        "id": "RC4 未知价格时整条不显示",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        if (costUsd == null) return tokens > 0",
+        "new": "        if (costUsd == null) return false",
+        "expect": ["价格未知但有用量"],
+    },
+    {
+        # 小数分隔符跟随系统：德语手机上「0,06 元」，看着像另一个数。
+        "id": "RC5 小数分隔符交给系统 locale",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": '        String.format(java.util.Locale.US, "%.${digits}f", v)',
+        "new": '        String.format("%.${digits}f", v)',
+        "expect": ["小数点固定用点号"],
+    },
+    {
+        # 「不到 1 分钱」的阈值判断写反：三厘钱显示成 0.00 元，用户以为算错了。
+        "id": "RC6 极低金额显示成 0.00 元",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        if (cny < TINY_CNY) return \"费用不到 1 分钱\"",
+        "new": "        if (cny < 0.0) return \"费用不到 1 分钱\"",
+        "expect": ["三厘钱不说成 0 点 00 元"],
+    },
+    # ---- 永远别忘（§11.21.6）------------------------------------------------------
+    {
+        # 只改内存不落盘：界面当场显示「永远别忘」，重启后它又变回可淘汰。
+        "id": "MP1 钉住不落盘（重启即失效）",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "                if (old.pinned != pinned) {\n                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())\n                    persist()\n                }",
+        "new": "                if (old.pinned != pinned) {\n                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())\n                }",
+        "expect": ["默认不钉"],
+    },
+    {
+        # 冲突时不再跳过 pinned：用户说「永远别忘」，下一次同义改写就把它标失效。
+        "id": "MP2 钉住的条目照样被新事实顶掉",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            if (!old.isActive || old.pinned || old.kind != kind) return@forEachIndexed",
+        "new": "            if (!old.isActive || old.kind != kind) return@forEachIndexed",
+        "expect": ["钉住的条目不被新事实取代"],
+    },
+    {
+        # 钉住顺手复活：用户要的是「别再拿它回答」，不是「重新用它」。
+        "id": "MP3 钉住把已失效条目复活",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())",
+        "new": "                    items[idx] = old.copy(pinned = pinned, invalidAt = 0, updatedAt = System.currentTimeMillis())",
+        "expect": ["钉住不复活已失效的条目"],
+    },
+    {
+        # 不存在的 id 也报成功：界面不刷新也不提示，用户以为钉住了。
+        "id": "MP4 钉不存在的 id 也报成功",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            val idx = items.indexOfFirst { it.id == id }\n            if (idx < 0) {\n                false\n            } else {\n                val old = items[idx]\n                // 已是目标状态就直接返回",
+        "new": "            val idx = items.indexOfFirst { it.id == id }\n            if (idx < 0) {\n                true\n            } else {\n                val old = items[idx]\n                // 已是目标状态就直接返回",
+        "expect": ["钉不存在的 id 返回 false"],
+    },
+    {
+        # 幂等判断去掉：点两下就把它顶到列表最前，用户看到「我没改，它却跳了位置」。
+        "id": "MP5 重复钉同一边也刷新时间",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "                if (old.pinned != pinned) {",
+        "new": "                if (true) {",
+        "expect": ["重复钉同一边界不改更新时间"],
+    },
+    # ---- 事后撤窗口（§11.21.3 后半）-----------------------------------------------
+    {
+        # 边界从 >= 改成 >：15.000 秒时窗口还活着。差一毫秒不影响体验，
+        # 但它让「超时即接受」变成一条无法被钉住的模糊规则。
+        "id": "UW1 超时边界写成 >（差一毫秒还能撤）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        if (o.phase == UndoPhase.OFFERED && nowMs >= o.expiresAtMs) {",
+        "new": "        if (o.phase == UndoPhase.OFFERED && nowMs > o.expiresAtMs) {",
+        "expect": ["差一毫秒还能撤"],
+    },
+    {
+        # 过期也能撤：用户看到气泡消失、以为已经接受，文件却还能被改回去——责任不清。
+        "id": "UW2 过期后仍允许撤销（责任不清）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        if (!o.open) return UndoTake.TooLate",
+        "new": "        if (false) return UndoTake.TooLate",
+        "expect": ["超时之后按撤销"],
+    },
+    {
+        # 失败不置 needsAsk：下次保存继续默默覆盖。总表要的「退化成事前问」就没了。
+        "id": "UW3 撤销失败不要求下次事前问",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "            needsAsk = true",
+        "new": "            needsAsk = false",
+        "expect": ["撤销失败不许说撤销了"],
+    },
+    {
+        # 新动作不顶掉旧窗口：用户保存两次，按撤销撤的是第一次——撤错对象，且不报错。
+        "id": "UW4 新动作不顶掉旧窗口（撤错对象）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        current = offer\n        return offer",
+        "new": "        if (current == null) current = offer\n        return offer",
+        "expect": ["新动作顶掉旧窗口"],
+    },
+    {
+        # 没备份也开窗：按钮是真的，按下去必然失败，用户得到一句「没撤回来」。
+        # 一开始就不给按钮，比给了再失败好。
+        "id": "UW5 没留到副本也开窗（给一个必然失败的按钮）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        if (id.isEmpty()) return null",
+        "new": "        if (false) return null",
+        "expect": ["没留到副本就不开窗"],
+    },
+    {
+        # 失败也说 Undone：最直接的「装成功」——文件没变，提示说撤回来了。
+        "id": "UW6 撤销失败也报成功",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+        "old": "        return if (ok) {",
+        "new": "        return if (true) {",
+        "expect": ["撤销失败不许说撤销了"],
+    },
+    {
+        # 黑名单漏掉「支付」：付款失败重试会留下日志副本，hasBackup=true，
+        # 于是界面给「确认支付」开一个 15 秒撤销气泡，而钱已经出去了。
+        "id": "UW7 黑名单漏掉「支付」（给付款开撤销窗）",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoEligible.kt",
+        "old": "        \"付款\", \"支付\", \"转账\", \"下单\", \"提交订单\", \"购买\",",
+        "new": "        \"付款\", \"转账\", \"下单\", \"提交订单\", \"购买\",",
+        "expect": ["付款就算有副本也不许开撤销窗口"],
+    },
+    {
+        # 不看有没有副本：资格判定说「可以撤」，窗口一开就必然失败。
+        "id": "UW8 资格判定不看有没有副本",
+        "group": "undo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoEligible.kt",
+        "old": "        if (!hasBackup) return \"没留到副本，撤不回来\"",
+        "new": "        if (false) return \"没留到副本，撤不回来\"",
+        "expect": ["没副本就不可撤"],
     },
 ]
 

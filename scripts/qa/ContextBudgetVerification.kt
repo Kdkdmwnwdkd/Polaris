@@ -64,10 +64,10 @@ private fun fakeImage(): String = "data:image/jpeg;base64," + "A".repeat(100_000
 private fun call(id: String, name: String) = ToolCall(id, name, JsonObject(emptyMap()))
 
 /** 一「步」= assistant(tool_calls) + 工具结果 + 截图回灌，返回 4 条消息。 */
-private fun step(id: String, chars: Int, withImage: Boolean = true): List<ChatMessage> {
+private fun step(id: String, chars: Int, withImage: Boolean = true, isError: Boolean = false): List<ChatMessage> {
     val out = mutableListOf<ChatMessage>(
         AssistantMessage("", listOf(call(id, "ui_tree"))),
-        ToolMessage(id, "ui_tree", JsonObject(emptyMap()), big(chars))
+        ToolMessage(id, "ui_tree", JsonObject(emptyMap()), big(chars), isError)
     )
     if (withImage) out += UserMessage("请看下面由工具返回的画面：", listOf(fakeImage()))
     return out
@@ -254,6 +254,50 @@ fun main() {
         // 预算刚好卡在丢一步之后的余量上：room < 60 token，摘要塞不下
         val tight = ContextBudget.fitToBudget(history, budgetTokens = 9_900)
         assertTrue("no note when no room", tight.none { it is UserMessage && it.content.contains("[早前对话已折叠]") })
+    }
+
+    println("\n== W10-E 失败步最后丢（§7 第 3 条：isError 曾零命中）==")
+
+    // 四步：e1(失败) → s2(成功) → e3(失败) → s4(成功，末步被钉住)。
+    // 只超一点点预算（只需丢一步）时，丢的必须是**最老的成功步 s2**，
+    // 而不是更老的失败步 e1——这就是本条修复的全部意义。
+    val bad1 = step("e1", 4000, isError = true)
+    val good2 = step("s2", 4000)
+    val bad3 = step("e3", 4000, isError = true)
+    val good4 = step("s4", 4000)
+    val mixed = listOf<ChatMessage>(sys, anchor) + bad1 + good2 + bad3 + good4 + AssistantMessage("完成")
+    val oneStepOver = ContextBudget.totalTokens(mixed) - 1
+
+    check("只超 1 token：先丢成功步，失败步留着（原实现会丢更老的失败步）") {
+        val out = ContextBudget.fitToBudget(mixed, budgetTokens = oneStepOver, fold = false)
+        assertTrue("s2 dropped", out.none { it is ToolMessage && it.id == "s2" })
+        assertTrue("e1 kept", out.any { it is ToolMessage && it.id == "e1" })
+        assertTrue("pairing", pairingIntact(out))
+    }
+    check("两个失败步都留：丢的仍是最老的成功步（批内自老向新）") {
+        val out = ContextBudget.fitToBudget(mixed, budgetTokens = oneStepOver, fold = false)
+        assertTrue("e3 kept", out.any { it is ToolMessage && it.id == "e3" })
+        assertTrue("s4 kept (last step pinned)", out.any { it is ToolMessage && it.id == "s4" })
+    }
+    check("预算紧到丢光成功步仍超：失败步照样被丢（不是永久保护）") {
+        val tight = ContextBudget.fitToBudget(mixed, budgetTokens = 2_000, fold = false)
+        assertTrue("e1 finally dropped", tight.none { it is ToolMessage && it.id == "e1" })
+        assertTrue("e3 finally dropped", tight.none { it is ToolMessage && it.id == "e3" })
+        assertTrue("last step still kept", tight.any { it is ToolMessage && it.id == "s4" })
+        assertTrue("pairing", pairingIntact(tight))
+    }
+    check("无失败步：丢弃顺序与旧行为一致（纯自老向新，回归）") {
+        val out = ContextBudget.fitToBudget(history, budgetTokens = 10_000)
+        assertTrue("c1 dropped", out.none { it is ToolMessage && it.id == "c1" })
+        assertTrue("c2 kept", out.any { it is ToolMessage && it.id == "c2" })
+        assertTrue("c3 kept", out.any { it is ToolMessage && it.id == "c3" })
+    }
+    check("条数上限触发时同样先丢成功步（预算充足也不反序）") {
+        // mixed 共 15 条（2 + 4×3 + 1）；上限 14 只需丢一个 3 条的段
+        val out = ContextBudget.fitToBudget(mixed, budgetTokens = 1_000_000, maxMessages = 14, fold = false)
+        assertTrue("s2 dropped", out.none { it is ToolMessage && it.id == "s2" })
+        assertTrue("e1 kept", out.any { it is ToolMessage && it.id == "e1" })
+        assertTrue("within limit", out.size <= 14)
     }
 
     println("\n=== 汇总: $passed passed, ${failures.size} failed ===")

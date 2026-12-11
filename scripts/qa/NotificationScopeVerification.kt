@@ -87,11 +87,25 @@ private fun grantOf(args: JsonObject) = ApprovalScope.of(TOOL, args)
 
 private fun filterOf(args: JsonObject): NotificationFilter = NotificationScope.parse(args)
 
-/** 从授权键里解出包名集合（`…:*` / `…:!` 视为空集）。 */
+/**
+ * 从授权键里解出包名集合（`…:*` / `…:!` 视为空集）。
+ *
+ * 先剥 `#codes` 后缀：验证码原文档与打码档共用同一段包名，不剥的话
+ * 「同源不变量」在对原文档上会解出一堆带 `#codes` 的假包名。
+ */
 private fun packagesInKey(key: String): Set<String> {
-    val suffix = key.removePrefix(NotificationScope.keyPrefix())
+    var suffix = key.removePrefix(NotificationScope.keyPrefix())
+    if (suffix.endsWith(NotificationScope.CODES_SUFFIX)) {
+        suffix = suffix.removeSuffix(NotificationScope.CODES_SUFFIX)
+    }
     if (suffix == NotificationScope.WILDCARD || suffix == NotificationScope.REJECTED) return emptySet()
     return suffix.split(",").filter { it.isNotBlank() }.toSet()
+}
+
+/** 带 `include_codes` 的一份 args。 */
+private fun argsWithCodes(vararg pkgs: String, codes: String? = "true"): JsonObject = buildJsonObject {
+    if (pkgs.isNotEmpty()) put("packages", JsonArray(pkgs.map { JsonPrimitive(it) }))
+    if (codes != null) put(NotificationScope.ARG_CODES, JsonPrimitive(codes))
 }
 
 private fun seed() {
@@ -118,16 +132,16 @@ private fun readPackages(args: JsonObject): Set<String> {
 
 private fun testParse() {
     check("A1 不传 packages = 读全部（All）") {
-        eq(filterOf(emptyArgs()), NotificationFilter.All, "缺省档")
+        eq(filterOf(emptyArgs()), NotificationFilter.All(), "缺省档")
     }
 
     check("A2 packages=null 也是全部，不是「一个都不读」") {
         val a = buildJsonObject { put("packages", kotlinx.serialization.json.JsonNull) }
-        eq(filterOf(a), NotificationFilter.All, "null 档")
+        eq(filterOf(a), NotificationFilter.All(), "null 档")
     }
 
     check("A3 空数组归到全部（而不是静默返回空结果）") {
-        eq(filterOf(argsOf()), NotificationFilter.All, "空数组档")
+        eq(filterOf(argsOf()), NotificationFilter.All(), "空数组档")
     }
 
     check("A4 单个应用") {
@@ -157,7 +171,7 @@ private fun testParse() {
     }
 
     check("A9 数组全是空白 → 全部，而不是「只读空集」") {
-        eq(filterOf(argsOf("", "   ")), NotificationFilter.All, "空白项被丢弃后按全部")
+        eq(filterOf(argsOf("", "   ")), NotificationFilter.All(), "空白项被丢弃后按全部")
     }
 }
 
@@ -341,6 +355,58 @@ private fun testBoundary() {
     }
 }
 
+/**
+ * 总表 §7 第 6 条：验证码原文。
+ *
+ * 这一组的核心不是「能不能拿到原文」，而是**打码与原文是两份授权**：
+ * 用户为了看微信点的那次「本次会话不再询问」，绝不能顺带把"以后可以把验证码
+ * 原文带出去"也批了。
+ */
+private fun testCodes() {
+    check("F1 默认不给原文：键里没有 #codes 后缀") {
+        expect(!grantOf(argsOf(WECHAT)).key.endsWith(NotificationScope.CODES_SUFFIX)) {
+            "默认键不该带 #codes：${grantOf(argsOf(WECHAT)).key}"
+        }
+    }
+
+    check("F2 要原文时键与打码档不同（两份授权不互相顶替）") {
+        val plain = grantOf(argsOf(WECHAT)).key
+        val codes = grantOf(argsWithCodes(WECHAT)).key
+        expect(plain != codes) { "两个键相同：$plain" }
+        expect(codes.endsWith(NotificationScope.CODES_SUFFIX)) { "原文键缺后缀：$codes" }
+    }
+
+    check("F3 要原文时不可记忆（哪怕点名了应用）") {
+        eq(grantOf(argsWithCodes(WECHAT)).memorizable, false, "原文档可记忆性")
+        eq(grantOf(argsOf(WECHAT)).memorizable, true, "打码档可记忆性")
+    }
+
+    check("F4 弹窗标题必须写出「含验证码原文」") {
+        val label = grantOf(argsWithCodes(WECHAT)).label
+        expect("验证码原文" in label) { "标题没写清：$label" }
+    }
+
+    check("F5 同源不变量对原文档也成立（#codes 不污染包名集合）") {
+        val args = argsWithCodes(WECHAT, SMS)
+        eq(packagesInKey(grantOf(args).key), setOf(WECHAT, SMS), "键里的包名")
+        eq(packagesInKey(grantOf(args).key), packagesInKey(grantOf(argsOf(WECHAT, SMS)).key), "与打码档同集合")
+    }
+
+    check("F6 只有明确的「真」才算要原文") {
+        listOf("false", "no", "0", "", "yes please", "包括验证码").forEach { v ->
+            eq(NotificationScope.includeCodes(argsWithCodes(WECHAT, codes = v)), false, "值=$v")
+        }
+        listOf("true", "TRUE", "yes", "1", " true ").forEach { v ->
+            eq(NotificationScope.includeCodes(argsWithCodes(WECHAT, codes = v)), true, "值=$v")
+        }
+    }
+
+    check("F7 缺这个参数等于打码（不猜、不放宽）") {
+        eq(NotificationScope.includeCodes(argsOf(WECHAT)), false, "缺省")
+        eq(NotificationScope.includeCodes(emptyArgs()), false, "空参数")
+    }
+}
+
 /* --------------------------------- 入口 ----------------------------------- */
 
 fun main() {
@@ -355,6 +421,8 @@ fun main() {
     testSameSource()
     println("[E] 边界")
     testBoundary()
+    println("[F] 验证码原文是一份单独的授权")
+    testCodes()
     NotificationStore.clear()
     println()
     println("$passed 通过 / ${failures.size} 失败")

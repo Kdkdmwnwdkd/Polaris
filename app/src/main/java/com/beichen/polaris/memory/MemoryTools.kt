@@ -26,7 +26,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
     override val name = "memory_write"
     override val description =
-        "把用户偏好、关键事实或重要约定写入长期记忆库，跨会话长期保留。kind 可选 fact/preference/event/note，salience 越大越不容易被遗忘（1-10）。"
+        "把用户偏好、关键事实或重要约定写入长期记忆库，跨会话长期保留。重复不增条。"
 
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("content", "string", "要记住的内容（一句话说清事实或偏好）"),
@@ -38,7 +38,8 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
 
     override val systemPrompt =
         "当你从对话中得知用户的长期偏好、稳定事实或重要约定时，用 memory_write 记下来，" +
-            "这样即便开启新会话也能保持一致；不要记录一次性临时信息。"
+            "这样即便开启新会话也能保持一致；不要记录一次性临时信息。" +
+            "事实变了就直接写新版本；回执若提示库里有相似条目，按提示处理，别同时留两版。"
 
     /** 写操作：向记忆库新增数据。 */
     override val readOnly = false
@@ -69,12 +70,52 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
             val salience = args["salience"]?.primOrNull()?.contentOrNull?.trim()
                 ?.toIntOrNull()?.coerceIn(1, 7) ?: 5
 
-            val item = store.add(content, kind, tags, salience)
-            val tagText = if (item.tags.isEmpty()) "无" else item.tags.joinToString(",")
-            ToolResult.ok(
-                code = "memory_written",
-                message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}"
-            )
+            // 为什么 memory_write **故意**不暴露 pinned：
+            // pinned 免于衰减与淘汰，等价于「永久驻留且每轮必进提示词」。上面刚把 salience
+            // 压到 7 才堵住「模型给自己置顶」，再开一个 pinned 参数就等于把那个口子以更彻底
+            // 的形式还回去——被注入的一段文字只要带 pinned=true，就能永久占据上下文，
+            // 且用户在任何衰减/淘汰里都看不到它被清掉。
+            // 所以 pinned 只有两个合法入口：用户手动标记（UI）、系统写入硬约束（负知识）。
+            val outcome = store.addDetailed(content, kind, tags, salience)
+            when (outcome) {
+                is AddOutcome.Added -> {
+                    val item = outcome.item
+                    val tagText = if (item.tags.isEmpty()) "无" else item.tags.joinToString(",")
+                    // 真机上暴露的缺口：模型每次都会改写措辞，所以「新内容把旧内容整个包含」
+                    // 这种确定性判定抓不到更松的修订，结果两版并存。自动合并又不能放宽
+                    // （会把「喜欢苹果/喜欢苹果皮」误合并），所以这里只把相似的那条指出来。
+                    // 「每天→工作日/周末」这类结构清晰的细化已由 isSlotRefinement 自动取代，
+                    // 走到这句提示的都是拿不准的。
+                    // **绝不能指示模型去 memory_forget**：942 真机就是这么丢的——模型把
+                    // 一条按工作日/周末分开的精确旧记录，用「每天七点」这条更粗的新记录顶掉，
+                    // 还是物理删除、留档都没了。删记忆只有用户明确说「忘掉」时才允许。
+                    // **也不能让它去问用户**：943 真机里模型照着「问用户留哪条」这句，
+                    // 回了一句「要不要我把那条旧记录删掉」——用户要的是"说一次就更新"，
+                    // 不是每改一次作息被追问一次。合并归记忆库的规则管，问句留给用户自己发起。
+                    val near = store.similarActive(item.kind, item.content, item.tags, item.id)
+                    val nearTip = if (near == null) "" else
+                        "\n注意：库里已有一条相似记忆 id=${near.id}（「${near.content.take(40)}」）。" +
+                            "别为它调用 memory_forget（那是永久删除，历史版本就找不回来了），" +
+                            "也别拿它去问用户「要不要删」——删不删只由用户主动说「忘掉」决定。" +
+                            "两条都有效时，按信息更全的那条回答。"
+                    ToolResult.ok(
+                        code = "memory_written",
+                        message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}$nearTip"
+                    )
+                }
+                // 必须说清「没有新增」：否则模型/用户会以为库里多了一条，
+                // 去记忆库只看到一条时反而怀疑「到底记没记住」。
+                is AddOutcome.Duplicated -> ToolResult.ok(
+                    code = "memory_duplicated",
+                    message = "这条已经记过了（id=${outcome.item.id}｜重要度=${outcome.item.salience}），只刷新了时间，没有重复新增。"
+                )
+                // 旧条目不删只标失效：用户问「你什么时候开始改口的」时，
+                // 只有留档能回答，而它在检索与提示词里已经不可见了。
+                is AddOutcome.Superseded -> ToolResult.ok(
+                    code = "memory_superseded",
+                    message = "已记住新版 id=${outcome.item.id}；旧版 ${outcome.replacedId} 已失效留档（没删，只是不再参与检索与提示词）。"
+                )
+            }
         }.getOrElse {
             ToolResult.fail(
                 code = "io_error",

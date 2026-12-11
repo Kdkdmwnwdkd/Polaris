@@ -19,6 +19,18 @@ object ApprovalGrouping {
 
     /** 归组键（持久化/比较用，不要直接展示给用户）。 */
     const val GROUP_UI_ACTION = ToolCatalog.Approval.UI_ACTION
+
+    /**
+     * 界面动作里的不可逆档（屏幕上出现转账/付款/确认支付时）。与 [GROUP_SHELL_DESTRUCTIVE]
+     * 对称：**永不进入会话白名单**。
+     *
+     * 第 3 档的实际行为不是「这里放行」而是「这里不会出现」：全自动档下
+     * `ApprovalDangerStep.detect` 直接返回 null，不升级到本组（`ApprovalTier` 见
+     * `AUTO -> memorizable`）。两件事别混：规则层永远不放行不可记忆的授权，
+     * 第 3 档只是不判。若哪天第 3 档也开始判，它会自然落回「问」。
+     */
+    const val GROUP_UI_DESTRUCTIVE = ToolCatalog.Approval.UI_DESTRUCTIVE
+    const val GROUP_UI_READ = ToolCatalog.Approval.UI_READ
     const val GROUP_UI_SCREENSHOT = ToolCatalog.Approval.UI_SCREENSHOT
     const val GROUP_APP_MANAGE = ToolCatalog.Approval.APP_MANAGE
     const val GROUP_FILE_WRITE = ToolCatalog.Approval.FILE_WRITE
@@ -64,7 +76,11 @@ object ApprovalGrouping {
     /** 归组键 → 弹窗里给用户看的说明（「本次会话不再询问<label>」）。 */
     fun labelOf(group: String): String = when (group) {
         GROUP_UI_ACTION -> "界面点击与输入"
-        GROUP_UI_SCREENSHOT -> "屏幕截图与界面读取"
+        // 文案要写清「转账」，不能只写「界面点击」——用户看到「不再询问界面点击」
+        // 会以为包含了它，而这一档恰恰是永远不能记住的。
+        GROUP_UI_DESTRUCTIVE -> "转账、付款等界面操作"
+        GROUP_UI_SCREENSHOT -> "屏幕截图"
+        GROUP_UI_READ -> "读取屏幕文字"
         GROUP_APP_MANAGE -> "应用安装/卸载/停止"
         GROUP_FILE_WRITE -> "工作区文件写入"
         GROUP_GIT_WRITE -> "GitHub 提交"

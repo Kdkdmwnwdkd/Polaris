@@ -12,6 +12,9 @@ set -uo pipefail
 
 cd "$(dirname "$0")/../.."
 VM=app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt
+# 2026-12-06：标题生成的函数体搬到 ConversationTitler（第十一批）。
+# 「参数贯通」这条契约跟着实现走：只看 VM 找不到函数体，断言会假红。
+TITLER=app/src/main/java/com/beichen/polaris/ui/ConversationTitler.kt
 
 fail=0
 npass=0
@@ -57,12 +60,12 @@ fi
 echo ""
 echo "[B] 函数内部不再回读全局会话"
 
-# 提取 maybeGenerateTitle 函数体：从签名到下一个同级 private fun / 文件尾。
-body=$(awk '/private fun maybeGenerateTitle\(/{f=1} f{print} f&&/^    }$/{exit}' "$VM")
+# 提取 maybe() 函数体：从签名到下一个缩进 4 的同级成员 / 文件尾。
+body=$(awk '/    fun maybe\(/{f=1} f{print} f&&/^    }$/{exit}' "$TITLER")
 if [ -z "$body" ]; then
-  bad "B1 找不到 maybeGenerateTitle 函数体"
+  bad "B1 找不到 ConversationTitler.maybe 函数体"
 else
-  good "B1 提取到 maybeGenerateTitle（$(echo "$body" | wc -l | tr -d ' ') 行）"
+  good "B1 提取到 maybe()（$(echo "$body" | wc -l | tr -d ' ') 行）"
 
   n=$(echo "$body" | grep -vE '^[[:space:]]*(//|\*)' | grep -c '_activeConversationId' || true)
   if [ "$n" -gt 0 ]; then
@@ -71,17 +74,17 @@ else
     good "B2 函数体内只用参数 convId（不读全局）"
   fi
 
-  n=$(echo "$body" | grep -c 'conversationStore\.rename(convId'); if [ "$n" -ge 2 ]; then
+  n=$(echo "$body" | grep -c 'rename(convId, '); if [ "$n" -ge 2 ]; then
     good "B3 $n 处 rename 都用 convId（本地截取 + AI 生成两条路）"
   else
     bad "B3 只有 $n 处 rename 用 convId（应为 2：本地档与模型档）"
   fi
 
-  n=$(echo "$body" | grep -c 'conversationStore.load(convId)' || true)
+  n=$(echo "$body" | grep -c 'titleOf(convId)' || true)
   if [ "$n" -gt 0 ]; then
     good "B4 判重读的也是 convId（否则会拿新会话的标题做比较）"
   else
-    bad "B4 判重没读 convId"
+    bad "B4 判重没读 convId（应通过 titleOf(convId)）"
   fi
 fi
 

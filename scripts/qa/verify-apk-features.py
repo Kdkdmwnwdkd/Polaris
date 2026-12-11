@@ -114,7 +114,9 @@ POOL_GROUPS = {
         ("会话检索工具名", "conversation_search"),
         ("计算器工具名", "calculator"),
         ("片段提取纯函数", "snippetAround"),
-        ("input 文本转义", "escapeInputText"),
+        # 2026-12-07：转义函数从 app 层搬进 core/hand/ShellCommand.kt（§5.2 第二块），
+        # 原条目盯的字符串已经不存在。改成盯那个类——命令生成必须真的编进包里。
+        ("手 seam 命令生成", "Lcom/beichen/polaris/core/hand/ShellCommand;"),
     ],
     "W17 定时任务（pool 池条目精确匹配）": [
         ("Workflow 模型", "Lcom/beichen/polaris/workflow/Workflow;"),
@@ -170,7 +172,9 @@ POOL_GROUPS = {
     ],
     "W19 稳定性收尾（pool 池条目精确匹配）": [
         ("诊断包导出器", "Lcom/beichen/polaris/core/DiagnosticsExporter;"),
-        ("MCP 注册就绪信号字段", "mcpReady"),
+        # 2026-12-04：就绪闸门从 VM 的 `mcpReady` 搬进 McpToolsController（字段名 `ready`）。
+        # 锚类描述符而不是私有字段名：字段名是内部实现，类在包内才是「这层还在」的证据。
+        ("MCP 工具同步控制器", "Lcom/beichen/polaris/mcp/McpToolsController;"),
         ("MCP 超时失败码", "mcp_timeout"),
     ],
     "W20 精确编辑+网页搜索（pool 池条目精确匹配）": [

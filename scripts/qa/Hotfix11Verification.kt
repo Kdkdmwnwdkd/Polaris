@@ -126,13 +126,13 @@ private fun testModelQuickSwitch() {
         // onManage 必须先关弹窗再跳配置页（否则弹窗退场动画期间跳页，视觉闪断）
         assertContains("G9", chat, "showModelSwitch = false")
     }
-    check("G10 VM.switchProfile 同步 _config（切换即生效的根基）") {
-        val fn = vm.substringAfter("fun switchProfile(id: String)")
+    check("G10 switchProfile 同步 _config（切换即生效的根基；2026-12-04 搬进 ModelConfigController）") {
+        val fn = readSource("ui/ModelConfigController.kt").substringAfter("fun switch(id: String)")
         assertContains("G10", fn, "_config.value = target.config")
     }
-    check("G11 VM.switchProfile 落盘 saveProfiles（重启不丢失）") {
-        val fn = vm.substringAfter("fun switchProfile(id: String)")
-        assertContains("G11", fn, "configStore.saveProfiles(_profiles.value, id)")
+    check("G11 switchProfile 落盘 saveProfiles（重启不丢失）") {
+        val fn = readSource("ui/ModelConfigController.kt").substringAfter("fun switch(id: String)")
+        assertContains("G11", fn, "saveProfiles(_profiles.value, id)")
     }
     check("G12 hostOf 域名提取函数存在（去 scheme / 去路径）") {
         assertContains("G12", chat, "internal fun hostOf(baseUrl: String): String")
@@ -433,14 +433,17 @@ private fun testFileAttachment() {
     // 结构断言跟着搬到新文件读，否则守的是「代码在哪个文件」而不是「行为在不在」。
     val attachment = readSource("ui/AttachmentIo.kt")
 
-    check("N2 按类型分派：PDF 转图 / DOCX 抽文本 / 文本类直读 / 其它明确拒绝") {
-        assertContains("N2", vm, "ext == \"pdf\" -> {")
-        assertContains("N2", vm, "ext == \"docx\" -> {")
-        assertContains("N2", vm, "ext in TEXT_EXTENSIONS -> {")
-        assertContains("N2", vm, "暂不支持 .\$ext 文件")
+    check("N2 按类型分派：PDF 转图 / DOCX 抽文本 / 文本类直读 / 其它明确拒绝（2026-12-06 搬进 AttachmentPlan）") {
+        val plan = readSource("ui/AttachmentPlan.kt")
+        assertContains("N2", plan, "ext == \"pdf\" -> {")
+        assertContains("N2", plan, "ext == \"docx\" -> AttachmentRoute.Docx")
+        assertContains("N2", plan, "ext in TEXT_EXTENSIONS -> AttachmentRoute.Text")
+        assertContains("N2", plan, "暂不支持 .\$ext 文件")
+        // 分派是纯函数，执行侧只该按 route 走，不该再出现第二份扩展名判断
+        assertTrue("执行侧又自己判了扩展名", !vm.contains("ext in TEXT_EXTENSIONS"))
     }
     check("N3 PDF 渲染：前 N 页上限 + 铺白底（透明页不铺白会成黑图）") {
-        assertContains("N3", vm, "const val MAX_PDF_PAGES = 5")
+        assertContains("N3", readSource("ui/AttachmentPlan.kt"), "const val MAX_PDF_PAGES = 5")
         assertContains("N3", attachment, "PdfRenderer(parcel)")
         assertContains("N3", attachment, "bmp.eraseColor(0xFFFFFFFF.toInt())")
     }
@@ -455,8 +458,8 @@ private fun testFileAttachment() {
         assertContains("N5", vm, "[附件：")
     }
     check("N6 文件有大小上限（防超长文件撑爆上下文）") {
-        assertContains("N6", vm, "const val MAX_FILE_CHARS = 60_000")
-        assertContains("N6", vm, "text.take(MAX_FILE_CHARS)")
+        assertContains("N6", readSource("ui/AttachmentPlan.kt"), "const val MAX_FILE_CHARS = 60_000")
+        assertContains("N6", vm, "text.take(AttachmentPlan.MAX_FILE_CHARS)")
     }
     check("N7 UI：「＋」改为「图片 / 文件」二选一（不再直通相册）") {
         assertContains("N7", chat, "private fun AttachPickerDialog(")
@@ -1022,10 +1025,17 @@ private fun testReasoningFold() {
     }
     check("U8 落盘：MsgRecord.reasoning 截断存储，还原时空白不还原") {
         assertContains("U8", store, "val reasoning: String = \"\"")
-        assertContains("U8", store, "reasoning = reasoning.orEmpty().take(MAX_FIELD_CHARS)")
+        // 09ef48b8 把 take(MAX_FIELD_CHARS) 换成了 clipText(...) 并删掉了那个常量。
+        // 断言跟着实现走，但守的仍是同一件事：落盘那一刻必须被截断。
+        assertContains("U8", store, "reasoning = clipText(reasoning.orEmpty())")
         assertContains("U8", store, "reasoning = reasoning.takeIf { it.isNotBlank() }")
         // 多版本会话记录还原同样带 reasoning
         assertContains("U8", store, "reasoning = sel.reasoning.takeIf { it.isNotBlank() }")
+        // 截断必须安全：终点落在代理对中间要退一格。否则长回答会以半个 emoji 结尾，
+        // 而 JSON 里那个残字节能让整条记录还原失败——这正是换掉 take() 的原因。
+        assertContains("U8", store, "text.substring(0, safeEnd(text, max))")
+        // 上限不许退回 4000：退回等于「长回答重启后变半截」复发（用户可见症状）
+        assertContains("U8", store, "MAX_TEXT_CHARS = 40_000")
     }
     check("U9 VM：reasoningDraft 状态 + handleReasoningDelta 共享 streamDraftLock") {
         // P4-4：草稿锁随状态搬进 GenerationRunController；两条增量必须落在**同一把**锁上，
@@ -1745,13 +1755,14 @@ private fun testProfileProviderDefault() {
     val claude = readSource("core/llm/ClaudeClient.kt")
     val gemini = readSource("core/llm/GeminiClient.kt")
 
-    check("AE1 addProfile：不再继承当前供应商，中性默认 OpenAI 兼容") {
-        assertTrue("AE1 仍继承旧供应商", !vm.contains("providerId = it.providerId"))
-        val fn = vm.substringAfter("fun addProfile(name: String? = null): String")
+    check("AE1 addProfile：不再继承当前供应商，中性默认 OpenAI 兼容（2026-12-04 搬进 ModelConfigController）") {
+        val cfgCtl = readSource("ui/ModelConfigController.kt")
+        assertTrue("AE1 仍继承旧供应商", !cfgCtl.contains("providerId = it.providerId"))
+        val fn = cfgCtl.substringAfter("fun add(name: String?): String")
         assertContains("AE1", fn, "providerId = ProviderCatalog.STYLE_OPENAI")
         // 注释即契约：记录真机反馈与决策理由
         assertContains("AE1", fn, "自动变成那个 deepseek 了")
-        assertContains("AE1", vm, "import com.beichen.polaris.core.llm.ProviderCatalog")
+        assertContains("AE1", cfgCtl, "import com.beichen.polaris.core.llm.ProviderCatalog")
     }
     check("AE2 新建后引导下一步（v4 起改由对话框承载，不再靠 Toast）") {
         // 原实现：addProfile 后弹 Toast「请先选供应商、填 API Key、再点保存」。

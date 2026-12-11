@@ -58,9 +58,18 @@ object DenyMessage {
     private const val GENERIC_HINT =
         "不要重复发起相同调用；如确有其他路径可完成，先向用户说明理由再试。"
 
-    /** 该工具是否属于「读屏」——被拒最容易被误读成设备能力故障的那一类。 */
+    /**
+     * 该工具是否属于「读屏」——被拒最容易被误读成设备能力故障的那一类。
+     *
+     * 2026-12-02：`ui_tree` 从 `ui_screenshot` 组拆出（见 `Approval.UI_READ`）。
+     * 这里必须跟着认两组，否则读屏被拒时那句「这只是没给授权，与无障碍开关无关」
+     * 会落在「不是读屏」那一侧——真机 2026-11-22 已经演过一次：模型把用户的拒绝
+     * 解释成无障碍服务没生效，还让用户去设置页修。
+     */
     fun isScreenRead(toolName: String): Boolean =
-        ApprovalGrouping.groupOf(toolName) == ApprovalGrouping.GROUP_UI_SCREENSHOT
+        ApprovalGrouping.groupOf(toolName).let {
+            it == ApprovalGrouping.GROUP_UI_SCREENSHOT || it == ApprovalGrouping.GROUP_UI_READ
+        }
 
     /** 用户点了「拒绝」。 */
     fun denied(toolName: String): Text =

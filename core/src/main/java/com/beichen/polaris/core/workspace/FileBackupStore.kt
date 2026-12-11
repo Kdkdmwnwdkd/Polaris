@@ -41,7 +41,16 @@ class FileBackupStore(
      *
      * 现在由 [FileBackupStoreFactory] 从设置读（默认 50），并在写入路径上定期触发。
      */
-    private val keep: Int = DEFAULT_KEEP
+    private val keep: Int = DEFAULT_KEEP,
+    /**
+     * 写回之后的比对函数（默认按字节比，见 [sameContentDefault]）。
+     *
+     * 做成可注入，是为了让「写回校验不通过」这条分支**能被测到**：在正常文件系统上
+     * `copyTo` 要么成功要么抛异常，几乎造不出「写完了但内容不对」——可那恰恰是
+     * 磁盘满、被截断、写到一半被杀时的真实形态。注入一个恒 false 的比对方，
+     * 验的是规则本身：**校验不过就必须报失败，不许报成功**。
+     */
+    private val contentEquals: (File, File) -> Boolean = ::sameContentDefault
 ) {
 
     /**
@@ -57,7 +66,15 @@ class FileBackupStore(
         val timeMs: Long,
         val existedBefore: Boolean,
         val sizeBytes: Long,
-        val seq: Int = 0
+        val seq: Int = 0,
+        /**
+         * 这条备份是哪来的：[KIND_WRITE] = 写之前自动留的；[KIND_UNDO] = 回滚之前留的。
+         *
+         * 分开记的原因在 [restoreDetailed] 的注释里：回滚前必须给「现在的样子」留一份，
+         * 否则点错一次就永久丢掉改动；但如果两种备份混在一起，`restoreFile` 会把
+         * 撤销副本也当成一个历史落点去恢复，界面上的「改过几次」也变成假的。
+         */
+        val kind: String = KIND_WRITE
     )
 
     /** 进程内序号状态：[nextSeq] 的落点。见 companion object 中的全局计数。 */
@@ -76,9 +93,10 @@ class FileBackupStore(
      * 回滚时按时间倒序取最近一条即可回到「上一步」的状态。
      *
      * @param relPath 相对工作区的路径（与 write_file / edit_file 的 path 参数同源）
+     * @param kind 备份来源（写前 / 回滚前），见 [Backup.kind]
      * @return 新建的备份 id；失败返回 null（**不阻断写入**——备份是兜底，不是前置条件）
      */
-    fun backupBeforeWrite(relPath: String): String? = runCatching {
+    fun backupBeforeWrite(relPath: String, kind: String = KIND_WRITE): String? = runCatching {
         val safeRel = sanitizeRel(relPath) ?: return null
         val target = File(workspace, safeRel)
         // 目标逃出工作区 → 不备份（也不该发生，resolve() 已经拦过）
@@ -117,6 +135,7 @@ class FileBackupStore(
                 appendLine("seq=$seq")
                 appendLine("existedBefore=$existed")
                 appendLine("sizeBytes=$size")
+                appendLine("kind=$kind")
             },
             keepBackup = false
         )
@@ -139,30 +158,99 @@ class FileBackupStore(
      *
      * 备份时文件原本不存在 → 回滚即**删除**当前文件（撤销「新建」）。
      *
-     * @return 成功返回 true
+     * @return 成功返回 true。**只有回读校验通过才算成功**——见 [restoreDetailed]。
      */
-    fun restore(id: String): Boolean = runCatching {
+    fun restore(id: String): Boolean = restoreDetailed(id) == RestoreResult.OK
+
+    /**
+     * 回滚一次备份，并把**失败原因**带出来（2026-12-09，总表 §11.21.3）。
+     *
+     * ## 修的两个「装成功」
+     *
+     * 1. **删除失败也报成功。** 原实现 `if (target.exists()) target.delete()` 不看返回值，
+     *    接着 `return true`。目标是被占用、是目录、权限不足时，文件还在，界面却弹「已回滚」。
+     * 2. **写回失败也报成功。** `copyTo` 之后直接 `true`。磁盘满、文件被另一个进程占着、
+     *    只读挂载，都可能写了个半截或根本没写。备份是唯一依据，它说「已还原」而实际没有，
+     *    用户会以为改动没了——然后继续在错的状态上干活。
+     *
+     * 所以现在两道校验：删除后确认真的不存在；写回后按块比对内容（不整份读进内存，
+     * 见 [sameContentDefault]）。
+     *
+     * ## 为什么回滚前要先留一份
+     *
+     * 「撤销」本身也是一种改动。用户在编辑器里点「回滚」点错了——那一版就永久没了：
+     * 备份是根据「写之前的内容」造的，写回之后磁盘上再没有任何地方存着刚被覆盖掉的内容。
+     * 于是「撤销」不可撤销，这跟 §11.21.3 要求的那句「气泡写着撤销，按下去就必须真能还原」
+     * 刚好相反。
+     *
+     * 所以回滚前先给**当前内容**造一条 [KIND_UNDO] 备份：想反悔就用它再回滚一次。
+     * 代价是每次回滚多一条备份（保留上限仍是 [keep]，会被 [prune] 正常淘汰）。
+     *
+     * @param keepCurrent 回滚前是否给当前内容留副本。批量回滚（[restoreFile]）只在整组
+     *   开始时留一次——每步都留会造出一串中间态垃圾，而用户想反悔的只有「整组回滚前」那一刻。
+     */
+    fun restoreDetailed(id: String, keepCurrent: Boolean = true): RestoreResult = runCatching {
         val meta = File(root, "$id.meta")
-        if (!meta.isFile) return false
+        if (!meta.isFile) return@runCatching RestoreResult.NO_BACKUP
         val props = meta.readLines()
             .mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 } }
             .associate { it[0] to it[1] }
-        val relPath = props["relPath"] ?: return false
-        val existed = props["existedBefore"]?.toBooleanStrictOrNull() ?: return false
+        val relPath = sanitizeRel(props["relPath"] ?: return@runCatching RestoreResult.NO_BACKUP)
+            ?: return@runCatching RestoreResult.PATH_ESCAPE
+        val existed = props["existedBefore"]?.toBooleanStrictOrNull()
+            ?: return@runCatching RestoreResult.NO_BACKUP
         val target = File(workspace, relPath)
-        if (!target.canonicalPath.startsWith(workspace.canonicalPath + File.separator)) return false
+        if (!target.canonicalPath.startsWith(workspace.canonicalPath + File.separator)) {
+            return@runCatching RestoreResult.PATH_ESCAPE
+        }
+
+        // 先留「现在的样子」：回滚点错了还能回来。
+        // 只在目标确实是普通文件时留——文件不存在时留一条「原本不存在」的备份没有意义。
+        if (keepCurrent && target.isFile) backupBeforeWrite(relPath, KIND_UNDO)
 
         if (!existed) {
-            // 原本不存在 → 撤销创建
-            if (target.exists()) target.delete()
-            return@runCatching true
+            // 原本不存在 → 撤销创建。删除必须看结果：失败时文件还在，界面不能说「已回滚」。
+            if (target.exists() && !target.delete()) return@runCatching RestoreResult.DELETE_FAILED
+            return@runCatching if (target.exists()) RestoreResult.DELETE_FAILED else RestoreResult.OK
         }
         val src = File(File(root, id), relPath)
-        if (!src.isFile) return@runCatching false
+        if (!src.isFile) return@runCatching RestoreResult.COPY_FAILED
         target.parentFile?.mkdirs()
-        src.copyTo(target, overwrite = true)
-        true
-    }.getOrDefault(false)
+        val copied = runCatching { src.copyTo(target, overwrite = true) }.isSuccess
+        if (!copied) return@runCatching RestoreResult.COPY_FAILED
+        if (!contentEquals(target, src)) return@runCatching RestoreResult.VERIFY_FAILED
+        RestoreResult.OK
+    }.getOrElse { RestoreResult.COPY_FAILED }
+
+    /**
+     * 回滚结果。[OK] 之外的每一档都要能在界面上说成一句人话——「回滚失败」四个字
+     * 既不能告诉用户文件现在是什么状态，也不能告诉他下一步该怎么办。
+     */
+    enum class RestoreResult {
+        OK,
+        /** 备份记录不在了（被 [prune] 清掉、或 meta 被删）。 */
+        NO_BACKUP,
+        /** 记录指向工作区之外（手改过 meta）。 */
+        PATH_ESCAPE,
+        /** 备份内容读不出，或写回失败（磁盘满 / 被占用 / 只读）。 */
+        COPY_FAILED,
+        /** 写回后回读比对不一致：文件可能是半截。 */
+        VERIFY_FAILED,
+        /** 撤销「新建」时删不掉（被占用 / 不是普通文件）。 */
+        DELETE_FAILED;
+
+        val ok: Boolean get() = this == OK
+
+        /** 给用户看的一句话（编辑器直接拿去弹 Toast）。 */
+        fun label(): String = when (this) {
+            OK -> "已回滚"
+            NO_BACKUP -> "找不到这份备份，可能已被自动清理"
+            PATH_ESCAPE -> "备份记录指向工作区之外，已拒绝写回"
+            COPY_FAILED -> "备份内容读不出或写回失败（文件可能被占用）"
+            VERIFY_FAILED -> "写回后校验不一致，文件可能只写了一半"
+            DELETE_FAILED -> "删不掉这个文件（可能被占用，或它不是一个普通文件）"
+        }
+    }
 
     /** 列出全部备份，按时间倒序（最近的在最前）。 */
     fun list(): List<Backup> {
@@ -179,7 +267,10 @@ class FileBackupStore(
                     timeMs = props["timeMs"]?.toLongOrNull() ?: 0L,
                     existedBefore = props["existedBefore"]?.toBooleanStrictOrNull() ?: false,
                     sizeBytes = props["sizeBytes"]?.toLongOrNull() ?: 0L,
-                    seq = props["seq"]?.toIntOrNull() ?: 0
+                    seq = props["seq"]?.toIntOrNull() ?: 0,
+                    // 老记录没有这个字段（2026-12-09 之前落的）→ 一律当写前备份：
+                    // 那些记录确实是 write_file / edit_file 造的。
+                    kind = props["kind"] ?: KIND_WRITE
                 )
             }.getOrNull()
         }.filter { it.relPath.isNotEmpty() }
@@ -247,12 +338,17 @@ class FileBackupStore(
      * @return 实际恢复的条数；0 表示该文件没有可回滚的备份
      */
     fun restoreFile(relPath: String): Int {
-        val targets = list().filter { it.relPath == relPath }
+        // 只回滚「写前」备份。回滚前留的那份（[KIND_UNDO]）是给用户反悔用的，
+        // 它不是历史落点：混进来会让「改过几次」变成假的，也会让整组回滚多退一步。
+        val targets = list().filter { it.relPath == relPath && it.kind == KIND_WRITE }
         if (targets.isEmpty()) return 0
+        // 整组回滚前留一次「现在的样子」（不是每步留——那会造出一串中间态垃圾，
+        // 而用户想反悔的只有「整组回滚之前」那一刻）。
+        backupBeforeWrite(relPath, KIND_UNDO)
         // list() 已按时间倒序，天然满足「从新到旧」逐条恢复
         var n = 0
         targets.forEach { b ->
-            if (restore(b.id)) n++
+            if (restoreDetailed(b.id, keepCurrent = false).ok) n++
         }
         return n
     }
@@ -378,6 +474,13 @@ class FileBackupStore(
         /** 默认保留条数。 */
         const val DEFAULT_KEEP = 50
 
+        /** 写前自动备份（write_file / edit_file 触发）。 */
+        const val KIND_WRITE = "write"
+
+        /** 回滚前留的副本：给「撤销」本身一次反悔机会。 */
+        const val KIND_UNDO = "undo"
+
+
         /** 每写多少次触发一次清理（见 [backupBeforeWrite]）。 */
         private const val PRUNE_EVERY = 20
 
@@ -394,3 +497,38 @@ class FileBackupStore(
         private var lastSeqValue = 0
     }
 }
+
+/**
+ * 默认的「写回是否成功」比对：先比长度，再**按块**比内容。
+ *
+ * 按块而不是整份读：这是回滚路径，用户可能刚让 Agent 改了一个 30MB 的日志文件，
+ * 一次「撤销」不该把 60MB 读进堆里（架构守卫那条「无上限读取」也盯着这里）。
+ * 长度不同已经能抓到绝大多数半写（截断、磁盘满），剩下的靠逐块比。
+ *
+ * 顶层函数而不是成员：构造参数的默认值不能引用 `this`，而默认比对器必须是默认值，
+ * 否则调用方每处都要传。真正想验「校验失败会不会说失败」的测试可以注入自己的比对器。
+ */
+private fun sameContentDefault(a: File, b: File): Boolean {
+    if (!a.isFile || !b.isFile) return false
+    if (a.length() != b.length()) return false
+    return runCatching {
+        a.inputStream().use { ia ->
+            b.inputStream().use { ib ->
+                val ba = ByteArray(COPY_CHUNK_BYTES)
+                val bb = ByteArray(COPY_CHUNK_BYTES)
+                while (true) {
+                    val na = ia.read(ba)
+                    val nb = ib.read(bb)
+                    if (na != nb) return@runCatching false
+                    if (na <= 0) return@runCatching true
+                    if (!java.util.Arrays.equals(ba, 0, na, bb, 0, nb)) return@runCatching false
+                }
+                @Suppress("UNREACHABLE_CODE")
+                true
+            }
+        }
+    }.getOrDefault(false)
+}
+
+/** 比对时的块大小：一次 64KB，跟流式复制的常用块一致。 */
+private const val COPY_CHUNK_BYTES = 64 * 1024

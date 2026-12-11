@@ -9,21 +9,28 @@
 2. `scripts/qa/arch-baseline.txt` 与 `scripts/qa/harness-baseline.txt` **只减不增**。
 3. 工具守卫的裁决只有 `Abstain` / `Deny`，**不许加 `Allow`**——只能拦不能放行，是这套设计的安全性质。
 
-## 当前阶段：P1 冻结（2026-11-17 起）
+## 当前阶段：P1 已解冻（2026-11-19）
 
-到 `AgentRuntime` 落地为止，**只修不加**：允许修 bug、加验证、改文档、优化性能；
-不允许新增工具 / 设置项 / 桌面入口 / `Capability` 枚举值。
-判定表与例外流程见 [`docs/architecture/P1-冻结令-2026-11-17.md`](docs/architecture/P1-冻结令-2026-11-17.md)。
+冻结令见 [`docs/architecture/P1-冻结令-2026-11-17.md`](docs/architecture/P1-冻结令-2026-11-17.md) 顶部的「已解冻」标记：
+用户 2026-11-19 明确指示「解冻 P1 做吧」，仓库进入 P1 结构性重构阶段。
 
-提交前自查一句：**这次改动会不会让 `AgentRuntime` 多一个要迁移的调用点？** 会，就等。
+新增工具 / 设置项的判据回到常规：**先写判据，再进 `ToolAssembler`**（装配单点由架构守卫 H 组守）。
+
+> 为什么这行要写日期：本节从 2026-11-17 起一直停冻结态，而 `HANDOFF.md` 早在 11-19 就解冻了。
+> 两个入口一个说「只修不加」、一个说「正在重构」，按 AGENTS.md 办事的人会把正常改动当违规。
+> 改状态时**连带改这里**——状态入口不一致，比状态写错更难查。
 
 ## 改动前先确认基线是绿的
 
 ```bash
 bash scripts/qa/run-all.sh > /tmp/qa-full.log 2>&1; echo "exit=$?"
-grep '^==== 汇总' /tmp/qa-full.log     # 期望 PASS=103 SKIP=38 XFAIL=0 FAIL=0
+grep '^==== 汇总' /tmp/qa-full.log     # 期望 FAIL=0、SKIP=0；PASS 不得低于 scripts/qa/harness-baseline.txt 的 172
 bash scripts/qa/gate.sh /tmp/qa-full.log # 期望 GATE PASS
+bash scripts/qa/run-arch-guard-verification.sh   # 期望 0 失败
 ```
+
+> 这里原来写死「期望 PASS=103 SKIP=38」，是 2026-10 的数字。harness 已到 172 条，
+> 照旧数字去核对会把一次全绿误判成异常。**PASS 下限只认 `harness-baseline.txt` 那个数，不在文档里抄第二份。**
 
 汇总里出现 FAIL 时，先看是不是环境问题（HANDOFF §5 两个坑：CA 证书缺失、kotlinc 缺 `-kotlin-home`），
 **不要**直接改代码去迁就失败。

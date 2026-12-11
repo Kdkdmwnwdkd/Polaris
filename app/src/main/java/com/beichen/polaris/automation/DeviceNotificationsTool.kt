@@ -5,6 +5,7 @@ import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
 import com.beichen.polaris.core.agent.NotificationFilter
 import com.beichen.polaris.core.agent.NotificationScope
+import com.beichen.polaris.core.agent.OtpMask
 import kotlinx.serialization.json.JsonObject
 import org.json.JSONArray
 import org.json.JSONObject
@@ -34,16 +35,24 @@ class DeviceNotificationsTool : AgentTool {
     override val name = "device_notifications"
     override val description =
         "读取设备最近收到的系统通知列表（含来源 App 包名、标题、正文、时间）。用于感知手机正在发生的事（新消息、提醒、推送等），或在执行任务前了解上下文。需在「自动化」页开启通知访问权限。" +
-            "建议用 packages 指定要读的应用（最多 ${NotificationScope.MAX_PACKAGES} 个）；不指定则读取全部应用，且每次都要用户确认。"
+            "建议用 packages 指定要读的应用（最多 ${NotificationScope.MAX_PACKAGES} 个）；不指定则读取全部应用，且每次都要用户确认。" +
+            "验证码默认打码（显示成 ••••••，位数保留）；只有用户明确要求读验证码时才传 include_codes=true。"
     override val systemPrompt =
         "你可以用 device_notifications 读取设备最近的通知，感知手机上正在发生的事（如新消息、提醒）。当用户问“有没有新消息/刚才来了什么通知”或需要上下文时调用它。" +
-            "用户只关心某个应用时，用 packages 传该应用的包名（如 [\"com.tencent.mm\"]），不要一次读全部——读全部会让用户每次都要点确认。"
+            "用户只关心某个应用时，用 packages 传该应用的包名（如 [\"com.tencent.mm\"]），不要一次读全部——读全部会让用户每次都要点确认。" +
+            "通知里的验证码默认被打成 ••••••：这是正常的隐私保护，不要猜、也不要说「读取失败」。" +
+            "用户就是让你读验证码时，才用 include_codes=true 重读（会单独弹一次确认）。"
     override val parameters = JsonSchema.objectSchema(
         "packages" to JsonSchema.Property(
             type = "array",
             description = "只读这些应用的通知（Android 包名，如 com.tencent.mm）。" +
                 "最多 ${NotificationScope.MAX_PACKAGES} 个。不传 = 读取全部应用（每次都会单独确认）。",
             items = JsonSchema.Property(type = "string", description = "应用包名")
+        ),
+        "include_codes" to JsonSchema.Property(
+            type = "boolean",
+            description = "是否返回验证码原文。默认 false：验证码会被打成 ••••••（位数保留）。" +
+                "只有用户明确要求「帮我读验证码」时才传 true——它会单独弹一次确认，且不会被记住。"
         ),
         required = emptyList()
     )
@@ -91,13 +100,23 @@ class DeviceNotificationsTool : AgentTool {
             )
         }
 
+        // 总表 §7 第 6 条：默认打码。验证码一旦进了上下文，就会同时进请求体、
+        // 会话落盘和记忆导出——前两处有审批挡着，导出挡不住（那是本地文件，没人再看一眼）。
+        // 打的是「验证码形态」而非所有数字，见 OtpMask 的取舍说明。
+        var maskedCount = 0
         val arr = JSONArray()
         for (r in list.reversed()) {
+            val raw = r.text.orEmpty()
+            val masked = if (filter.includeCodes) {
+                OtpMask.Result(raw, 0)
+            } else {
+                OtpMask.apply(raw).also { maskedCount += it.masked }
+            }
             arr.put(
                 JSONObject().apply {
                     put("package", r.packageName)
                     put("title", r.title)
-                    put("text", r.text)
+                    put("text", masked.text)
                     put("time", r.postTime)
                 }
             )
@@ -107,9 +126,19 @@ class DeviceNotificationsTool : AgentTool {
                 "来源限于 ${filter.packages.sorted().joinToString("、")}"
             else -> "全部应用"
         }
+        // 告诉模型「打过码」这件事本身很重要：不说的话，它看到 •••••• 会以为
+        // 系统坏了或用户设了密码，然后编一个解释出来。
+        val maskNote = if (filter.includeCodes) {
+            "；已按你的要求返回验证码原文"
+        } else if (maskedCount > 0) {
+            "；其中 $maskedCount 处验证码已打码（位数保留）。需要原文请由用户在本轮明确要求，" +
+                "再以 include_codes=true 重读一次"
+        } else {
+            ""
+        }
         return ToolResult.ok(
             code = "notifications_ok",
-            message = "共捕获 ${list.size} 条通知（$scopeText；按时间倒序）",
+            message = "共捕获 ${list.size} 条通知（$scopeText；按时间倒序）$maskNote",
             data = arr.toString(2)
         )
     }

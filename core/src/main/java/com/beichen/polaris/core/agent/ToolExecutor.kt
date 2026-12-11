@@ -14,7 +14,9 @@ import com.beichen.polaris.core.ToolPart
 import com.beichen.polaris.core.ToolRegistry
 import com.beichen.polaris.core.ToolResult
 import com.beichen.polaris.core.formatToolResult
+import com.beichen.polaris.core.effects.Effects
 import com.beichen.polaris.core.isTransientFailureCode
+import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.truncateToolResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -266,7 +268,18 @@ class RegistryToolExecutor(
      *
      * 默认 null = 不限制，测试替身与技能路径行为与改造前逐字节相同。
      */
-    private val turnRemainingMs: (() -> Long?)? = null
+    private val turnRemainingMs: (() -> Long?)? = null,
+    /**
+     * 调用发生时的**前台包名**（坑图位置键用，§11.21.2）。
+     *
+     * 由 app 层注入 `DeviceContextStore.foregroundPackageFresh()`——**必须用「新鲜」版本**：
+     * 窗口事件在部分 ROM 上会丢，一个几分钟前的包名配上一个刚才的失败，会把这个坑
+     * 记到用户早已离开的 App 名下。拿不到就返回空串，键退回不带包名的老形态。
+     *
+     * 默认空串 = 不拼包名。harness / 技能路径不注入，行为与改造前逐字节相同。
+     * 自家包名的过滤在注入方（`PitSite.withoutOwner`），这里只负责拼。
+     */
+    private val foregroundPackage: () -> String = { "" }
 ) : BatchToolExecutor {
 
     /** 基础契约入口：duplicateInBatch 缺省 false（单发调用无同批前驱）。 */
@@ -349,7 +362,14 @@ class RegistryToolExecutor(
 
         // T04：失败熔断 + 指纹去重——命中则直接回错误结果，不走真实执行
         val fingerprint = failureGuard.fingerprint(call.name, call.arguments)
-        when (val verdict = failureGuard.check(fingerprint, duplicateInBatch)) {
+        // 坑图的「位置」：与指纹分开算。指纹含坐标与订单号，换个点按位置就变，
+        // 拿它当位置会让同一个按钮永远攒不到第二次（详见 PitSite 类注释）。
+        //
+        // 包名也在这里算，而且**只算这一次**：超时路径（写工具最长 600 秒）如果重新读
+        // 前台，那时用户早已切到别的 App，坑会被记到错的门牌上。所以 timeoutOutcome
+        // 收的是这个 site，不是重新算一遍。
+        val site = PitSite.of(call.name, call.arguments, foregroundPackage())
+        when (val verdict = failureGuard.check(fingerprint, duplicateInBatch, site)) {
             is GuardVerdict.Blocked -> {
                 AgentLogger.w("Tool", "熔断拦截 ${call.name}：${verdict.message}")
                 return ToolCallOutcome.Completed(
@@ -362,6 +382,26 @@ class RegistryToolExecutor(
                 )
             }
             GuardVerdict.Allow -> Unit
+        }
+
+        // §11.21.1 第二段：用户批的是那份计划，不是一张空白支票。
+        // 计划外的出界动作在这里拦下——否则「用户只批了查订单，模型顺手把款付了」
+        // 在代码层面完全合法，只能靠 prompt 求它别这样。
+        // 两个不拦：只读工具（没有外部效果）、无文案调用（坐标点击判不出对象，不假装判得出）。
+        //
+        // `readOnly` 用 runCatching 包住：老工具没实现这个属性时 getter 会抛
+        // AbstractMethodError（R6-13 的 LegacyTool 就是这种）。护栏要降级，不能因此
+        // 把整个调用打断——判不出就按「写」走一遍门，而空文案本来就不拦。
+        if (!runCatching { tool.readOnly }.getOrDefault(false)) {
+            val action = Playbook.actionOf(call.arguments)
+            ActivePlaybook.gate(action)?.let { (msg, hint) ->
+                AgentLogger.w("Tool", "计划外拦截 ${call.name}：$action")
+                return ToolCallOutcome.Completed(
+                    toolMessageOf(call, ToolResult.fail("plan_out_of_scope", msg, hint)),
+                    emptyList(),
+                    code = "plan_out_of_scope"
+                )
+            }
         }
 
         // W-79：审批判定从「工具级布尔」细化到「参数级」——shell_run 的 `ls` 不该弹窗，
@@ -480,6 +520,15 @@ class RegistryToolExecutor(
             runCatching { tool.needsApprovalFor(call.arguments) }.getOrDefault(tool.needsApproval)
         )
         AgentLogger.toolCall(call.name, call.arguments.toString().take(300), logSensitive)
+        // §11.21.4：执行前的后果预演。审批卡上已经给用户看过了，这里留一条日志，
+        // 让「为什么这一步把别的 App 弄坏了」事后能对上账——出问题时日志是唯一证据。
+        // 带上规则 id：文案将来会被改写，规则名是稳定的，排障时按它查。
+        Effects.of(Playbook.actionOf(call.arguments), ToolBudget.readOnlyOf(tool))
+            .takeIf { it.isNotEmpty() }
+            ?.let { hits ->
+                val rules = hits.map { it.rule }.distinct().joinToString(",")
+                AgentLogger.i("Tool", "后果预演 ${call.name}：${Effects.note(hits)}（规则 $rules）")
+            }
         return try {
             val start = System.currentTimeMillis()
             // R2 第二层：工具级预算。null = 本层超时（工具内部自己抛的
@@ -516,7 +565,7 @@ class RegistryToolExecutor(
                 withTimeoutOrNull(effectiveBudget) { tool.execute(call.arguments) }
                     ?: return timeoutOutcome(
                         call, tool.name, ToolBudget.readOnlyOf(tool), fingerprint, effectiveBudget,
-                        System.currentTimeMillis() - start
+                        System.currentTimeMillis() - start, site
                     )
             }
             val cost = System.currentTimeMillis() - start
@@ -526,7 +575,14 @@ class RegistryToolExecutor(
             failureGuard.onExecuted(
                 fingerprint,
                 failed = result.isError,
-                transient = result.isError && isTransientFailureCode(result.code)
+                transient = result.isError && isTransientFailureCode(result.code),
+                // 坑图输入（§11.21.2）：工具名 + 结果码 + 参数摘要。
+                // 摘要用**原始** arguments 而不是归一化后的——归一化是给指纹去重用的，
+                // 给人看的那份得保留原文，否则「点的是哪个按钮」看不出来。
+                tool = call.name,
+                code = result.code,
+                sample = call.arguments.toString().take(160),
+                site = site
             )
             // T02 + T06：统一契约格式化 + 单结果截断（UI 与模型历史共用同一份文本）
             val text = truncateToolResult(formatToolResult(result), maxResultChars)
@@ -541,7 +597,12 @@ class RegistryToolExecutor(
             // 取消不是失败：不上计数、不造假结果，直接上抛由树尾闭合补全
             throw cancel
         } catch (e: Throwable) {
-            failureGuard.onExecuted(fingerprint, failed = true)
+            failureGuard.onExecuted(
+                fingerprint, failed = true,
+                tool = call.name, code = "exception",
+                sample = call.arguments.toString().take(160),
+                site = site
+            )
             AgentLogger.e("Tool", "${call.name} 执行异常", e)
             ToolCallOutcome.Completed(
                 toolMessageOf(
@@ -574,12 +635,25 @@ class RegistryToolExecutor(
         readOnly: Boolean,
         fingerprint: String,
         budgetMs: Long,
-        costMs: Long
+        costMs: Long,
+        /**
+         * 调用**发起时**算好的位置键（含当时的前台包名）。
+         *
+         * 不能在这里重新算：写工具预算 600 秒，等回来时用户早切走了，重算会把
+         * 「在微信里点确认超时」记成「在淘宝里点确认超时」——预警从此指错门牌。
+         */
+        site: String
     ): ToolCallOutcome.Completed {
         val seconds = budgetMs / 1000
         // 只读超时是环境性的（服务没起、网络卡住），与 service_not_ready 同类：不计入熔断。
         // 写超时相反——同一个写调用连续超时还让它重试，就是在拿数据赌运气。
-        failureGuard.onExecuted(fingerprint, failed = true, transient = readOnly)
+        failureGuard.onExecuted(
+            fingerprint, failed = true, transient = readOnly,
+            // 只读超时被 transient 挡在坑图之外（环境问题不是坑）；写超时会记进来。
+            tool = toolName, code = "timeout",
+            sample = call.arguments.toString().take(160),
+            site = site
+        )
         AgentLogger.w(
             "Tool",
             "工具超时 $toolName：${seconds}s（${if (readOnly) "只读" else "写操作"}，实际等待 ${costMs}ms）"

@@ -107,7 +107,13 @@ fun main() {
         expect(ApprovalGrouping.groupOf("shell_run") == ApprovalGrouping.GROUP_SHELL, "shell_run 归 shell")
         expect(ApprovalGrouping.groupOf("shell_background") == ApprovalGrouping.GROUP_SHELL, "shell_background 与 shell_run 同组")
         expect(ApprovalGrouping.groupOf("ui_tap") == ApprovalGrouping.GROUP_UI_ACTION, "ui_tap 归界面动作")
-        expect(ApprovalGrouping.groupOf("ui_tree") == ApprovalGrouping.GROUP_UI_SCREENSHOT, "ui_tree 归屏幕读取")
+        // 2026-12-02：读屏从截图组拆出（只读文本 vs 整屏像素，见 Approval.UI_READ）。
+        // 共用一组时第 2 档每轮看屏幕都弹一张「ui_tree / {}」——空参数、无信息量。
+        expect(ApprovalGrouping.groupOf("ui_tree") == ApprovalGrouping.GROUP_UI_READ, "ui_tree 归读屏（只读）")
+        expect(
+            ApprovalGrouping.groupOf("ui_screenshot") == ApprovalGrouping.GROUP_UI_SCREENSHOT,
+            "ui_screenshot 归截图（整屏像素）"
+        )
         // 保守回退：宁可弹窗难看，也不悄悄并进已有组扩大授权
         expect(
             ApprovalGrouping.groupOf("some_new_tool") == "some_new_tool",
@@ -126,7 +132,8 @@ fun main() {
         // 闭集：新增审批归组必须在这里显式登记，防止随手写个字符串当键
         // （那样弹窗文案会退化成裸工具名，且用户勾「不再询问」时范围不可预期）。
         val allowed = setOf(
-            ToolCatalog.Approval.UI_ACTION, ToolCatalog.Approval.UI_SCREENSHOT,
+            ToolCatalog.Approval.UI_ACTION, ToolCatalog.Approval.UI_READ,
+            ToolCatalog.Approval.UI_SCREENSHOT,
             ToolCatalog.Approval.APP_MANAGE, ToolCatalog.Approval.FILE_WRITE,
             ToolCatalog.Approval.GIT_WRITE, ToolCatalog.Approval.GIT_READ,
             ToolCatalog.Approval.DEVICE_OUTPUT, ToolCatalog.Approval.SHELL,

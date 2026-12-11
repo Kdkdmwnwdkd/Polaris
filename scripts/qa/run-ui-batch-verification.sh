@@ -165,8 +165,14 @@ fi
 # ---------- [G] 审批卡必须说人话 ----------
 # 整批审批的代价是卡片上看不到每步细节。如果它显示的是 `{"steps":[...]}` 一坨，
 # 用户看不懂就会直接点「允许」——这次审批等于没有。所以调用点必须带工具名。
+#
+# 判据看整条链，而不是某一个文件里的字面量：
+#   ChatViewModel → ApprovalDangerStep.preview(危险词, 工具名, 参数) → ApprovalPreview.of(toolName, args)
+# 950 就是被「只盯 VM 一行字面量」卡红的：逻辑搬进 ApprovalDangerStep 后行为没变，
+# 断言却因为找不到那行字而变红。它守的应该是「预览带工具名」，不是「这行写在哪个文件」。
 VM=app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt
-if grep -q 'ApprovalPreview.of(toolName, args)' "$VM"; then
+DANGER=app/src/main/java/com/beichen/polaris/ui/ApprovalDangerStep.kt
+if grep -q 'ApprovalDangerStep.preview' "$VM" && grep -q 'ApprovalPreview.of(toolName, args)' "$DANGER"; then
   good "[G1] 审批预览按工具名分派（ui_batch 走人话摘要）"
 else
   bad "[G1] 审批预览退化成 ApprovalPreview.of(args.toString())，批处理卡片会显示一坨 JSON"

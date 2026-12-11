@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.List
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -94,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.beichen.polaris.memory.MemoryExport
 import com.beichen.polaris.memory.MemoryForceLayout
 import com.beichen.polaris.memory.MemoryItem
 import com.beichen.polaris.ui.contract.MemoryBankContract
@@ -156,6 +158,19 @@ fun MemoryScreen(vm: MemoryBankContract) {
                     onReset = {
                         query = ""
                         vm.refreshMemories()
+                    },
+                    onExport = {
+                        // 空库导出一份空文件没有意义，直接说清楚，别让用户对着分享面板猜
+                        if (memories.isEmpty()) {
+                            Toast.makeText(context, "还没有记忆可以导出", Toast.LENGTH_SHORT).show()
+                        } else {
+                            shareMarkdownFile(
+                                context = context,
+                                fileName = MemoryExport.fileName(),
+                                content = MemoryExport.toMarkdown(memories),
+                                chooserTitle = "导出记忆"
+                            )
+                        }
                     }
                 )
                 // hotfix31：模式切换 chip 行（列表 ⇄ 图谱）——「全部」复位仅在
@@ -255,6 +270,14 @@ fun MemoryScreen(vm: MemoryBankContract) {
                             editSalience = selected.salience
                             editTags = selected.tags.joinToString(", ")
                             showEdit = true
+                        },
+                        onTogglePin = {
+                            // §11.21.6「标永远别忘」：这里只切 pinned，不碰内容。
+                            // 失败（已被别处删掉）要说出来，不能假装成功——否则用户
+                            // 会以为钉住了，下次淘汰时它照样消失。
+                            if (!vm.setMemoryPinned(selected.id, !selected.pinned)) {
+                                Toast.makeText(context, "这条记忆已经不在了", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     )
                 }
@@ -337,7 +360,8 @@ private fun MemorySearchRow(
     resultCount: Int,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onExport: () -> Unit
 ) {
     val ak = LocalAkColors
     // v5：搜索框不再是灰底胶囊，而是页面上一条可以写字的横线。
@@ -410,6 +434,16 @@ private fun MemorySearchRow(
                 lineHeight = 16.sp
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        // 导出放这里而不是下面那排文字按钮：那排已有「图谱/列表/全部 + 记一条 + 清空」，
+        // 在窄屏上多一个「导出」会挤掉「清空」；而导出的语义正好是「把上面这个结果集带走」，
+        // 贴着计数放，用户一眼知道导出多少条。
+        Spacer(Modifier.width(AgentSpacing.space1))
+        AkCircleIconButton(
+            icon = Icons.Outlined.Share,
+            description = "导出记忆为 Markdown",
+            iconSize = 18.dp,
+            onClick = onExport
         )
     }
         Spacer(Modifier.height(4.dp))
@@ -783,7 +817,8 @@ private fun MemoryDetailCard(
     item: MemoryItem,
     maxHeight: Dp,
     onForget: () -> Unit,
-    onEdit: () -> Unit = {}
+    onEdit: () -> Unit = {},
+    onTogglePin: () -> Unit = {}
 ) {
     val ak = LocalAkColors
     AkGroupCard(
@@ -807,6 +842,13 @@ private fun MemoryDetailCard(
                     content = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.weight(1f))
+                // §11.21.6：钉住 / 解钉。文案用「永远别忘」而不是「置顶」——
+                // 用户关心的是「它别被淘汰」，不是「它排在第一个」。
+                AkTextButton(
+                    text = if (item.pinned) "取消置顶" else "永远别忘",
+                    onClick = onTogglePin,
+                    tint = if (item.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 // hotfix31：编辑入口（真机反馈「可以点开可以看还可以管」）
                 AkTextButton(text = "编辑", onClick = onEdit)
                 AkTextButton(text = "忘记", onClick = onForget, tint = MaterialTheme.colorScheme.error)
@@ -817,6 +859,8 @@ private fun MemoryDetailCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             val meta = buildList {
+                // 置顶排在最前：它是这一条与其它条最本质的差别，不该埋在标签后面。
+                if (item.pinned) add("永远别忘")
                 if (item.tags.isNotEmpty()) add("#${item.tags.joinToString(" #")}")
                 add("重要度 ${item.salience}")
                 add(formatMemoryTime(item.createdAt))

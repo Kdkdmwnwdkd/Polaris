@@ -70,7 +70,9 @@ w_good() { echo "  PASS  $*"; gp=$((gp + 1)); }
 
 echo ""
 echo "[W] 接线"
-VM=app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt
+# 2026-12-04：URL / SAF 两个入口搬进 SkillController（VM 只剩一行转发）。
+# 三条限制（白名单 / 8MB / 超时）现在都落在那边，断言跟过去。
+VM=app/src/main/java/com/beichen/polaris/ui/SkillController.kt
 CLIENT="$SRC_CORE/skill/market/MarketClient.kt"
 REPO="$SRC_CORE/skill/SkillImportRepository.kt"
 
@@ -85,8 +87,11 @@ else
 fi
 
 # W2：改走市场那条（协议白名单 + 8MB + 20s/60s 超时）。
-if grep -q 'market.fetchPackage(url)' "$VM"; then
-  w_good "W2 URL 入口走 MarketClient.fetchPackage"
+# 2026-12-04 起这条链分两段：控制器调注入的 `fetchPackage(url)`，注入点（VM 里那一行）
+# 指向 `market.fetchPackage(url)`。两段都要在——只查一半，换实现时就会静默失去限制。
+CHAT_VM=app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt
+if grep -q 'fetchPackage(url)' "$VM" && grep -q 'market.fetchPackage(url)' "$CHAT_VM"; then
+  w_good "W2 URL 入口走 MarketClient.fetchPackage（注入点仍在 VM）"
 else
   w_bad "W2 URL 入口没走 fetchPackage —— 三条限制一条都没生效"
 fi

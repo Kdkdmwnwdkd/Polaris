@@ -39,6 +39,10 @@ private fun assertTrue(msg: String, cond: Boolean) {
     if (!cond) throw AssertionError(msg)
 }
 
+private fun assertEquals(msg: String, expected: String, actual: String) {
+    if (expected != actual) throw AssertionError("$msg（期望 $expected，实际 $actual）")
+}
+
 fun main() {
     println("[D] 审批未通过文案")
 
@@ -159,15 +163,20 @@ fun main() {
         }
     }
 
-    check("D12 归组键自洽：读屏组的键确实是 UI_SCREENSHOT") {
-        assertTrue(
+    check("D12 归组键自洽：读屏分两组，isScreenRead 都认") {
+        // 2026-12-02：ui_tree 从截图组拆出（只读文本 vs 整屏像素）。
+        // 这里同时钉住「两组各自的键没被挪走」与「isScreenRead 不是只认一组」——
+        // 只认一组时，读屏被拒会落进「不是读屏」分支，App 就不再解释「这是授权问题」。
+        assertEquals(
             "ui_tree 的归组变了：${ApprovalGrouping.groupOf("ui_tree")}",
-            ApprovalGrouping.groupOf("ui_tree") == ApprovalGrouping.GROUP_UI_SCREENSHOT
+            ApprovalGrouping.GROUP_UI_READ, ApprovalGrouping.groupOf("ui_tree")
         )
-        assertTrue(
+        assertEquals(
             "ui_screenshot 的归组变了",
-            ApprovalGrouping.groupOf("ui_screenshot") == ApprovalGrouping.GROUP_UI_SCREENSHOT
+            ApprovalGrouping.GROUP_UI_SCREENSHOT, ApprovalGrouping.groupOf("ui_screenshot")
         )
+        assertTrue("ui_tree 被拒必须算读屏", DenyMessage.isScreenRead("ui_tree"))
+        assertTrue("ui_screenshot 被拒必须算读屏", DenyMessage.isScreenRead("ui_screenshot"))
     }
 
     println("\n通过 $passed 条，${failures.size} 失败")

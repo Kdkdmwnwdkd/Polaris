@@ -58,12 +58,16 @@ interface ChatStream {
 interface ChatTurnState {
     val interruptedNotice: StateFlow<String?>
     val truncationNotice: StateFlow<String?>
+
+    /** §11.21.5：本回合花费的一句小票（不值得说时为 null，不显示）。 */
+    val receiptNotice: StateFlow<String?>
     val retryState: StateFlow<RetryState?>
     val pendingApproval: StateFlow<ApprovalRequest?>
     val planPending: StateFlow<PlanBroker.Plan?>
     val askUserPending: StateFlow<AskUserBroker.Question?>
     fun dismissInterruptedNotice()
     fun dismissTruncationNotice()
+    fun dismissReceiptNotice()
 }
 
 /** 回合级命令：发、停、重来、换候选、从某轮删、从某轮重问。 */

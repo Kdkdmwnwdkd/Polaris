@@ -393,7 +393,14 @@ class AgentAccessibilityService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 val pkg = event.packageName?.toString().orEmpty()
-                if (pkg.isNotBlank()) DeviceContextStore.updateForeground(this, pkg)
+                // 输入法也是「窗口」，但它浮在微信上面，不代表用户在看微信。
+                // 不过滤的话，审批日志会把「在微信转账页点的」写成「前台=搜狗输入法」，
+                // 比 `前台=?` 更容易误导排查。规则见 [DeviceContextStore.isImeWindow]。
+                if (pkg.isNotBlank() &&
+                    !DeviceContextStore.isImeWindow(pkg, event.className?.toString())
+                ) {
+                    DeviceContextStore.updateForeground(this, pkg)
+                }
                 // W-7 P1-1：记录最近一次窗口切换时刻——ui_tree 据此判断「刚切换完窗口，
                 // 根节点可能还没跟上」，见 getFreshUiTreeSnapshot / shouldRetryForFreshWindow。
                 lastWindowSwitchAt = Monotonic.nowMs()
@@ -551,11 +558,26 @@ private fun AccessibilityService.ScreenshotResult.toSoftwareBitmap(): Bitmap? =
         nodeCount = 0
         filteredCount = 0
         val arr = buildJsonArray { traverse(root, this) }
-        return UiTreeSnapshot(arr.toString(), nodeCount - filteredCount, filteredCount)
+        return UiTreeSnapshot(
+            json = arr.toString(),
+            kept = nodeCount - filteredCount,
+            filtered = filteredCount,
+            rootPackage = root.packageName?.toString()
+        )
     }
 
-    /** ui_tree 快照：json + 保留节点数 + 被过滤的纯容器节点数。 */
-    data class UiTreeSnapshot(val json: String, val kept: Int, val filtered: Int)
+    /**
+     * ui_tree 快照：json + 保留节点数 + 被过滤的纯容器节点数 + 根节点包名。
+     *
+     * [rootPackage] 是「这屏是谁的」的唯一可靠来源（总表 §7 第 4 条）：拿不到时
+     * （根为空、抓取异常）为 null，调用方按「不知道」处理，不当成自身界面。
+     */
+    data class UiTreeSnapshot(
+        val json: String,
+        val kept: Int,
+        val filtered: Int,
+        val rootPackage: String? = null
+    )
 
     private var nodeCount = 0
     private var filteredCount = 0

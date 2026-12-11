@@ -148,19 +148,29 @@ fun main() {
     // 照着错数字优化，等于上一轮 `refresh` 段的翻版（先疑 refreshGrants，真凶是 refreshLogs）。
     // 所以先在两处切开口径，再谈优化——这组断言锁的就是「切开了」。
     //
-    // 为什么这里是文本断言：ChatViewModel 需要 Android `Application`，在纯 JVM harness 里
-    // 无法实例化。所以本 harness 只验「接线是否存在」，计时器**数得对不对**由
-    // ToolLoadProfilerVerification 用假时钟做行为断言。两者分工明确，不是拿文本断言凑数。
+    // 为什么这里是文本断言：ChatViewModel / SkillController 都需要 Android `Application`，
+    // 在纯 JVM harness 里无法实例化。所以本 harness 只验「接线是否存在」，计时器**数得对不对**
+    // 由 ToolLoadProfilerVerification 用假时钟做行为断言。两者分工明确，不是拿文本断言凑数。
+    //
+    // 2026-12-04：技能装载整块搬进 `ui/SkillController.kt`，两刀也跟着搬过去。
+    // 同时守一条反向的：VM 里不能再打一次 `skills`——两处各打一次，明细里就会出现
+    // 两个同名分段，加起来也不等于总时长，看的人会以为启动变慢了。
     val vm = File("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt").readText()
+    val skillCtl = File("app/src/main/java/com/beichen/polaris/ui/SkillController.kt").readText()
     val registrySrc = File("core/src/main/java/com/beichen/polaris/core/ToolRegistry.kt").readText()
     val markSrc = File("core/src/main/java/com/beichen/polaris/core/StartupMark.kt").readText()
 
-    val fieldsAt = vm.indexOf("startup.mark(\"fields\")")
-    val skillsAt = vm.indexOf("startup.mark(\"skills\")")
+    val fieldsAt = skillCtl.indexOf("startup.mark(\"fields\")")
+    val skillsAt = skillCtl.indexOf("startup.mark(\"skills\")")
     check(
         "字段初始化已从 skills 段切出（fields 必须排在 skills 之前）",
         fieldsAt > 0 && skillsAt > fieldsAt,
         "fields@$fieldsAt skills@$skillsAt"
+    )
+    check(
+        "skills 分段只在技能装载处打一次（VM 里不再重复）",
+        "startup.mark(\"skills\")" !in vm,
+        "ChatViewModel 里仍有 startup.mark(\"skills\")"
     )
     // 3.1 第六批：工具装配搬进了 tools/ToolAssembler（52 个 register + 计时打点）。
     // 断言读装配器——守的是「装配期被切成 preRegistry / registry 两段、且接上了 profiler」，
