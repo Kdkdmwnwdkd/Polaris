@@ -652,6 +652,7 @@ private fun ScreenHost(
                     AppDest.WORKFLOW -> WorkflowScreen(vm)
                     AppDest.LOGS -> LogsScreen(vm)
                     AppDest.MEMORY -> MemoryScreen(vm)
+                    AppDest.PITS -> PitScreen()
                     AppDest.PROMPTS -> PromptLibraryScreen(vm)
                     AppDest.BOOKMARKS -> BookmarkScreen(vm)
                     // W-69：列表状态从 vm 自己收（ScreenHost 拿不到抽屉那份局部状态），

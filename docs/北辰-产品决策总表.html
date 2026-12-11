@@ -64,7 +64,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-11 11:40</p>
+<p class="sub">最后更新 2026-12-11 14:10</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
@@ -4852,9 +4852,50 @@ commit(action = &quot;退款&quot;)
 <p>判据：单测 7 条（PitSite）+ 2 条（PitBook 联动）+ harness 6 条（其中 2 条读<br />
 <code>ToolExecutor.kt</code> 源码，钉「超时不许重算」与「包名必须真的传进 of」）；变异组 <code>pit</code><br />
 新增 4 条（包名不拼 / 文件类也拼 / 脏包名照拼 / 自家界面也记）全部靶向精确。<br />
-还有两半没做：<strong>页面特征</strong>（同一个 App 里「首页的确认」与「支付页的确认」仍是同一个坑，<br />
-需要工具返回的页面标识，今天只在单次调用里拿得到）、以及坑图的用户界面（现在只落盘与预警，<br />
-没有一页能看「我最常踩哪些坑」）。</p>
+还有一半没做：<strong>页面特征</strong>（同一个 App 里「首页的确认」与「支付页的确认」仍是同一个坑，<br />
+需要工具返回的页面标识，今天只在单次调用里拿得到）。</p>
+<p><strong>已做（2026-12-11）：补上用户界面——「我常踩哪些坑」终于看得见了。</strong></p>
+<p>坑图从 12-09 起就在记，但一次也没露过脸：记录只落在 <code>files/pits/pits.json</code>，唯一<br />
+出现的地方是熔断时那句预警。<strong>数据攒了却没人看得见，等于学会了但不说</strong>——这跟成本小票<br />
+（§11.21.5）是同一个毛病，只是那边连话都说错，这边连话都没说。</p>
+<p>新页在「设置 → 数据 → 踩过的坑」。<code>core/pit/PitDigest.kt</code> 负责人话翻译，<code>ui/PitScreen.kt</code><br />
+负责排版，<code>app/pit/PitStore.kt</code> 负责单例。四条口径，每条都对应一种「不报错、只是读着不对」的坏法：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>按应用分组</strong>，组内按次数降序</td>
+<td>平铺成一张跨应用大榜，用户点不进去，也不知道该去哪修</td>
+</tr>
+<tr>
+<td><strong>「通用」组永远排最后</strong></td>
+<td>99 次的 <code>write_file</code> 顶到最前，而它归不到任何应用，第一屏全是废信息</td>
+</tr>
+<tr>
+<td><strong>不显示原始 code</strong>，翻译成「没找到那个按钮」；但<strong>未知码原样露出</strong></td>
+<td>统一成「出错了」，不同故障看起来像同一个问题，用户没法判断要不要管</td>
+</tr>
+<tr>
+<td><strong>坐标说成「屏幕上的某个位置」</strong></td>
+<td>「点了「@500,1200」」——既看不懂，也不知道那是哪个按钮</td>
+</tr>
+</tbody>
+</table></div>
+<p>还有一条是<strong>结构性</strong>的，跟措辞无关：页面与对话页必须共用同一个 <code>PitBook</code> 实例。<br />
+各自 new 一个就是「整表读入内存 + 每次改动整表写盘」的两份快照，用户点了「忘掉」，<br />
+下一次记坑时对话页那份把它整表写回——<strong>清了没用，而且不报错</strong>。所以有了 <code>PitStore</code><br />
+单例，harness 里两条读源码的判据钉死「页面不许自己 new」「对话页也必须走单例」。</p>
+<p>判据：单测 12 条（<code>PitDigestTest</code>）+ harness 11 条（其中 3 条读源码：单例、路由分支、<br />
+设置页入口——「页面写了但进不去」也是这个项目反复出现的坏法）；变异组 <code>pitdig</code> 6 条<br />
+（通用组插队 / 未知原因吞掉 / 坐标原话 / 小时当天换算 / 未知应用 / 徽章门槛脱钩）<br />
+全部靶向精确，每条只红 1 条。harness 基线 188 → 189。</p>
+<p>第一次跑全量时 <code>run-appgraph-verification.sh</code> 的 B4 直接红：「漏登记：['PitStore']」——<br />
+新增一个全局通道，没有人会记得去 grep，这正是那份清单存在的理由。</p>
 <h4>11.21.3 沉默的默认值：把一部分"事前问"换成"事后撤"</h4>
 <p>手机上的弹窗有个死循环：<strong>问得越多，人越无脑点是；人越无脑点是，问得越没用。</strong></p>
 <p>反方向的一条：对<strong>确定可逆</strong>的动作，不问，直接做，但给一个真的能按的撤销气泡。</p>
@@ -5250,7 +5291,8 @@ harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住状�
   没验的计划不会提交给用户；风险清单按文案判，写在计划卡片的步骤行上。</li>
 <li>坑地图要攒，越早开越好，但可以先只记不查。<br />
   （2026-12-09：位置与频率已落地，预警接在熔断文案上。2026-12-11：位置键补上包名，<br />
-  两个 App 的「确认」不再并成一个坑；仍缺页面特征。）</li>
+  两个 App 的「确认」不再并成一个坑；同日补上用户界面「设置 → 踩过的坑」，按应用分组、<br />
+  按次数降序、可一键清空。仍缺页面特征。）</li>
 <li><strong>后果预演已落地（2026-12-09）</strong>：<code>core/effects/Effects.kt</code> 的规则表 + <code>PlanTool</code> 卡片行 + <code>ApprovalPreview</code> 审批正文。仍缺两半：依赖图没有「观察积累」，键里没有包名（与坑图同一个数据源问题）。</li>
 <li><strong>事后撤已落地（2026-12-10）</strong>：<code>core/undo/UndoWindow.kt</code> 的 15 秒窗口 + <code>UndoEligible</code> 的<br />
   资格判定，接在编辑器的保存与删除上（顺手补上「编辑器保存以前不产生备份」这个洞）。<br />
@@ -5549,7 +5591,7 @@ harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住状�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>188 个 runner 全跑到，PASS=187 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-11 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>73 个文件 / 894 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>189 个 runner 全跑到，PASS=188 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-11 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>74 个文件 / 905 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -6017,7 +6059,8 @@ harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住状�
 </tbody>
 </table></div>
 <p>| 2026-12-10 | <strong>§11.21.6 记忆所有权：补上「标永远别忘」</strong>。看/改/导出早就在记忆页（图谱与列表、详情、编辑、忘掉、清空、导出 Markdown），唯独 <code>pinned</code> 只有数据层有——它从 §11.5 起就参与三条规则（不进衰减、不被淘汰、冲突不覆盖），但<strong>只有写入那一刻能钉</strong>，用户看着一条早就存在的记忆，界面上没有任何入口把它钉上，等于没有。补 <code>MemoryStore.setPinned(id, pinned)</code> + 详情卡「永远别忘 / 取消置顶」。三处语义刻意钉死：钉住<strong>不复活</strong>已失效条目（用户要的是「别再拿它回答」，不是「重新用它」）；重复钉同一边不改 <code>updatedAt</code>（否则点两下它跳到列表最前，用户看到「我没改，它却动了」）；不存在的 id 必须返回 false（否则界面不提示不刷新，用户以为钉住了，淘汰时照样消失）。7 条单测 + 6 条 harness（走真实临时目录，验「重开仍钉着」而不是「内存里是 true」），<code>mempin</code> 组五条变异全捕获；harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住筛选、钉住条目的冲突提示 |<br />
-| 2026-12-11 | <strong>§11.21.2 坑地图补上包名：两个 App 的「确认」不再是同一个坑</strong>。上一轮留下的「已知局限」是键里没有包名——数据源其实早就有了（<code>DeviceContextStore.foregroundPackageFresh()</code>，带 60 秒新鲜度），缺的是接进 <code>PitSite.of</code>。现在碰屏工具的键变成 <code>com.tencent.mm/ui_tap#确认</code>，四条口径钉死：只拼 <code>ui_*</code>（写文件与前台无关；<code>app_launch</code> 失败时前台还是启动前那个应用，拼上去等于记到别人家）；只用新鲜包名（旧包名配新失败会让坑长在用户早已离开的 App 上）；脏包名当没有（两段点分、≤128、无空白——窗口事件可能拿到类名或换行）；自家包名不记（前台是北辰自己时点到的是我们的按钮）。<strong>两处时序陷阱只能靠判据钉</strong>：① 超时路径必须复用调用发起时的 site——写工具预算 600 秒，等回来用户早切走了，重算会把「微信里点确认超时」记成「淘宝里点确认超时」；② 查询绝不跨 App 回退——带包名查不到时不拿别的 App 或升级前无包名老键顶账，预警宁可不响也不能指错门牌。代价写在明处：升级前攒的坑没有包名，拿到包名之后查不到，等于重新攒（那些记录无法归属到任何 App）；拿不到包名时仍按老键查。7 条 PitSite 单测 + 2 条 PitBook 联动 + 6 条 harness（其中 2 条读源码：<code>ToolExecutor.kt</code> 钉「超时不许重算」与「包名必须真传进 of」，<code>ChatViewModel.kt</code> 钉装配点真的接了新鲜包名与自家过滤），<code>pit</code> 组新增四条变异全捕获（9/9）。<strong>未做</strong>：页面特征（同一 App 里首页与支付页的「确认」仍是同一个坑）、坑图的用户界面 |</p>
+| 2026-12-11 | <strong>§11.21.2 坑地图补上包名：两个 App 的「确认」不再是同一个坑</strong>。上一轮留下的「已知局限」是键里没有包名——数据源其实早就有了（<code>DeviceContextStore.foregroundPackageFresh()</code>，带 60 秒新鲜度），缺的是接进 <code>PitSite.of</code>。现在碰屏工具的键变成 <code>com.tencent.mm/ui_tap#确认</code>，四条口径钉死：只拼 <code>ui_*</code>（写文件与前台无关；<code>app_launch</code> 失败时前台还是启动前那个应用，拼上去等于记到别人家）；只用新鲜包名（旧包名配新失败会让坑长在用户早已离开的 App 上）；脏包名当没有（两段点分、≤128、无空白——窗口事件可能拿到类名或换行）；自家包名不记（前台是北辰自己时点到的是我们的按钮）。<strong>两处时序陷阱只能靠判据钉</strong>：① 超时路径必须复用调用发起时的 site——写工具预算 600 秒，等回来用户早切走了，重算会把「微信里点确认超时」记成「淘宝里点确认超时」；② 查询绝不跨 App 回退——带包名查不到时不拿别的 App 或升级前无包名老键顶账，预警宁可不响也不能指错门牌。代价写在明处：升级前攒的坑没有包名，拿到包名之后查不到，等于重新攒（那些记录无法归属到任何 App）；拿不到包名时仍按老键查。7 条 PitSite 单测 + 2 条 PitBook 联动 + 6 条 harness（其中 2 条读源码：<code>ToolExecutor.kt</code> 钉「超时不许重算」与「包名必须真传进 of」，<code>ChatViewModel.kt</code> 钉装配点真的接了新鲜包名与自家过滤），<code>pit</code> 组新增四条变异全捕获（9/9）。<strong>未做</strong>：页面特征（同一 App 里首页与支付页的「确认」仍是同一个坑）、坑图的用户界面 |<br />
+| 2026-12-11 | <strong>§11.21.2 后半：坑图终于有一页能看——「我常踩哪些坑」</strong>。上一条记的「未做：坑图的用户界面」补上了。坑图从 12-09 起一直在记，但一次也没露过脸：唯一出现的地方是熔断时那句预警。<strong>数据攒了却没人看得见，等于学会了但不说</strong>——和成本小票是同一个毛病（那边是话说错了，这边是话都没说）。新页在「设置 → 数据 → 踩过的坑」：<code>core/pit/PitDigest.kt</code> 负责人话翻译（纯函数），<code>ui/PitScreen.kt</code> 管排版，<code>app/pit/PitStore.kt</code> 管单例。四条口径各对应一种「不报错、只是读着不对」的坏法：<strong>按应用分组</strong>（平铺成跨应用大榜，用户点不进去也不知去哪修）/ <strong>「通用」组永远最后</strong>（99 次的 <code>write_file</code> 顶到最前，而它归不到任何 App，第一屏全是废信息）/ <strong>不显示原始 code 但要翻译</strong>，未知码<strong>原样露出</strong>（统一成「出错了」，不同故障看起来像同一个问题）/ <strong>坐标说成「屏幕上的某个位置」</strong>（「点了「@500,1200」」看不懂）。还有一条结构性的：页面与对话页必须共用同一个 <code>PitBook</code>——各自 new 就是两份「整表读入 + 整表写回」的快照，用户点「忘掉」后，下一次记坑又被对话页那份写回，<strong>清了没用且不报错</strong>；<code>PitStore</code> 单例 + 两条读源码的 harness 钉死。12 条单测 + 11 条 harness（3 条读源码：单例、路由分支、设置页入口——「页面写了但进不去」本项目已犯过几次），<code>pitdig</code> 组 6 条变异全捕获且每条只红 1 条；harness 基线 188 → 189。<strong>未做</strong>：页面特征（同一 App 里首页与支付页的「确认」仍是同一个坑，要工具返回页面标识） |</p>
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
 | 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />

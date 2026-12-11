@@ -188,6 +188,19 @@ GROUPS = {
             "com.beichen.polaris.core.pit.PitBookSiteTest",
         ],
     },
+    # 坑图人话层（§11.21.2 后半，2026-12-11）。零 Android 组：PitDigest 只依赖
+    # PitBook.WARN_HITS。它守的是「界面上读起来对不对」——坏法全是「不报错、只是
+    # 读着别扭或读不懂」：把内部 code 印给用户、把坐标原样念出来、把两个应用并成一组、
+    # 把「3 天前」说成负数。这类缺陷连编都编得过，只能靠措辞断言钉住。
+    "pitdig": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitDigestTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.pit.PitDigestTest"],
+    },
     # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
     # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
     # 与审批/存储无关，单独成组每条变异不到两秒。
@@ -1867,6 +1880,62 @@ MUTATIONS = [
         "old": "        return if (p == ownPackage.trim()) \"\" else p",
         "new": "        return p",
         "expect": ["自家包名先被抹掉"],
+    },
+    # ---------------- 坑图人话层（§11.21.2 后半，2026-12-11） ----------------
+    {
+        # 通用组不再强制排最后：次数最高的那条无主记录会顶到最前，
+        # 用户点进去发现「不知道是哪个 App」，这一页的第一屏就成了废信息。
+        "id": "PD1 通用组插到最前",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "            compareBy<PitGroup> { it.appKey.isEmpty() } // false(0) 在前，通用(true=1) 在后",
+        "new": "            compareBy<PitGroup> { false }",
+        "expect": ["通用组永远排最后"],
+    },
+    {
+        # 未知 code 统一成「原因不明」：不同故障看起来像同一个问题，用户没法判断要不要管。
+        "id": "PD2 未知原因吞成「原因不明」",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "        else -> code.ifBlank { \"原因不明\" }",
+        "new": "        else -> \"原因不明\"",
+        "expect": ["结果码翻成人话"],
+    },
+    {
+        # 坐标原样念出来：「点了「@500,1200」」——用户既看不懂，也不知道那是什么。
+        "id": "PD3 坐标原样念给用户",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "        anchor.startsWith(\"@\") && ',' in anchor -> \"屏幕上的某个位置\"",
+        "new": "        anchor.startsWith(\"@\") && ',' in anchor -> \"「$anchor」\"",
+        "expect": ["没有文案的锚点"],
+    },
+    {
+        # 天/小时换算系数写错：72 小时说成「6 天前」，一切都不报错，只是时间全错。
+        "id": "PD4 小时换天算错（12 小时当一天）",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "        val day = hour / 24",
+        "new": "        val day = hour / 12",
+        "expect": ["多久以前"],
+    },
+    {
+        # 查不到应用名写「未知应用」：三组全叫同一个名字，等于没分组。
+        "id": "PD5 查不到应用名就说「未知应用」",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "                appLabel = if (pkg.isEmpty()) GENERIC_LABEL else appName(pkg) ?: pkg,",
+        "new": "                appLabel = if (pkg.isEmpty()) GENERIC_LABEL else appName(pkg) ?: \"未知应用\",",
+        "expect": ["查不到应用名就显示包名"],
+    },
+    {
+        # 「会提醒」的门槛与预警门槛脱钩：界面标着会提醒，实际第 3 次并不提醒。
+        "id": "PD6 徽章门槛比预警多一次",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "                        warns = p.hits >= PitBook.WARN_HITS",
+        "new": "                        warns = p.hits > PitBook.WARN_HITS",
+        "expect": ["到 3 次才标"],
     },
     # ---------------- 执行期守门（§11.21.1 第二段，2026-12-09） ----------------
     {

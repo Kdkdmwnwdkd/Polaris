@@ -26,7 +26,7 @@ import com.beichen.polaris.core.runtime.AgentLoopFactory
 import com.beichen.polaris.core.runtime.AgentRuntime
 import com.beichen.polaris.core.runtime.RunSource
 import com.beichen.polaris.core.runtime.RuntimeSessions
-import com.beichen.polaris.core.pit.PitBook
+import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.agent.TurnObservers
 import com.beichen.polaris.core.agent.HistoryCompactor
@@ -1571,7 +1571,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         seams = productionSeams(toolGuards = listOf(egressGuard)),
         // R1：回合日志——崩溃恢复的唯一依据。原来 checkpoint 恒为 null（四个断点全是空调用），
         // 进程在「工具已执行、结果未落盘」时被杀，重进会重放写操作。
-        journal = turnJournal, pits = PitBook(File(app.filesDir, "pits/pits.json")),
+        journal = turnJournal, pits = PitStore.of(app.filesDir),
         // §11.21.2：坑图位置键用「新鲜」前台包名（旧名会把坑记到用户已离开的 App），自家界面不算坑。
         foregroundPackage = { PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName) },
         // L9：每轮运行都把当前记忆摘要注入系统提示

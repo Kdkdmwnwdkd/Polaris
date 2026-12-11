@@ -15,6 +15,7 @@ import com.beichen.polaris.browser.BrowserHost
 import com.beichen.polaris.mcp.McpHostRuntime
 import com.beichen.polaris.pet.PetConversation
 import com.beichen.polaris.pet.PetState
+import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.CompletionNotifier
 import com.beichen.polaris.core.CrashLogger
@@ -325,6 +326,16 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.workspace",
                 link = "Agent 工作区根目录（含老目录一次性迁移标记）",
                 reset = { WorkspaceStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "PitStore",
+                packageName = "com.beichen.polaris.pit",
+                link = "坑图（对话页记失败位置、设置页展示与清空）。两处必须看到同一份内存快照：" +
+                    "PitBook 是「整表读入 + 整表写回」，两个实例时用户点了「忘掉」，下一次记坑" +
+                    "会把旧表整份写回——清了没用，且不报错",
+                reset = { PitStore.reset() }
             )
         )
         add(
