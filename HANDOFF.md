@@ -538,6 +538,11 @@ com.taobao.taobao/ui_tap#确认
 要工具返回页面标识，而 `ToolExecutor` 只在单次调用里拿得到结果，属数据源问题；
 ② 坑图的用户界面——现在只有落盘与拦截文案里的预警，没有一页能看「我最常踩哪些坑」。
 
+**环境（非代码）**：沙箱恢复后 `GIT_SSL_CAINFO` 指着的 `/etc/zeroproxy-tls/ca-bundle.pem`
+不见了，`git push` 直接报 CA 错。换 `/tmp/ca-bundle.pem` 即可（同源、已存在），
+另一套 `/certs/ca/cert.pem` 会报 `certificate verification failed`。已记进
+`docs/ops/沙箱网络与GitHub通道说明.md` 坑 20。
+
 **下一步**：**真机手测**——按 `docs/qa/真机矩阵-v1.md` 的
 **I1–I3**（桌宠审批卡，2026-11-18 新增，最优先）→ **H5**（锁屏拦截）→ P11/P12/P13/P14
 里带保留的那几条。代码层面已闭环；**唤醒词仍然建议不做**（spec §12.1 的账：
