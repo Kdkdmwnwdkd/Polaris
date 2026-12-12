@@ -22,8 +22,12 @@ package com.beichen.polaris.core.pit
  */
 object PitDigest {
 
-    /** 一个位置键拆出来的三段。键里没有应用时 [pkg] 为空串。 */
-    data class Site(val pkg: String, val tool: String, val anchor: String)
+    /**
+     * 一个位置键拆出来的四段。键里没有应用时 [pkg] 为空串，没有页面证据时 [page] 为空串。
+     *
+     * [page] 不带 `a:` 前缀（那是键里的分隔标记，不该给用户看）。
+     */
+    data class Site(val pkg: String, val tool: String, val anchor: String, val page: String = "")
 
     /** 界面上的一行。 */
     data class PitLine(
@@ -55,19 +59,47 @@ object PitDigest {
     /**
      * 拆分位置键。
      *
-     * 格式由 [PitSite.of] 保证：`pkg/tool#anchor` 或 `tool#anchor`。
+     * 格式由 [PitSite.of] 保证，三种形态都认：
+     *
+     * ```
+     * pkg/page/tool#anchor     ← 带页面
+     * pkg/tool#anchor          ← 加页面段之前攒的
+     * tool#anchor              ← 没有前台证据
+     * ```
+     *
+     * **不能只按第一个 `/` 切**：那样页面段会被当成工具名的一部分，界面上显示成
+     * 「点了「确认」」的工具叫 `a:Pay/ui_tap`——不报错，只是每一行都读不懂。
+     *
      * 解析失败一律当「通用 + 整个键就是工具名」，不抛异常——键来自磁盘，
      * 老版本写下的格式可能与现在不同，读不了就原样展示，不能因此让整页打不开。
      */
     fun site(key: String): Site {
-        val slash = key.indexOf('/')
-        val pkg = if (slash > 0) key.substring(0, slash) else ""
-        val rest = if (slash > 0) key.substring(slash + 1) else key
+        var rest = key
+        var pkg = ""
+        var page = ""
+        val first = rest.indexOf('/')
+        if (first > 0) {
+            val head = rest.substring(0, first)
+            // 只认「合法包名」：锚点文案里可能出现斜杠（「转账/收款」），
+            // 无条件切会把 `ui_tap#转账/收款` 切成两段。
+            if (PitSite.isPackage(head)) {
+                pkg = head
+                rest = rest.substring(first + 1)
+            }
+        }
+        val second = rest.indexOf('/')
+        if (second > 0) {
+            val head = rest.substring(0, second)
+            if (PitPage.isPage(head)) {
+                page = head.removePrefix(PitPage.PREFIX)
+                rest = rest.substring(second + 1)
+            }
+        }
         val hash = rest.indexOf('#')
         return if (hash < 0) {
-            Site(pkg, rest, "")
+            Site(pkg, rest, "", page)
         } else {
-            Site(pkg, rest.substring(0, hash), rest.substring(hash + 1))
+            Site(pkg, rest.substring(0, hash), rest.substring(hash + 1), page)
         }
     }
 
@@ -177,7 +209,13 @@ object PitDigest {
                     val s = site(p.key)
                     // 键损坏时 site.tool 可能为空，退回记录里的 tool 字段（PitBook 一直有存）
                     PitLine(
-                        title = action(s.tool.ifEmpty { p.tool }, s.anchor),
+                        // 同一 App 里两页的「确认」现在是两条记录。不标页面的话，
+                        // 用户看到两行一模一样的「点了「确认」」，会以为是重复。
+                        title = if (s.page.isEmpty()) {
+                            action(s.tool.ifEmpty { p.tool }, s.anchor)
+                        } else {
+                            "「${s.page}」页 · " + action(s.tool.ifEmpty { p.tool }, s.anchor)
+                        },
                         reason = reason(p.code),
                         hits = p.hits,
                         lastAt = p.lastAt,

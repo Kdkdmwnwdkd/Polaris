@@ -134,6 +134,12 @@ object AgentLoopFactory {
          * 否则会把坑记到用户早已离开的 App 名下。
          */
         foregroundPackage: () -> String = { "" },
+        /**
+         * 坑图位置键里的页面类名（§11.21.2）。默认空串 = 不拼页面段。
+         *
+         * app 层注入 `DeviceContextStore.foregroundClassFresh()`——与包名同一条新鲜度。
+         */
+        foregroundPage: () -> String = { "" },
     ): AgentLoop {
         // 事件闸门必须先于 loop 存在：RealAgentLoop 的 onEvent 是构造参数，
         // 而闸门要用「send 期间才存在的租约」做判断——所以闸门是共享的可变单元，
@@ -179,6 +185,7 @@ object AgentLoopFactory {
             turnBudgetMs = limits.deadlineMs,
             pits = pits,
             foregroundPackage = foregroundPackage,
+            foregroundPage = foregroundPage,
         )
         return RuntimeBoundAgentLoop(delegate, runtime, gate, session, source)
     }

@@ -270,7 +270,9 @@ class RealAgentLoop(
     private val turnBudgetMs: Long = LoopDefaults.TURN_BUDGET_MS,
     /** 坑图（§11.21.2）：失败位置表（null = 不记）+ 位置键的前台包名（空串 = 不拼）；**绝不回流熔断**。 */
     private val pits: com.beichen.polaris.core.pit.PitBook? = null,
-    private val foregroundPackage: () -> String = { "" }
+    private val foregroundPackage: () -> String = { "" },
+    /** 坑图页面段（§11.21.2）：Activity 类名；空串 = 不拼。与包名同源同新鲜度。见 `PitPage`。 */
+    private val foregroundPage: () -> String = { "" }
 ) : AgentLoop {
 
     /**
@@ -1114,8 +1116,7 @@ class RealAgentLoop(
     private fun isRetryable(e: Throwable, profile: RetryProfile): Boolean = when (e) {
         // R2：一次调用超时说明连接已挂死，重试只会把 300 秒再等一遍（×4 = 20 分钟）。
         is LlmCallTimeoutException -> false
-        // 本地推理失败是确定性的：同一段 prompt + 同一个 native 库，重试只是再失败一次。
-        // 走退避重试会让用户干等 3s+10s 才看到一句「出错了」。
+        // 本地推理失败是确定性的（同 prompt + 同 native 库）：重试只会再失败一次，走退避会让用户干等 3s+10s 才看到「出错了」。
         is com.beichen.polaris.core.llm.local.LocalInferenceException -> false
         is LlmHttpException -> {
             val verdict = ErrorNormalizer.classify(e.code, e.serverBody)
@@ -1158,8 +1159,8 @@ class RealAgentLoop(
             maxResultChars = ContextBudget.toolResultLimitChars(llmProvider().providerId, contextBudgetTokens),
             // R1：把「越过执行边界」的记账点交给执行器——放在审批之后，见 beforeEffect 注释
             beforeEffect = { call -> turn?.toolDispatched(step, call.id) ?: true },
-            // fullRegistry：区分「工具不存在」与「存在但分组未启用」；foregroundPackage：坑图位置键（§11.21.2）
-            fullRegistry = registry, foregroundPackage = foregroundPackage,
+            // fullRegistry：区分「工具不存在」与「存在但分组未启用」；foreground*：坑图位置键（§11.21.2）
+            fullRegistry = registry, foregroundPackage = foregroundPackage, foregroundPage = foregroundPage,
             turnRemainingMs = turnDeadlineMs?.let { d -> { (d - Monotonic.nowMs()).coerceAtLeast(0L) } }
         )
 
@@ -1222,8 +1223,7 @@ class RealAgentLoop(
      * 已经不给的提示（否则模型会调不存在的工具）。
      */
     private fun buildSystemPrompt(tools: List<AgentTool>): Prompt {
-        // 分段决策（哪段归哪一档、什么时候才拼）在 SystemPromptPlan，那里有断言守着
-        // 「只改记忆不得让稳定前缀失效」这条不变量。这里只负责取数据与打日志。
+        // 分段决策在 SystemPromptPlan（那里有断言守「只改记忆不得让稳定前缀失效」）；这里只负责取数据与打日志。
         val summary = memoryProvider?.let { runCatching { it() }.getOrDefault("") }
         val prompt = SystemPromptPlan.assemble(
             identity = systemPrompt,

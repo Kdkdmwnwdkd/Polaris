@@ -11,7 +11,10 @@
  */
 import com.beichen.polaris.core.FailureGuard
 import com.beichen.polaris.core.GuardVerdict
+import com.beichen.polaris.core.pit.Pit
 import com.beichen.polaris.core.pit.PitBook
+import com.beichen.polaris.core.pit.PitDigest
+import com.beichen.polaris.core.pit.PitPage
 import com.beichen.polaris.core.pit.PitSite
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -390,11 +393,18 @@ fun main() {
         assertEquals("别家照常", "com.tencent.mm", PitSite.withoutOwner("com.tencent.mm", "com.beichen.polaris"))
     }
 
-    check("超时路径不重算位置键：包名必须是调用发起时那个") {
+    check("超时路径不重算位置键：包名与页面必须是调用发起时那一份") {
         val src = File("core/src/main/java/com/beichen/polaris/core/agent/ToolExecutor.kt").readText()
+        val at = src.indexOf("val site = PitSite.of(")
+        assertTrue("执行器必须算位置键", at >= 0)
+        val window = src.substring(at, minOf(at + 240, src.length))
         assertTrue(
             "执行器必须把前台包名传给 PitSite.of——加了参数却不用，等于没改",
-            "PitSite.of(call.name, call.arguments, foregroundPackage())" in src
+            "foregroundPackage()" in window
+        )
+        assertTrue(
+            "页面段同理：算了页面却不传，等于还是 App 级",
+            "foregroundPage()" in window
         )
         val start = src.indexOf("private fun timeoutOutcome(")
         assertTrue("找不到 timeoutOutcome", start >= 0)
@@ -409,7 +419,7 @@ fun main() {
         )
     }
 
-    check("装配点真的接上了：新鲜前台包名 + 自家过滤") {
+    check("装配点真的接上了：新鲜前台包名 + 自家过滤 + 页面类名") {
         // 这一条只能看源码：`ChatViewModel` 是唯一生产装配点，漏接的后果是坑图静默退回
         // 「跨 App 并坑」——不报错、不崩溃，只是预警又开始指错门牌。
         val wiring = File("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt").readText()
@@ -417,6 +427,155 @@ fun main() {
             "必须注入「新鲜」包名并过滤自家界面",
             "PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)" in wiring
         )
+        assertTrue(
+            "页面类名必须走同一条新鲜度（foregroundClassFresh），不能读裸字段",
+            "foregroundPage = { DeviceContextStore.foregroundClassFresh() }" in wiring
+        )
+        // 事件侧：类名真的从窗口事件传到 store。断在 store 里、事件不传，页面段永远是空。
+        val svc = File("app/src/main/java/com/beichen/polaris/automation/AgentAccessibilityService.kt").readText()
+        assertTrue(
+            "无障碍事件必须把 className 传给 updateForeground",
+            "event.className?.toString().orEmpty()" in svc
+        )
+    }
+
+    // ---------- 页面特征：同一个 App 的两页不是同一个坑（2026-12-12） ----------
+    check("同一 App 两页的同名按钮是两个坑，hits 各自累加") {
+        val d = tmpDir("page")
+        val book = PitBook(File(d, "pits.json"))
+        val guard = FailureGuard(book)
+        val home = PitSite.of("ui_tap", confirm(), "com.tencent.mm", "com.tencent.mm.ui.LauncherUI")
+        val pay = PitSite.of("ui_tap", confirm(), "com.tencent.mm", "com.tencent.mm.plugin.wallet.PayActivity")
+        assertEquals("键形态", "com.tencent.mm/a:LauncherUI/ui_tap#确认", home)
+        assertTrue("两页不能是同一个键", home != pay)
+        repeat(2) { i ->
+            guard.onExecuted("h-$i", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = home)
+        }
+        repeat(4) { i ->
+            guard.onExecuted("p-$i", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = pay)
+        }
+        assertEquals("必须是两条坑", 2, book.size())
+        assertEquals("首页 2 次", 2, book.pitAt(home)?.hits)
+        assertEquals("支付页 4 次", 4, book.pitAt(pay)?.hits)
+        d.deleteRecursively()
+    }
+
+    check("升级不失忆：页面级还没记录时，退回 App 级的老账并说明精度") {
+        val d = tmpDir("pagefall")
+        val book = PitBook(File(d, "pits.json"))
+        val guard = FailureGuard(book)
+        val appLevel = PitSite.of("ui_tap", confirm(), "com.tencent.mm")
+        repeat(5) { book.record("ui_tap", appLevel, "click_not_found", "确认") }
+
+        // 本轮两次失败只记在本轮指纹上（site 传空），模拟「页面级记录还没写下」的那一刻：
+        // 升级后第一次在同一按钮上出事，用户不该看到一个空坑图。
+        repeat(2) {
+            guard.onExecuted("cur", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = "")
+        }
+        val pageLevel = PitSite.of("ui_tap", confirm(), "com.tencent.mm", "com.tencent.mm.plugin.wallet.PayActivity")
+        val hint = (guard.check("cur", false, site = pageLevel) as GuardVerdict.Blocked).hint
+        assertTrue("必须看到 App 级的 5 次，实际：$hint", "历史累计失败 5 次" in hint)
+        assertTrue("必须说清这是 App 级记录，实际：$hint", "不区分页面" in hint)
+        d.deleteRecursively()
+    }
+
+    check("页面级一旦有记录就以页面级为准：不拿整个 App 的总数夸大") {
+        val d = tmpDir("pageprecise")
+        val book = PitBook(File(d, "pits.json"))
+        val guard = FailureGuard(book)
+        val appLevel = PitSite.of("ui_tap", confirm(), "com.tencent.mm")
+        repeat(9) { book.record("ui_tap", appLevel, "click_not_found", "确认") }
+        val pageLevel = PitSite.of("ui_tap", confirm(), "com.tencent.mm", "com.tencent.mm.plugin.wallet.PayActivity")
+        repeat(2) {
+            guard.onExecuted("cur", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = pageLevel)
+        }
+        val hint = (guard.check("cur", false, site = pageLevel) as GuardVerdict.Blocked).hint
+        assertTrue("本页 2 次，就该说 2 次，实际：$hint", "历史累计失败 2 次" in hint)
+        assertTrue("不能把别的页面的 9 次算到这一页，实际：$hint", "9 次" !in hint)
+        d.deleteRecursively()
+    }
+
+    check("回退不跨 App：A 的页面查不到，也不能去查 B 的 App 级") {
+        val d = tmpDir("pagecross")
+        val book = PitBook(File(d, "pits.json"))
+        val guard = FailureGuard(book)
+        repeat(5) { book.record("ui_tap", PitSite.of("ui_tap", confirm(), "com.taobao.taobao"), "click_not_found", "确认") }
+        val wxPage = PitSite.of("ui_tap", confirm(), "com.tencent.mm", "com.tencent.mm.ui.LauncherUI")
+        repeat(2) {
+            guard.onExecuted("cur", failed = true, tool = "ui_tap", code = "click_not_found", sample = "确认", site = wxPage)
+        }
+        val hint = (guard.check("cur", false, site = wxPage) as GuardVerdict.Blocked).hint
+        assertTrue("只能是微信自己的 2 次，实际：$hint", "历史累计失败 2 次" in hint)
+        d.deleteRecursively()
+    }
+
+    check("回退链只往粗走：页面 → App → 无 App，绝不加一段") {
+        val page = PitSite.of("ui_tap", confirm(), "com.tencent.mm", "com.tencent.mm.plugin.wallet.PayActivity")
+        val chain = PitSite.ancestors(page)
+        assertEquals("三级", 3, chain.size)
+        assertEquals("原键在最前", page, chain[0])
+        assertEquals("第二级是 App 级", "com.tencent.mm/ui_tap#确认", chain[1])
+        assertEquals("第三级是老键", "ui_tap#确认", chain[2])
+        assertEquals("App 级只有两级", 2, PitSite.ancestors("com.tencent.mm/ui_tap#确认").size)
+        assertEquals("老键只有一级", 1, PitSite.ancestors("ui_tap#确认").size)
+        assertEquals("空键不产生候选", 0, PitSite.ancestors("").size)
+    }
+
+    check("锚点里的斜杠不被当成页面段（「转账/收款」不是页面）") {
+        val key = "com.tencent.mm/ui_tap#转账/收款"
+        val chain = PitSite.ancestors(key)
+        assertEquals("只有两级：它本来就没有页面段", 2, chain.size)
+        assertEquals("不能把后半截当工具", "ui_tap#转账/收款", chain[1])
+        assertEquals("解析器同样不能切错", "ui_tap", PitDigest.site(key).tool)
+        assertEquals("锚点完整保留", "转账/收款", PitDigest.site(key).anchor)
+    }
+
+    check("没有包名就不拼页面：同名 Activity 跨 App 不合并") {
+        val a = confirm()
+        assertEquals("无包名时与上一版逐字相同", "ui_tap#确认", PitSite.of("ui_tap", a, "", "com.x.ui.ChatActivity"))
+        assertEquals("脏包名同理", "ui_tap#确认", PitSite.of("ui_tap", a, "android", "com.x.ui.ChatActivity"))
+        assertEquals("写文件与页面无关", PitSite.of("write_file", a, "com.x", "com.x.ui.ChatActivity"), PitSite.of("write_file", a, "com.x"))
+    }
+
+    check("通用名不当页面：MainActivity 让键退回 App 级，而不是造一个假分组") {
+        assertEquals("空", "", PitPage.of(""))
+        assertEquals("空类名", "", PitPage.of("  "))
+        assertEquals("通用名", "", PitPage.of("com.taobao.tao.TBMainActivity"))
+        assertEquals("通用名（裸）", "", PitPage.of("MainActivity"))
+        assertEquals("对话框也通用", "", PitPage.of("com.x.ui.ConfirmDialog"))
+        assertEquals("系统容器", "", PitPage.of("android.widget.FrameLayout"))
+        assertEquals("真页面照常", "a:Pay", PitPage.of("com.tencent.mm.plugin.wallet.PayActivity"))
+        assertEquals("内部类只看外层", "a:ChattingUI", PitPage.of("com.tencent.mm.ui.ChattingUI\$1"))
+        assertEquals("去后缀后与简名归一", PitPage.of("com.x.Pay"), PitPage.of("com.x.PayActivity"))
+        assertEquals("脏值不认", "", PitPage.of("com.x" + Char(10) + "ui_tap#确认"))
+    }
+
+    check("界面能读懂页面键：tool/page 拆对，标题带上页面") {
+        val key = "com.tencent.mm/a:Pay/ui_tap#确认"
+        val site = PitDigest.site(key)
+        assertEquals("包名", "com.tencent.mm", site.pkg)
+        assertEquals("工具名不能把页面段吞进去", "ui_tap", site.tool)
+        assertEquals("锚点", "确认", site.anchor)
+        assertEquals("页面（不带 a: 前缀）", "Pay", site.page)
+        val pit = Pit(key = key, tool = "ui_tap", code = "click_not_found", sample = "确认", hits = 3, firstAt = 0, lastAt = 0)
+        val group = PitDigest.group(listOf(pit), 1_000_000L) { "微信" }
+        assertEquals("仍按应用分组", "微信", group.first().appLabel)
+        assertTrue("标题必须能区分页面，实际：${group.first().lines.first().title}",
+            "「Pay」页" in group.first().lines.first().title)
+    }
+
+    check("跨设备合并按完整键：页面段参与去重（两页的坑不会并成一条）") {
+        val d = tmpDir("pagport")
+        val book = PitBook(File(d, "pits.json"))
+        val home = PitSite.of("ui_tap", confirm(), "com.tencent.mm", "com.tencent.mm.ui.LauncherUI")
+        val pay = PitSite.of("ui_tap", confirm(), "com.tencent.mm", "com.tencent.mm.plugin.wallet.PayActivity")
+        repeat(2) { book.record("ui_tap", home, "click_not_found", "确认") }
+        repeat(3) { book.record("ui_tap", pay, "click_not_found", "确认") }
+        assertEquals("两条", 2, book.size())
+        val merged = book.mergeAll(book.snapshot(), at = 5_000L)
+        assertEquals("自己跟自己合并不该长出新条目", 2, merged.items.size)
+        assertEquals("次数相加", 4, book.pitAt(home)?.hits)
+        d.deleteRecursively()
     }
 
     println("\n=== 汇总: $pass 通过 / $fail 失败 ===")

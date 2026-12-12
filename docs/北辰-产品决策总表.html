@@ -64,12 +64,12 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-12 07:18</p>
+<p class="sub">最后更新 2026-12-12 08:39</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
 仓库里不再出现 <code>xxx-2026-11-28.md</code>、<code>xxx-2026-11-29.md</code> 这种按天分裂的文档。</p>
-<p>最后更新：<strong>2026-12-07 12:55</strong>（§7 第 1、2、6 条验完：提示段加时间戳守卫、工具表字节稳定性上 harness、通知验证码默认打码）<br />
+<p>最后更新：<strong>2026-12-07 12:55</strong>（§7 第 1、2、6 条验完：提示段加时间戳守卫、工具表字节稳定性上 harness、通知验证码默认打码）；<strong>此后各轮见 §12 变更记录——这行停在当时的快照，不再逐轮改</strong><br />
 文档位置：<code>docs/北辰-产品决策总表.md</code>（HTML 同名，随 md 一起重新生成）</p>
 <p><strong>数字规矩</strong>：凡写进本表的统计数字，必须带指针（哪个文件 / 哪条命令 / 表里哪一行）。<br />
 有指针的会自己过期，没指针的会一直骗人——<strong>改数字时连指针一起改，改不出来就说明这个数字本来就不该写。</strong></p>
@@ -4864,8 +4864,71 @@ commit(action = &quot;退款&quot;)
 <p>判据：单测 7 条（PitSite）+ 2 条（PitBook 联动）+ harness 6 条（其中 2 条读<br />
 <code>ToolExecutor.kt</code> 源码，钉「超时不许重算」与「包名必须真的传进 of」）；变异组 <code>pit</code><br />
 新增 4 条（包名不拼 / 文件类也拼 / 脏包名照拼 / 自家界面也记）全部靶向精确。<br />
-还有一半没做：<strong>页面特征</strong>（同一个 App 里「首页的确认」与「支付页的确认」仍是同一个坑，<br />
-需要工具返回的页面标识，今天只在单次调用里拿得到）。</p>
+~~还有一半没做：<strong>页面特征</strong>~~（2026-12-12 已补，见下）。</p>
+<p><strong>已做（2026-12-12）：页面特征——同一个 App 的两页不再并成一个坑。</strong></p>
+<p>补上包名之后，<code>com.tencent.mm/ui_tap#确认</code> 分开了两个 App，但<strong>首页与支付页仍然是一条记录</strong>。<br />
+用户在支付页被告知「这里历史上错过 5 次」，其中 3 次其实发生在首页——坑图越攒越厚，<br />
+预警越指越偏。键现在是三段式，页面段可缺：</p>
+<pre><code>com.tencent.mm/a:Pay/ui_tap#确认     ← 带包名 + 页面
+com.tencent.mm/ui_tap#确认           ← 带包名，没有页面证据（上一版形态）
+ui_tap#确认                          ← 老记录 / 拿不到前台
+</code></pre>
+<p><strong>为什么只认 Activity 类名，不用屏幕文本。</strong> 屏幕文本看起来更贴切，但它有一个致命的时序：<br />
+<code>UiScreenText</code> 在<strong>每个动作执行后都会 <code>invalidate()</code></strong>。同一页连点两次，第一次带页面、<br />
+第二次不带——同一个位置在两种键之间来回跳，<code>WARN_HITS = 3</code> 永远够不到。<br />
+这正是本模块最怕的坏法：代码齐全、数据为零、不报错。Activity 类名由窗口切换事件驱动，<br />
+同页停留期间恒定、换页才变；它是单调的。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Main</code> / <code>Base</code> / <code>Launcher</code> / <code>Dialog</code> / 容器控件不当页面</td>
+<td>它们不区分页面，却会造出「按页面分了」的错觉（<strong>错误的分组比不分更误导</strong>），还让每条 App 级老记录多绕一层回退</td>
+</tr>
+<tr>
+<td>页面段必须依附包名</td>
+<td><code>ChatActivity</code> 这种名字跨 App 会重名；没有合法包名就不拼，否则两个 App 的页面并成一个坑</td>
+</tr>
+<tr>
+<td>内部类只看外层（<code>ChattingUI$1</code> → <code>ChattingUI</code>）</td>
+<td>内部类名是实现细节，换实现就多一批新坑，旧的永远攒不到阈值</td>
+</tr>
+<tr>
+<td>带 <code>a:</code> 前缀</td>
+<td>锚点文案里可能出现斜杠（「转账/收款」），要靠前缀把「页面段」与「包名段」无歧义地区分开</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>两处时序陷阱，都不是运行时症状，只能靠判据钉：</strong></p>
+<ol>
+<li><strong>换了 App 就作废旧页面。</strong> 旧页面的类名配上新 App 的包名，会拼出一个用户从没去过的键<br />
+   （<code>com.taobao.taobao/a:Pay/ui_tap#确认</code>）。事件带了类名用新的，没带就留空。</li>
+<li><strong>同一个 App 里事件没带类名就保留旧值。</strong> 键盘弹出、Toast、系统对话框都会发<br />
+<code>TYPE_WINDOWS_CHANGED</code> 且 <code>className</code> 为空；此时页面没变，清空只会让同一页的下一半记录<br />
+   掉回 App 级——一半带页面、一半不带，进度条永远走不到头。</li>
+</ol>
+<p><strong>查询回退链：由细到粗，永不跨 App。</strong> <code>页面级 → App 级 → 无 App 老键</code>。<br />
+没有它，升级一次就失忆一次（老记录只有两段），而坑是暗的——丢了不会响。<br />
+回退命中更粗一级时，文案补一句「（这个应用里的记录，不区分页面）」：不说清，<br />
+用户会把整个 App 的账读成这一页的账。第一版把切剩的中间态（<code>a:Pay/ui_tap#确认</code>）<br />
+也当成候选——那是一个<strong>不存在</strong>的键形态，查它永远为空，等于回退从未发生且不报错。</p>
+<p>代价写在明处：</p>
+<ul>
+<li><strong>单 Activity 架构</strong>（大量 Flutter / RN / 单 Activity+Fragment 的 App）全应用一个类名，<br />
+  页面段恒定，等价于 App 级——不指错，只是不区分。要再细就得有可靠的页面证据（根节点结构指纹），<br />
+  现在硬做就是编。</li>
+<li><strong>页面级一旦有新记录，App 级历史不再显示</strong>。这是有意的：把整个 App 的总数搬到某一页上，<br />
+  就是跨页面夸大。升级后第一次查询仍能回退到 App 级老账（那时页面级还没有记录）。</li>
+</ul>
+<p>判据：单测 9 条（<code>PitPage</code>）+ 7 条（<code>PitSite</code> 页面与回退链）+ 3 条（<code>PitDigest</code> 拆键与标题）<br />
++ 4 条（<code>DeviceContextStore.pickClass</code>）+ harness 11 条（含 3 条读源码：执行器必须真的传<br />
+<code>foregroundPage</code> / 装配点必须走 <code>foregroundClassFresh</code> / 无障碍事件必须把 <code>className</code> 传下去）；<br />
+变异组 <code>pitpage</code> 四条 + <code>pit</code> 组新增两条（页面不依附包名 / 回退链插入不存在的中间态），全捕获。</p>
 <p><strong>已做（2026-12-11）：补上用户界面——「我常踩哪些坑」终于看得见了。</strong></p>
 <p>坑图从 12-09 起就在记，但一次也没露过脸：记录只落在 <code>files/pits/pits.json</code>，唯一<br />
 出现的地方是熔断时那句预警。<strong>数据攒了却没人看得见，等于学会了但不说</strong>——这跟成本小票<br />
@@ -5553,7 +5616,9 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <li>坑地图要攒，越早开越好，但可以先只记不查。<br />
   （2026-12-09：位置与频率已落地，预警接在熔断文案上。2026-12-11：位置键补上包名，<br />
   两个 App 的「确认」不再并成一个坑；同日补上用户界面「设置 → 踩过的坑」，按应用分组、<br />
-  按次数降序、可一键清空。仍缺页面特征。）</li>
+  按次数降序、可一键清空。2026-12-12：<strong>页面特征落地</strong>——键变成三段式<br />
+<code>pkg/a:Pay/ui_tap#确认</code>，同一 App 的两页不再并坑；查询由细到粗回退、永不跨 App。<br />
+  单 Activity 架构的 App 仍等价 App 级，要更细需要根节点结构指纹，尚未做。）</li>
 <li><strong>后果预演已落地（2026-12-09）</strong>：<code>core/effects/Effects.kt</code> 的规则表 + <code>PlanTool</code> 卡片行 + <code>ApprovalPreview</code> 审批正文。<br />
   （2026-12-12：补上命令那一半——<code>CommandEffects</code> 17 条规则接进审批卡与执行日志，<br />
 <code>rm -rf</code> 不再无提示。仍缺两半：依赖图没有「观察积累」，键里没有包名——与坑图同一个数据源问题。）</li>
@@ -5860,7 +5925,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>193 个 runner 全跑到，PASS=192 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>80 个文件 / 1005 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>193 个 runner 全跑到，PASS=192 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>82 个文件 / 1028 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -6337,6 +6402,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 | 2026-12-11 | <strong>§11.21.8 跨设备：坑图跟着备份走，但只带坐标以外的</strong>。查这件事时发现更基础的缺口——<strong>备份里根本没有坑图</strong>。换机时用户最自然的动作是「导出备份 → 新机恢复」，而包里只有会话/记忆/提示词/档案，12-09 起攒的失败位置一条不在：于是「一台学会，两台会用」实际是「换台机器从零学」，且用户不会知道丢了什么（坑是暗的，丢了不响）。直接塞进去也不行：坑图存着文案锚点（<code>#确认</code>）、资源 id（<code>#@btn_ok</code>）与坐标网格（<code>#@500,1200</code>），<strong>只有前两种跨机器成立</strong>。带一批坐标的坏处不是多记几次，是<strong>预警指到不存在的地方</strong>——用户按提示去点，点到的却是别的东西，比什么都不带更坏。所以判据按<strong>锚点</strong>判而不是按工具判（<code>ui_tap</code> 两种都可能落）；四条口径：坐标不带但资源 id 带 / 合并是<strong>次数相加</strong>不是取较大值（2+1 才够 3 次提醒）/ 最近一次跟着时间更新的那一边走（对方时钟快时不许把本机记录改旧）/ 未来时间夹到现在（否则 <code>age()</code> 说「刚刚」）。还有一条数据语义：<strong>坑图合并、会话与记忆覆盖</strong>——前者是两台各自积累的经验，后者是同一份文档的两个副本。顺手修掉设置页「导出含 API Key」这句与 F6 实现相反的文案（说反了比不说更坏：用户怕泄漏就不敢备份）。12+4 条单测 + 10 条 harness（端到端 A 机→包→B 机→问要不要提醒）+ <code>pitport</code> 组 8 条变异全捕获；harness 基线 189 → 190。<strong>未做</strong>：偏好与完成判据的可携带、自动同步、页面特征 |<br />
 | 2026-12-11 | <strong>§11.21.7 后半：停止之后，「现在能不能直接接手」</strong>。上一格只说「做过什么」，没说「下一步怎么办」。新增 <code>core/agent/SafePoint.kt</code>（零 Android）：分四类（只读 / 文件写 / 碰屏 / 其他写），<strong>顺序即判据</strong>——把 <code>ui_</code> 前缀放到只读前面，<code>ui_tree</code> 就会被归进「撤不回来的碰屏」，而这句话是用户判断要不要动手的唯一依据。四条口径各对应一种「说错了不报错、只让人按错判断继续做事」：文件写失败<strong>不算</strong>半截（原子写失败 = 目标文件没被碰过；说成半截会让人去核对一个没发生的问题）/ 被中断的写<strong>不在这里重复</strong>（停止摘要已经说了「不确定」；说两遍会让人以为是两个问题）/ 碰屏完成是<strong>干净但撤不回来</strong>（两件事分开说，合并成一句会让用户去编辑器找不存在的备份）/ <code>shell_run</code> 报错<strong>必须算半截</strong>（<code>&gt;</code> 可能已经写了前半段，而它没有备份可退）。<strong>改判不做自动退回</strong>：① 工作区里没有「半截」可退——W-20 起原子写，停在任何时刻文件要么旧版要么新版；真正会留半截的 <code>shell_run</code> 没有备份；② 「停止」是「别再往下做了」，不是「刚才那些不算」，自动撤回等于替用户做了他没要求的决定。改为指向真能按的「编辑器 → 自动备份」。顺手删掉停止语里那句假承诺「要撤回的话，说一下是哪一步」——模型手里没有撤回工具，用户说「撤回」它只会回「好的」。17 条单测 + 15 条 harness（4 条读源码：第二句必须真拼进停止语 / 假承诺不许回来 / 只读判定必须排在前缀前 / 取消分支仍走 <code>StopNotice</code>），<code>safepoint</code> 组六条变异全捕获；harness 基线 190 → 191。<strong>未做</strong>：停止气泡里的一键退回（纯文本承载不了动作）、<code>shell_run</code> 的写目标识别、设置类改动回滚 |<br />
 | 2026-12-12 | <strong>§11.21.4 未做项 ③：命令的后果预演</strong>。<code>shell_run</code> 的参数叫 <code>command</code>，不在 <code>Playbook.actionOf</code> 的取词字段里——后果预演对命令<strong>恒为空</strong>：审批卡上只有一坨 <code>{"command":"rm -rf /sdcard/DCIM"}</code>，最该拦的那一行一句提示都没有。新增 <code>core/effects/CommandEffects.kt</code>（零 Android，17 条规则）与独立 <code>note()</code>（前缀「执行后会：」，不是「还会顺带：」——命令的后果不是顺带的）。与 <code>ShellCommandRules</code> 分工：<code>needsApproval</code> 管要不要问、<code>isDestructive</code> 管能不能记住、<code>CommandEffects</code> 管用户会失去什么；<code>echo x &gt; out.txt</code> 要问、谈不上不可逆，但确实会毁掉原内容——只有第三张表会说。三条口径各对一种「天天误报」：引号里的字面量不算命令（<code>git commit -m "fix rm -rf bug"</code>）/ <code>/dev/null</code> 不算被覆盖（<code>npm install &gt; /dev/null 2&gt;&amp;1</code>）/ <code>2&gt;&amp;1</code> 是 fd 复制不是写文件。一条例外，顺序不能反：<code>sh -c "rm -rf /"</code> 的引号内容<strong>就是</strong>命令，先摘内联串递归再抹引号。另有一条「不假装知道」：<code>rm -rf $DIR</code> 的目标执行时才定，除后果外补一句「作用对象由变量决定」。30 条单测 + 5 条审批卡单测 + 33 条 harness（4 条读源码：规则 id 与实现双向对齐 / 审批卡与执行日志必须真调 <code>CommandEffects</code>），<code>cmdeff</code> 组九条变异全捕获；harness 基线 191 → 192。<strong>未做</strong>：依赖图的观察积累、键里的包名、与 <code>sensitiveReadRoot</code> 合成一次查询 |<br />
+| 2026-12-12 | <strong>§11.21.2 未做项：页面特征——同一个 App 的两页不再是同一个坑</strong>。上一条把包名拼进了键，但首页与支付页的「确认」仍是一条记录：用户在支付页被告知「这里错过 5 次」，其中 3 次发生在首页。新增 <code>core/pit/PitPage.kt</code>（零 Android）把窗口事件的 Activity 类名归一成页面段，键变三段式 <code>com.tencent.mm/a:Pay/ui_tap#确认</code>。<strong>不用屏幕文本</strong>：<code>UiScreenText</code> 在每个动作后 <code>invalidate()</code>，同一页连点两次会一次带页面、一次不带，键在两级之间跳，<code>WARN_HITS = 3</code> 永远够不到——这正是坑图最怕的「代码齐全、数据为零、不报错」。四条口径各对一种「分错组」：通用名（<code>Main</code>/<code>Base</code>/<code>Launcher</code>/<code>Dialog</code>/容器控件）不当页面（错误的分组比不分更误导）/ 页面段必须依附包名（同名 Activity 跨 App 会撞）/ 内部类只看外层（<code>ChattingUI$1</code> 换实现就变）/ 带 <code>a:</code> 前缀（锚点里的斜杠「转账/收款」不能被当页面段）。两处时序陷阱只能靠判据钉：换 App 必须作废旧页面（否则拼出用户没去过的键）、同 App 内事件缺类名必须保留旧页面（键盘/Toast 会让同一页一半记录掉回 App 级）。查询回退链 <code>页面级 → App 级 → 无 App 老键</code>，<strong>永不跨 App</strong>；命中更粗一级时文案补「（这个应用里的记录，不区分页面）」。第一版把切剩的中间态（<code>a:Pay/ui_tap#确认</code>）也当候选——那是不存在的键形态，查它永远为空，等于升级即失忆且不报错。代价写明：单 Activity App 等价 App 级；页面级一旦有新记录就不再显示 App 级历史（不跨页夸大）。9+7+3+4 条单测 + 11 条 harness（3 条读源码：执行器真传 <code>foregroundPage</code> / 装配点走 <code>foregroundClassFresh</code> / 无障碍事件真传 <code>className</code>），<code>pitpage</code> 组四条 + <code>pit</code> 组两条全捕获；<code>RealAgentLoop</code> 压注释保持 1389 行上限。<strong>未做</strong>：单 Activity App 的页面区分（需根节点结构指纹）、坑图页按页面筛选 |<br />
 | 2026-12-12 | <strong>§11.21.3 未做项 ①：对话页的撤销气泡</strong>。编辑器保存后有 15 秒气泡，agent 写完文件没有——审批卡只在点之前说「会改什么」，真改完那一刻什么都不给，用户想撤得自己知道「编辑器 → 自动备份」。备份 id 一直有，只是没往外送：写钩子拿到就丢。<code>ToolDeps</code> 新增 <code>onWriteBackup(tool, path, backupId)</code>（默认空实现，桌宠不用管），<code>ToolAssembler</code> 顺路送出，<code>ChatUndoFacade</code> 复用 <code>UndoWindow</code> 开窗。四条口径各对一种「不崩、只把人带错」：只认 <code>write_file</code>/<code>edit_file</code>（猜错会撤错对象）/ 没副本不给按钮 / 不认识的工具<strong>不打断</strong>已有窗口（写完文件再点下屏幕，气泡就没了）/ 多文件必须明说「只撤这一份」。<strong>改判不做「全部撤销」</strong>：多文件回滚不是原子的，一半成功一半失败会留下不一致状态而用户以为全回去了，比只撤一份更糟。路径归一：反斜杠、重复斜杠、<code>./</code>、绝对路径只留末两段、超长保留尾部。15 + 14 条单测 + 14 条 harness（4 条读源码：钩子必须送工具名 / 必须挂 <code>ChatUndoHost</code> / 回合开始必须 <code>beginTurn</code> / 必须走 <code>restoreDetailed</code>），<code>writeundo</code> 组八条变异全捕获；harness 基线 192 → 193。<strong>未做</strong>：设置类旧值回滚、跨会话撤销、自动批准档下的「退化为事前问」 |</p>
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />

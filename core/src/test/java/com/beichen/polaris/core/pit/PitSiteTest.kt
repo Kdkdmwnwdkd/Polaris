@@ -134,7 +134,7 @@ class PitSiteTest {
     }
 
     @Test
-    fun `同一个 App 换了页面仍是同一个坑（包名不是路径）`() {
+    fun `没有页面证据时，同一个 App 里的坐标抖动仍是同一个坑`() {
         val a = PitSite.of("ui_tap", args("text" to "确认", "x" to 540, "y" to 1200), "com.tencent.mm")
         val b = PitSite.of("ui_tap", args("text" to "确认", "x" to 541, "y" to 1201), "com.tencent.mm")
         assertEquals(a, b)
@@ -178,5 +178,68 @@ class PitSiteTest {
     fun `包名原样保留大小写，不做归一`() {
         // 包名在 Android 上大小写敏感；擅自 lowercase 会让两个不同包撞成一个键。
         assertEquals("com.Example.App/ui_tap#确认", PitSite.of("ui_tap", args("text" to "确认"), "com.Example.App"))
+    }
+
+    @Test
+    fun `页面段拼在包名之后、工具之前`() {
+        val key = PitSite.of("ui_tap", args("text" to "确认"), "com.tencent.mm", "com.tencent.mm.plugin.wallet.PayActivity")
+        assertEquals("com.tencent.mm/a:Pay/ui_tap#确认", key)
+    }
+
+    @Test
+    fun `页面段只拼在碰屏工具上`() {
+        val a = args("path" to "/sdcard/a.txt")
+        assertEquals(
+            "写文件与在哪一页无关",
+            PitSite.of("write_file", a, "com.x"),
+            PitSite.of("write_file", a, "com.x", "com.x.PayActivity")
+        )
+    }
+
+    @Test
+    fun `没有包名就不拼页面：同名 Activity 跨 App 不合并`() {
+        val a = args("text" to "确认")
+        assertEquals("ui_tap#确认", PitSite.of("ui_tap", a, "", "com.x.ui.ChatActivity"))
+        assertEquals("脏包名同理", "ui_tap#确认", PitSite.of("ui_tap", a, "android", "com.x.ui.ChatActivity"))
+    }
+
+    @Test
+    fun `判不出页面时不拼：通用名与脏值都退回 App 级`() {
+        val a = args("text" to "确认")
+        assertEquals("com.x/ui_tap#确认", PitSite.of("ui_tap", a, "com.x", "com.x.MainActivity"))
+        assertEquals("com.x/ui_tap#确认", PitSite.of("ui_tap", a, "com.x", ""))
+        assertEquals("com.x/ui_tap#确认", PitSite.of("ui_tap", a, "com.x", "com.x" + Char(10) + "boom"))
+    }
+
+    @Test
+    fun `查询回退链：页面级到 App 级再到无 App，绝不加一个不存在的中间态`() {
+        val page = "com.tencent.mm/a:Pay/ui_tap#确认"
+        assertEquals(
+            listOf(page, "com.tencent.mm/ui_tap#确认", "ui_tap#确认"),
+            PitSite.ancestors(page)
+        )
+        assertEquals(
+            listOf("com.tencent.mm/ui_tap#确认", "ui_tap#确认"),
+            PitSite.ancestors("com.tencent.mm/ui_tap#确认")
+        )
+        assertEquals(listOf("ui_tap#确认"), PitSite.ancestors("ui_tap#确认"))
+        assertEquals("空键不产生候选", emptyList<String>(), PitSite.ancestors(""))
+    }
+
+    @Test
+    fun `锚点里的斜杠不会被当成页面段`() {
+        // 「转账/收款」是文案，不是页面；全按 `/` 切会把锚点切成两段。
+        val key = "com.tencent.mm/ui_tap#转账/收款"
+        assertEquals(listOf(key, "ui_tap#转账/收款"), PitSite.ancestors(key))
+    }
+
+    @Test
+    fun `isPackage 与 packagePrefix 同一口径：写得进去就必须查得出来`() {
+        assertEquals("com.tencent.mm", PitSite.packagePrefix("ui_tap", "com.tencent.mm").removeSuffix("/"))
+        assertTrue(PitSite.isPackage("com.tencent.mm"))
+        assertFalse("空串", PitSite.isPackage(""))
+        assertFalse("无点", PitSite.isPackage("android"))
+        assertFalse("斜杠", PitSite.isPackage("com/x"))
+        assertFalse("超长", PitSite.isPackage("a." + "b".repeat(PitSite.MAX_PACKAGE)))
     }
 }

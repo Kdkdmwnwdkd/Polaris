@@ -399,7 +399,14 @@ class AgentAccessibilityService : AccessibilityService() {
                 if (pkg.isNotBlank() &&
                     !DeviceContextStore.isImeWindow(pkg, event.className?.toString())
                 ) {
-                    DeviceContextStore.updateForeground(this, pkg)
+                    // 类名一并记下：坑图用它区分「同一个 App 的哪一页」（§11.21.2）。
+                    // 拿不到就传空串——`AccessibilityEvent.className` 对 TYPE_WINDOWS_CHANGED
+                    // 常常为空，那种情况下保留上一页的类名（见 `DeviceContextStore.pickClass`）。
+                    DeviceContextStore.updateForeground(
+                        this,
+                        pkg,
+                        event.className?.toString().orEmpty()
+                    )
                 }
                 // W-7 P1-1：记录最近一次窗口切换时刻——ui_tree 据此判断「刚切换完窗口，
                 // 根节点可能还没跟上」，见 getFreshUiTreeSnapshot / shouldRetryForFreshWindow。

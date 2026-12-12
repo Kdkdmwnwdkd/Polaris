@@ -411,8 +411,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      *  - 就绪 → 仅刷新状态。
      */
     override fun handleShizukuAction(context: Context) {
-        // 探测在 IO 上跑，完成后 facade 回调这里重算能力链。
-        // 不能在这行之后同步 refresh——那一刻 uid/权限都还是旧值。
+        // 探测在 IO 上跑，完成后 facade 回调重算能力链；不能在这行之后同步 refresh——那一刻 uid/权限都还是旧值。
         permissionFacade.handleShizukuAction(context) { capabilityReadiness.refresh() }
     }
 
@@ -1571,8 +1570,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // R1：回合日志——崩溃恢复的唯一依据。原来 checkpoint 恒为 null（四个断点全是空调用），
         // 进程在「工具已执行、结果未落盘」时被杀，重进会重放写操作。
         journal = turnJournal, pits = PitStore.of(app.filesDir),
-        // §11.21.2：坑图位置键用「新鲜」前台包名（旧名会把坑记到用户已离开的 App），自家界面不算坑。
+        // §11.21.2：位置键用「新鲜」前台包名与页面（旧值会把坑记到别处），自家界面不算坑。
         foregroundPackage = { PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName) },
+        foregroundPage = { DeviceContextStore.foregroundClassFresh() },
         // L9：每轮运行都把当前记忆摘要注入系统提示
         memoryProvider = { memoryStore.summaryForPrompt(12, 1200) },
         // Hotfix2：工具调用过程实时上屏（执行中卡 → 终态卡），

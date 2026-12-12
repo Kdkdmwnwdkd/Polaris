@@ -282,7 +282,17 @@ class RegistryToolExecutor(
      * 默认空串 = 不拼包名。harness / 技能路径不注入，行为与改造前逐字节相同。
      * 自家包名的过滤在注入方（`PitSite.withoutOwner`），这里只负责拼。
      */
-    private val foregroundPackage: () -> String = { "" }
+    private val foregroundPackage: () -> String = { "" },
+    /**
+     * 调用发生时的 **Activity 类名**（坑图页面段用，§11.21.2）。
+     *
+     * 由 app 层注入 `DeviceContextStore.foregroundClassFresh()`——与包名**同一条新鲜度**，
+     * 必须同源：三分钟前的页面名配刚才的包名，会拼出一个用户从没去过的位置键。
+     *
+     * 传的是原始类名，归一 / 过滤 / 通用名剔除都在 `PitPage`（纯函数，JVM 可测）。
+     * 默认空串 = 不拼页面段，键与上一版逐字相同。
+     */
+    private val foregroundPage: () -> String = { "" }
 ) : BatchToolExecutor {
 
     /** 基础契约入口：duplicateInBatch 缺省 false（单发调用无同批前驱）。 */
@@ -371,7 +381,12 @@ class RegistryToolExecutor(
         // 包名也在这里算，而且**只算这一次**：超时路径（写工具最长 600 秒）如果重新读
         // 前台，那时用户早已切到别的 App，坑会被记到错的门牌上。所以 timeoutOutcome
         // 收的是这个 site，不是重新算一遍。
-        val site = PitSite.of(call.name, call.arguments, foregroundPackage())
+        val site = PitSite.of(
+            call.name,
+            call.arguments,
+            foregroundPackage(),
+            foregroundPage()
+        )
         when (val verdict = failureGuard.check(fingerprint, duplicateInBatch, site)) {
             is GuardVerdict.Blocked -> {
                 AgentLogger.w("Tool", "熔断拦截 ${call.name}：${verdict.message}")

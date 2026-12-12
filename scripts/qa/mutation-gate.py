@@ -180,6 +180,7 @@ GROUPS = {
     "pit": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
             # PitBook.mergeAll 的类型来自 PitPortability，后者拆键用 PitDigest
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
@@ -194,13 +195,28 @@ GROUPS = {
             "com.beichen.polaris.core.pit.PitBookSiteTest",
         ],
     },
+    # 页面段（§11.21.2 未做项「页面特征」，2026-12-12）。零依赖组：PitPage 只用 stdlib，
+    # 编译闭包 = 一个源文件 + 一个测试。它守的是「分组分得对不对」——坏法全是
+    # 「不报错、只是分错组」：把 MainActivity 当页面（用户以为分了其实没分）、
+    # 把每个弹窗各算一页、把容器类当页面、把脏值塞进键。
+    "pitpage": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitPageTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.pit.PitPageTest"],
+    },
     # 坑图人话层（§11.21.2 后半，2026-12-11）。零 Android 组：PitDigest 只依赖
     # PitBook.WARN_HITS。它守的是「界面上读起来对不对」——坏法全是「不报错、只是
     # 读着别扭或读不懂」：把内部 code 印给用户、把坐标原样念出来、把两个应用并成一组、
     # 把「3 天前」说成负数。这类缺陷连编都编得过，只能靠措辞断言钉住。
     "pitdig": {
         "sources": [
+            # PitDigest 拆键要认包名段与页面段（PitSite.isPackage / PitPage.isPage）——
+            # 少了它们，整组基线连编译都过不去，门禁会以「什么都没验证」退出。
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
@@ -217,6 +233,8 @@ GROUPS = {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/main/java/com/beichen/polaris/core/BackupModels.kt",
@@ -1903,8 +1921,8 @@ MUTATIONS = [
         "id": "PS5 拦截文案仍按指纹查历史",
         "group": "pit",
         "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
-        "old": "        val pit = pits?.pitAt(site.ifEmpty { fingerprint })",
-        "new": "        val pit = pits?.pitAt(fingerprint)",
+        "old": "        val chain = if (site.isEmpty()) emptyList() else PitSite.ancestors(site)\n        val hitKey = chain.firstOrNull { pits?.pitAt(it) != null }",
+        "new": "        val chain = emptyList<String>()\n        val hitKey: String? = null",
         "expect": ["拦截文案按位置键"],
     },
     {
@@ -1912,8 +1930,8 @@ MUTATIONS = [
         "id": "PK1 包名算出来不拼进键",
         "group": "pit",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
-        "old": "        packagePrefix(tool, pkg) + bareSite(tool, args)",
-        "new": "        \"\" + bareSite(tool, args)",
+        "old": "        packagePrefix(tool, pkg) + pagePrefix(tool, pkg, activity) + bareSite(tool, args)",
+        "new": "        \"\" + pagePrefix(tool, pkg, activity) + bareSite(tool, args)",
         "expect": ["碰屏工具带上包名"],
     },
     {
@@ -1930,8 +1948,8 @@ MUTATIONS = [
         "id": "PK3 脏包名也拼进键",
         "group": "pit",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
-        "old": "        if (p.length > MAX_PACKAGE || !PACKAGE.matches(p)) return \"\"",
-        "new": "        if (p.isEmpty()) return \"\"",
+        "old": "    fun isPackage(pkg: String): Boolean =\n        pkg.isNotEmpty() && pkg.length <= MAX_PACKAGE && PACKAGE.matches(pkg)",
+        "new": "    fun isPackage(pkg: String): Boolean = pkg.isNotEmpty()",
         "expect": ["包名脏值一律当没有"],
     },
     {
@@ -1942,6 +1960,66 @@ MUTATIONS = [
         "old": "        return if (p == ownPackage.trim()) \"\" else p",
         "new": "        return p",
         "expect": ["自家包名先被抹掉"],
+    },
+    # ---------------- 页面段（§11.21.2 未做项，2026-12-12） ----------------
+    {
+        # 页面段不依附包名：两个 App 的同名 Activity 并成一个坑。包名段没了，
+        # 「这是哪个 App」也一起丢了——键直接指向一个不存在的位置。
+        "id": "PP1 页面段不依附包名",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        if (packagePrefix(tool, pkg).isEmpty()) return \"\"",
+        "new": "        if (!usesScreen(tool)) return \"\"",
+        "expect": ["没有包名就不拼页面"],
+    },
+    {
+        # 通用名不拒：`MainActivity` 变成一个页面段，用户以为按页面分了，
+        # 其实首页与我的页还是同一个坑（错误的分组比不分更误导）。
+        "id": "PP2 通用名当成页面",
+        "group": "pitpage",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+        "old": "        if (lower in GENERIC) return \"\"",
+        "new": "        if (lower in GENERIC && false) return \"\"",
+        "expect": ["主容器不当页面"],
+    },
+    {
+        # 对话框当成页面：一个 App 的几十个弹窗各占一个坑，每个都攒不到 3 次。
+        "id": "PP3 对话框当成页面",
+        "group": "pitpage",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+        "old": "        if (lastLower.endsWith(\"dialog\") || lastLower.endsWith(\"dialogfragment\")) return \"\"",
+        "new": "        if (false) return \"\"",
+        "expect": ["对话框整类不当页面"],
+    },
+    {
+        # 内部类不截外层：`ChattingUI$1` 与 `ChattingUI$ComposeView` 成了两个页面，
+        # 换个实现就多一批新坑，旧的永远攒不到阈值。
+        "id": "PP4 内部类不截外层",
+        "group": "pitpage",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+        "old": "        val outer = if (dollar > 0) raw.substring(0, dollar) else raw",
+        "new": "        val outer = raw",
+        "expect": ["内部类只看外层"],
+    },
+    {
+        # 不做长度上限：整段内部类名/日志行塞进键，磁盘上的键越来越长，
+        # 界面上那行「在哪」被撑成一串看不懂的英文。
+        "id": "PP5 页面段不截断",
+        "group": "pitpage",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+        "old": "        return PREFIX + base.take(MAX_PAGE)",
+        "new": "        return PREFIX + base",
+        "expect": ["长度上限"],
+    },
+    {
+        # 回退链把中间态当候选：`a:Pay/ui_tap#确认` 是一个不存在的键形态
+        # （页面段必须带包名），查它永远是空——升级即失忆且不报错。
+        "id": "PP6 回退链插入不存在的中间态",
+        "group": "pit",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        if (page != null) out.add(if (pkg != null) \"$pkg/$rest\" else rest)",
+        "new": "        if (page != null) out.add(\"$page/$rest\")",
+        "expect": ["查询回退链"],
     },
     # ---------------- 坑图人话层（§11.21.2 后半，2026-12-11） ----------------
     {

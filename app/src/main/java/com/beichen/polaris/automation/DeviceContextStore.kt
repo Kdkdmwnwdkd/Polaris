@@ -45,6 +45,12 @@ object DeviceContextStore {
     @Volatile private var foregroundPackage: String = ""
     @Volatile private var foregroundLabel: String = ""
 
+    /**
+     * 与 [foregroundPackage] 同一次窗口事件的 Activity 类名（页面特征用）。
+     * 空串 = 不知道；页面段随之省略，键退回 App 级。
+     */
+    @Volatile private var foregroundClass: String = ""
+
     /** 记录写入时刻（`System.nanoTime` 毫秒，纯 JVM 可用，改时区不影响）。 */
     @Volatile private var foregroundAt: Long = 0L
     /**
@@ -66,15 +72,43 @@ object DeviceContextStore {
      */
     private const val MAX_NOTIFS = 12
 
-    /** 无障碍服务在窗口切换时调用：记录当前前台应用。 */
-    fun updateForeground(context: Context, packageName: String) {
+    /**
+     * 无障碍服务在窗口切换时调用：记录当前前台应用与所在页面（§11.21.2 页面特征）。
+     *
+     * @param className 窗口事件里的类名（通常是 Activity 全限定名）。可空——
+     *   `TYPE_WINDOWS_CHANGED`（键盘弹出、Toast、对话框出现）常常只给包名。
+     *   归一与过滤在 `PitPage` 里，这里只负责**原样**记下来。
+     */
+    fun updateForeground(context: Context, packageName: String, className: String = "") {
         if (packageName.isBlank()) return
-        foregroundPackage = packageName
+        val pkg = packageName.trim()
+        foregroundClass = pickClass(foregroundPackage, pkg, foregroundClass, className)
+        foregroundPackage = pkg
         foregroundLabel = try {
             val pm = context.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-        } catch (_: Throwable) { packageName }
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Throwable) { pkg }
         foregroundAt = nowMs()
+    }
+
+    /**
+     * 新窗口事件之后，页面类名该是什么。
+     *
+     * 两条规则，各防一种「键在两级之间来回跳」——那种坏法会让坑永远攒不到 3 次：
+     *
+     *  - **换了 App 就作废旧页面**。旧页面的类名配上新 App 的包名，会拼出一个
+     *    根本不存在的键（`com.taobao.taobao/a:Pay/ui_tap#确认`）；事件带了类名就用新的，
+     *    没带就留空（下一页的第一次失败记成 App 级，总比记到别人家好）。
+     *  - **同一个 App 里事件没带类名就保留旧值**。键盘弹出、Toast、系统对话框都会发
+     *    `TYPE_WINDOWS_CHANGED` 且 className 为空；此时页面没变，清空只会让同一页的
+     *    下一个坑掉回 App 级——一半记录带页面、一半不带，进度条永远走不到头。
+     *
+     * 纯函数，JVM 单测直接断言。
+     */
+    internal fun pickClass(oldPkg: String, newPkg: String, oldClass: String, eventClass: String?): String {
+        val incoming = eventClass?.trim().orEmpty()
+        if (newPkg.trim() != oldPkg.trim()) return incoming
+        return if (incoming.isNotEmpty()) incoming else oldClass
     }
 
     /**
@@ -90,6 +124,17 @@ object DeviceContextStore {
         if (foregroundPackage.isEmpty()) return ""
         val age = nowMs() - foregroundAt
         return if (age in 0..maxAgeMs) foregroundPackage else ""
+    }
+
+    /**
+     * 当前页面的 Activity 类名（**原始值**，归一交给 `PitPage`）。
+     *
+     * 与 [foregroundPackageFresh] **同一条新鲜度**：页面与包名必须来自同一次窗口事件。
+     * 分开判会出现「三分钟前的页面名 + 刚才的包名」，拼出一个用户从没去过的位置键。
+     */
+    fun foregroundClassFresh(maxAgeMs: Long = FOREGROUND_FRESH_MS): String {
+        if (foregroundPackageFresh(maxAgeMs).isEmpty()) return ""
+        return foregroundClass
     }
 
     /** 与 [foregroundPackageFresh] 同源的应用名；包名不可信时一并返回空串。 */
@@ -139,6 +184,7 @@ object DeviceContextStore {
     fun reset() {
         foregroundPackage = ""
         foregroundLabel = ""
+        foregroundClass = ""
         foregroundAt = 0L
         recentNotifs.clear()
     }

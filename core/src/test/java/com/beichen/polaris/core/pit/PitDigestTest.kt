@@ -18,7 +18,7 @@ class PitDigestTest {
     private val day = 86_400_000L
 
     private fun pit(key: String, hits: Int, code: String = "click_not_found", lastAt: Long = now) =
-        Pit(key = key, tool = key.substringAfter('/').substringBefore('#'), code = code, sample = "", hits = hits, lastAt = lastAt)
+        Pit(key = key, tool = PitDigest.site(key).tool, code = code, sample = "", hits = hits, lastAt = lastAt)
 
     @Test
     fun `位置键拆三段：带包名、不带包名、没有井号`() {
@@ -157,5 +157,41 @@ class PitDigestTest {
         val byTitle = groups[0].lines.associateBy { it.title }
         assertFalse("2 次还不会提醒", byTitle.getValue("点了「确认」").warns)
         assertTrue("3 次起会提醒", byTitle.getValue("点了「取消」").warns)
+    }
+
+    @Test
+    fun `带页面段的键拆四段：页面段不能被当成工具名`() {
+        // 只按第一个 `/` 切的话，工具名会变成 `a:Pay/ui_tap`——不报错，
+        // 只是界面上每一行的动作都读不懂。
+        assertEquals(
+            PitDigest.Site("com.tencent.mm", "ui_tap", "确认", "Pay"),
+            PitDigest.site("com.tencent.mm/a:Pay/ui_tap#确认")
+        )
+        assertEquals(
+            "没有页面证据的老键，page 为空",
+            PitDigest.Site("com.tencent.mm", "ui_tap", "确认", ""),
+            PitDigest.site("com.tencent.mm/ui_tap#确认")
+        )
+    }
+
+    @Test
+    fun `包名后面的斜杠若来自锚点，不当作页面段`() {
+        val s = PitDigest.site("com.tencent.mm/ui_tap#转账/收款")
+        assertEquals("com.tencent.mm", s.pkg)
+        assertEquals("ui_tap", s.tool)
+        assertEquals("转账/收款", s.anchor)
+        assertEquals("", s.page)
+    }
+
+    @Test
+    fun `同一 App 的两页在界面上看得出区别`() {
+        val pits = listOf(
+            pit("com.tencent.mm/a:LauncherUI/ui_tap#确认", 3),
+            pit("com.tencent.mm/a:Pay/ui_tap#确认", 4)
+        )
+        val lines = PitDigest.group(pits, now) { "微信" }.single().lines
+        assertEquals("两行都必须带页面，否则看起来像重复", 2, lines.count { "页 · " in it.title })
+        assertTrue("首页那行", lines.any { "「LauncherUI」页" in it.title })
+        assertTrue("支付页那行", lines.any { "「Pay」页" in it.title })
     }
 }

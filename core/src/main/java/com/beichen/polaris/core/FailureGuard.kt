@@ -1,5 +1,6 @@
 package com.beichen.polaris.core
 
+import com.beichen.polaris.core.pit.PitSite
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -157,13 +158,21 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
      * 这不是它今天手气差，而是这条路本来就不通——后者才是让它换路的理由。
      */
     private fun changedCallHint(fingerprint: String, failures: Int, site: String): String {
-        // 先按位置键查（那才是「同一个地方」），查不到再退回细指纹——
-        // 存量的老记录是按指纹落的，退回去才不至于让它们一夜之间消失。
-        val pit = pits?.pitAt(site.ifEmpty { fingerprint })
-            ?: pits?.pitAt(fingerprint)
+        // 由细到粗查：页面级 → App 级 → 无 App 的老键 → 细指纹。
+        // 前三级是同一个位置的不同精度（加页面段之前攒的坑只有两段，不回退就等于升级即失忆）；
+        // 最后一级是更早的存量记录，退回它才不至于让它们一夜之间消失。
+        // 整个链路**绝不跨 App**——见 `PitSite.ancestors`。
+        val chain = if (site.isEmpty()) emptyList() else PitSite.ancestors(site)
+        val hitKey = chain.firstOrNull { pits?.pitAt(it) != null }
+        val bySite = hitKey?.let { pits?.pitAt(it) }
+        val pit = bySite ?: pits?.pitAt(fingerprint)
             ?: return "上次相同参数以失败告终，请改变参数或换一个工具后重试。"
+        // 命中的不是最细一级时说明精度：用户（和模型）得知道这句「历史 5 次」
+        // 是整个 App 的账，不是这一页的账。不说就会被读成「这一页错过 5 次」。
+        val coarser = hitKey != null && hitKey != site
         return buildString {
             append("上次相同参数以失败告终。本轮已失败 $failures 次，这个位置历史累计失败 ${pit.hits} 次")
+            if (coarser) append("（这个应用里的记录，不区分页面）")
             if (pit.code.isNotEmpty()) append("，最近一次结果码 ${pit.code}")
             if (pit.sample.isNotEmpty()) {
                 append("，参数为 ${pit.sample.take(PIT_SAMPLE_IN_HINT)}")

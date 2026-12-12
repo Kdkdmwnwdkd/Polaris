@@ -63,6 +63,22 @@ import kotlinx.serialization.json.JsonPrimitive
  * 代价要说清：升级前攒下的坑没有包名，**拿到包名之后就查不到了**，等于重新攒。
  * 这不是遗漏——那些记录无法归属到任何一个 App，硬拿来用就是上面那种「指错地方」。
  * 拿不到包名时（窗口事件丢了、超过 60 秒）仍然按老键查，老记录继续有效。
+ *
+ * ## 为什么还要带页面（2026-12-12）
+ *
+ * 带上包名之后，微信的「确认」与淘宝的「确认」分开了；但**同一个 App 的首页与支付页
+ * 仍然是一条记录**。用户在支付页被告知「这里历史上错过 5 次」，其中 3 次其实在首页——
+ * 坑图越攒越厚，预警越指越偏。
+ *
+ * 所以键再加一段**页面段**（归一与过滤在 [PitPage]）：
+ *
+ * ```
+ * com.tencent.mm/a:Pay/ui_tap#确认
+ * ```
+ *
+ * 页面段**必须依附包名**（同名 Activity 跨 App 会重名），且只有碰屏工具才拼。
+ * 加这一段会让升级前攒的坑查不到，所以查询走 [ancestors] 的回退链：
+ * 由细到粗、**永不跨 App**——少查一层等于升级即失忆，多跨一步等于指错门牌。
  */
 object PitSite {
 
@@ -105,12 +121,80 @@ object PitSite {
     /**
      * 算位置键。纯函数：同输入同输出，不含时间、不含随机、不看环境。
      *
+     * 键的形态是**三段式**（页面段可缺）：
+     *
+     * ```
+     * com.tencent.mm/a:ChattingUI/ui_tap#确认     ← 带包名 + 页面
+     * com.tencent.mm/ui_tap#确认                   ← 带包名，没有页面证据
+     * ui_tap#确认                                  ← 老记录 / 拿不到前台
+     * ```
+     *
      * @param tool 工具名（`ui_tap` / `write_file` / …）。
      * @param args 该次调用的原始参数。
      * @param pkg 调用发生时的前台包名（拿不到传空串）。只在碰屏工具上生效，见类注释。
+     * @param activity 调用发生时的 Activity 类名（窗口事件给的，拿不到传空串）。
+     *   归一与过滤在 [PitPage]；**页面必须依附包名**——没有合法包名时不拼，
+     *   否则两个 App 的同名 Activity 会并成一个坑。
      */
-    fun of(tool: String, args: JsonObject, pkg: String = ""): String =
-        packagePrefix(tool, pkg) + bareSite(tool, args)
+    fun of(tool: String, args: JsonObject, pkg: String = "", activity: String = ""): String =
+        packagePrefix(tool, pkg) + pagePrefix(tool, pkg, activity) + bareSite(tool, args)
+
+    /**
+     * 页面段（`a:ChattingUI/` 或空串）。
+     *
+     * 三条拒绝，任一命中就当「没有页面证据」，键与上一版逐字相同：
+     *  - 非碰屏工具（写文件与在哪一页无关）；
+     *  - 没有合法包名（同名 Activity 跨 App 会撞）；
+     *  - [PitPage] 判不出页面（空类名 / 通用名 / 脏值）。
+     */
+    fun pagePrefix(tool: String, pkg: String, activity: String): String {
+        if (packagePrefix(tool, pkg).isEmpty()) return ""
+        val page = PitPage.of(activity)
+        return if (page.isEmpty()) "" else "$page/"
+    }
+
+    /**
+     * 查询回退链：由细到粗，**永不跨 App**。
+     *
+     * `com.tencent.mm/a:Pay/ui_tap#确认`
+     * → `com.tencent.mm/ui_tap#确认`
+     * → `ui_tap#确认`
+     *
+     * 为什么需要：加页面段会让**升级前攒的坑全部查不到**（它们只有两段）。
+     * 没有回退，用户升一次级就失忆一次，而坑是暗的——丢了不会响。
+     * 回退只用来看记录（预警文案），不参与任何拦截判定。
+     *
+     * 为什么不许跨 App（上一轮已钉）：同名按钮在别处错过，不代表这里会错；
+     * 指错门牌的提示会让用户学会忽略全部提示。
+     *
+     * 实现按段校验而不是按 `/` 全切：锚点文案里可能出现斜杠（「转账/收款」），
+     * 全切会把 `ui_tap#转账/收款` 切成两段。只有「合法包名」或「`a:` 页面段」
+     * 才算前缀，其余一律停下。
+     */
+    fun ancestors(key: String): List<String> {
+        if (key.isEmpty()) return emptyList()
+        var rest = key
+        var pkg: String? = null
+        var page: String? = null
+        val first = rest.indexOf('/')
+        if (first > 0 && isPackage(rest.substring(0, first))) {
+            pkg = rest.substring(0, first)
+            rest = rest.substring(first + 1)
+        }
+        val second = rest.indexOf('/')
+        if (second > 0 && PitPage.isPage(rest.substring(0, second))) {
+            page = rest.substring(0, second)
+            rest = rest.substring(second + 1)
+        }
+        val out = ArrayList<String>(3)
+        out.add(key)
+        // 中间态不能当候选：`a:Pay/ui_tap#确认` 是一个**不存在**的键形态
+        // （页面段必须带包名）。第一版把它加进链里，于是「页面级查不到就查
+        // App 级」实际查的是一个永远空的位置，升级即失忆且不报错。
+        if (page != null) out.add(if (pkg != null) "$pkg/$rest" else rest)
+        if (pkg != null) out.add(rest)
+        return out
+    }
 
     /**
      * 这个工具的失败该不该记在「某个 App」名下。
@@ -129,10 +213,16 @@ object PitSite {
     fun packagePrefix(tool: String, pkg: String): String {
         if (!usesScreen(tool)) return ""
         val p = pkg.trim()
-        if (p.isEmpty()) return ""
-        if (p.length > MAX_PACKAGE || !PACKAGE.matches(p)) return ""
+        if (!isPackage(p)) return ""
         return "$p/"
     }
+
+    /**
+     * 是不是一个能进键的包名。**键解析与键拼接共用这一处**：两边口径一旦分叉，
+     * 出现的就是「写得进去、查不出来」——坑照攒，预警永远不响。
+     */
+    fun isPackage(pkg: String): Boolean =
+        pkg.isNotEmpty() && pkg.length <= MAX_PACKAGE && PACKAGE.matches(pkg)
 
     /**
      * 自家界面不算坑：前台是北辰自己的对话页/悬浮球时，点到的是我们的按钮，
