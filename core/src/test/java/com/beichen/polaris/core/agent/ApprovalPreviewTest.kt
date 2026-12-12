@@ -134,4 +134,36 @@ class ApprovalPreviewTest {
         val text = ApprovalPreview.of("ui_batch", args)
         assertTrue("搜索不是动作，实际：$text", !text.contains("还会顺带"))
     }
+
+    // ---- 命令：正文是人话命令，后果走命令表（§11.21.4） -------------------
+
+    @Test
+    fun `shell 正文引用命令原文而不是 JSON`() {
+        val args = obj("""{"command":"rm -rf /sdcard/DCIM"}""")
+        val text = ApprovalPreview.of("shell_run", args).lines().first()
+        assertEquals("运行命令：rm -rf /sdcard/DCIM", text)
+    }
+
+    @Test
+    fun `shell 的后果走命令表，不说还会顺带`() {
+        val args = obj("""{"command":"rm -rf /sdcard/DCIM"}""")
+        val text = ApprovalPreview.of("shell_run", args)
+        assertTrue("要报递归删除，实际：$text", text.contains("执行后会："))
+        assertTrue("要报目录不可恢复，实际：$text", text.contains("删掉的整棵目录不可恢复"))
+        assertTrue("命令的后果不是「顺带」的，实际：$text", !text.contains("还会顺带"))
+    }
+
+    @Test
+    fun `只读命令不产生后果行`() {
+        val args = obj("""{"command":"ls -la"}""")
+        val text = ApprovalPreview.of("shell_run", args)
+        assertTrue("ls 没有后果，实际：$text", !text.contains("执行后会"))
+    }
+
+    @Test
+    fun `后台命令同样走命令表`() {
+        val args = obj("""{"command":"git reset --hard"}""")
+        val text = ApprovalPreview.of("shell_background", args)
+        assertTrue("后台版也要报，实际：$text", text.contains("没提交的改动全没了"))
+    }
 }

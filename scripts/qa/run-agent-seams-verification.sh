@@ -204,6 +204,7 @@ COMPILER_CP="$KOTLINC:$STDLIB:$TROVE:$JB_ANN${KREFLECT:+:$KREFLECT}:$DEPS"
 
 # §11.21.4 起 ApprovalPreview 依赖 Effects + Playbook.actionOf（后果预演），
 # 闭包补四个纯 Kotlin 文件：Effects / Playbook / Rehearsal / UiDangerWords。
+# 2026-12-12 又补两个：命令的后果走 CommandEffects，它自己依赖 ShellCommandRules 拆段。
 java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -classpath "$DEPS" -d "$OUT" -nowarn \
   "$CORE/AgentContract.kt" \
@@ -215,6 +216,8 @@ java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   "$EGRESS" \
   "$CORE/agent/ApprovalPreview.kt" \
   "$CORE/effects/Effects.kt" \
+  "$CORE/effects/CommandEffects.kt" \
+  "$CORE/agent/ShellCommandRules.kt" \
   "$CORE/agent/Playbook.kt" \
   "$CORE/agent/Rehearsal.kt" \
   "$CORE/agent/UiDangerWords.kt" \

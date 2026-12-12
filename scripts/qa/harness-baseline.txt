@@ -681,4 +681,13 @@
 #   另有四条读源码：StopNotice 必须真把第二句拼进停止语（「代码在、线不在」本项目常见）、
 #   停止摘要不许再说「说一下是哪一步」（模型没有撤回工具，兑现不了）、只读判定必须排在
 #   ui_ 前缀之前、取消分支仍走 StopNotice。15 条。
-191
+# 2026-12-12：191 → 192（新增 run-commandeffects-verification.sh，总表 §11.21.4 未做项 ③）。
+#   `shell_run` 的参数叫 `command`，不在 Playbook.actionOf 的取词字段里——后果预演对
+#   命令恒为空，`rm -rf /sdcard/DCIM` 一句不提地躺在审批卡的 JSON 里。这轮补
+#   core/effects/CommandEffects.kt：命令有自己的语法，用自己的规则表（17 条）。
+#   三条口径各自对着一种「天天误报」：引号里的字面量不是命令（`git commit -m "fix rm -rf"`）、
+#   /dev/null 不算被覆盖（`npm install > /dev/null 2>&1`）、`2>&1` 不是写文件。
+#   一条例外：`sh -c "rm -rf /"` 的引号内容**就是**命令，所以先摘内联串再抹引号，顺序不能反。
+#   末尾两条读源码钉接线：审批卡与执行日志都必须真调 CommandEffects（「代码在、线不在」）。
+#   33 条。
+192

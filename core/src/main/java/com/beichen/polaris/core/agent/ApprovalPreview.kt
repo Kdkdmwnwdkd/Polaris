@@ -1,5 +1,6 @@
 package com.beichen.polaris.core.agent
 
+import com.beichen.polaris.core.effects.CommandEffects
 import com.beichen.polaris.core.effects.Effects
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -78,9 +79,23 @@ object ApprovalPreview {
         val base = human ?: args.toString()
         // §11.21.4：审批卡是「点之前」最后一处能跟用户说话的地方。
         // 后果写在正文后面，不是弹第二个窗——问两遍会让人直接点允许。
-        val note = Effects.note(Effects.of(actionText(toolName, args)))
+        //
+        // 命令走另一条判据：`Playbook.actionOf` 只认 text/title 这些字段，
+        // `shell_run` 的参数叫 `command`，走自然语言那条恒为空——`rm -rf` 会
+        // 一句不提地躺在 JSON 里。命令有自己的语法，就得用自己的规则表。
+        val note = if (toolName in COMMAND_TOOLS) {
+            CommandEffects.note(CommandEffects.of(commandOf(args)))
+        } else {
+            Effects.note(Effects.of(actionText(toolName, args)))
+        }
         return of(if (note == null) base else "$base\n$note", limit)
     }
+
+    /** 参数里带 `command` 的工具：`shell_run` 与后台版 `shell_background`。 */
+    private val COMMAND_TOOLS = setOf("shell_run", "shell_background")
+
+    private fun commandOf(args: JsonObject): String =
+        (args["command"] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     /** 这次审批会作用到哪些对象：单步取参数里的文案，批处理把每步的文案拼起来。 */
     private fun actionText(toolName: String, args: JsonObject): String {
@@ -96,6 +111,13 @@ object ApprovalPreview {
     }
 
     private const val BATCH_TOOL = "ui_batch"
+
+    /**
+     * 命令摘要的截断长度。取 160：常见的一行 `cd x && ./gradlew …` 大概 60–120 字，
+     * 160 能让多数命令完整露出来；再长的（一整段 python -c）截断后仍有头部语义，
+     * 结尾由「共 N 字」交代清楚，不假装这就是全部。
+     */
+    private const val COMMAND_PREVIEW_CHARS = 160
 
     /**
      * 单步工具的人话摘要（2026-12-02）。
@@ -123,6 +145,17 @@ object ApprovalPreview {
                 text.isNotEmpty() -> "点击「${text.take(30)}」"
                 x != null && y != null -> "点击屏幕上的 ($x, $y)"
                 else -> null
+            }
+        }
+        // 命令正文原来走 JSON：`{"command":"rm -rf /sdcard/DCIM"}`。看清它要读一串引号和
+        // 转义，而这一行恰恰是用户决定按不按「允许」的依据。换成原样引用，保留命令本身
+        // （不改写、不概括——改了就不等于要执行的东西了），只在过长时截尾。
+        "shell_run", "shell_background" -> {
+            val cmd = commandOf(args).trim()
+            when {
+                cmd.isEmpty() -> null
+                cmd.length <= COMMAND_PREVIEW_CHARS -> "运行命令：$cmd"
+                else -> "运行命令：" + cmd.take(COMMAND_PREVIEW_CHARS) + "…（共 ${cmd.length} 字）"
             }
         }
         else -> null

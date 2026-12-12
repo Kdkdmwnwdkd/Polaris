@@ -64,7 +64,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-11 12:12</p>
+<p class="sub">最后更新 2026-12-12 02:01</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
@@ -5091,10 +5091,84 @@ Agent 的 <code>write_file</code> / <code>edit_file</code> 上，用户在编辑
 错的是比较的维度——现在只比长度，<code>EF7</code> 这条变异守着它。</p>
 <p>判据：单测 26 条 + harness 20 条；变异组 <code>effects</code> 七条全部 CAUGHT<br />
 （卸载要求对象词 / 只读也查 / 空提示 / 不排序 / 排除词失效 / 不归一空格大小写 / 不取最具体规则）。</p>
+<p><strong>已做（2026-12-12）：③ <code>shell_run</code> 的后果预演——命令自己一张表。</strong></p>
+<p>原来这条线对命令是<strong>空转</strong>的，不是不准，是没查：<code>Effects</code> 的取词走 <code>Playbook.actionOf</code>，<br />
+它只认 <code>text/title/label/query</code> 这些字段，而 <code>shell_run</code> 的参数叫 <code>command</code>。<br />
+于是审批卡上只有一坨 <code>{"command":"rm -rf /sdcard/DCIM"}</code>，后果预演恒为空——<br />
+最该被拦的那一行，一句提示都没有。</p>
+<p>命令也不能丢进自然语言规则：那边认「卸载」，而 <code>pm uninstall</code> 里既没有「卸载」两个字，<br />
+也没有能被词表命中的空格结构。所以新增 <code>core/effects/CommandEffects.kt</code>（零 Android），<br />
+17 条命令规则 + 一套独立的 <code>note()</code>（前缀是「执行后会：」，不是「还会顺带：」——<br />
+命令的后果不是顺带的，它就是这件事）。</p>
+<p>与既有的 <code>ShellCommandRules</code> 分工如下，三者互不替代：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>谁</th>
+<th>回答什么</th>
+<th>用在哪</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>needsApproval</code></td>
+<td>要不要弹窗</td>
+<td>审批闸门</td>
+</tr>
+<tr>
+<td><code>isDestructive</code></td>
+<td>能不能被「不再询问」记住</td>
+<td>授权记忆</td>
+</tr>
+<tr>
+<td><code>CommandEffects</code></td>
+<td><strong>用户会失去什么</strong></td>
+<td>审批卡正文、执行日志</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>echo x &gt; out.txt</code> 要弹窗、谈不上不可逆，但它确实会把 <code>out.txt</code> 原来的内容弄没——<br />
+这句话只有第三张表会说。</p>
+<p>三条口径，每条都对着一种「不这么做就天天误报」的写法：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>不做会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>引号里的字面量不算命令</td>
+<td><code>git commit -m "fix rm -rf bug"</code> 每次提交都弹「会删目录」</td>
+</tr>
+<tr>
+<td><code>/dev/null</code> 不算被覆盖</td>
+<td><code>npm install &gt; /dev/null 2&gt;&amp;1</code> 是最常见写法，报了就是天天报</td>
+</tr>
+<tr>
+<td><code>2&gt;&amp;1</code> 不是写文件</td>
+<td>它是 fd 复制；当成重定向会凭空多一句「1 号文件被覆盖」</td>
+</tr>
+</tbody>
+</table></div>
+<p>一条例外，顺序不能反：<code>sh -c "rm -rf /"</code> 的引号内容<strong>就是</strong>命令，抹掉等于放行最该拦的<br />
+那种。所以先摘解释器内联串递归判定，再做引号抹除。</p>
+<p>还有一条是「不假装知道」：<code>rm -rf $DIR</code> 的目标要到执行时才定，所以除了「删掉的整棵目录<br />
+不可恢复」，还会多说一句「作用对象由变量决定，执行时才确定」。这不是后果，但它决定了<br />
+上面那句后果会不会发生。</p>
+<p>判据：30 条 <code>CommandEffectsTest</code> + 5 条 <code>ApprovalPreviewTest</code>（正文引用命令原文而不是<br />
+JSON、命令走「执行后会」而不是「还会顺带」、只读命令不产生后果行、后台命令同样走命令表）<br />
++ 33 条 harness（其中 4 条读源码：<code>RULE_IDS</code> 与实现里用到的 id 必须双向对齐、<br />
+审批卡必须真调 <code>CommandEffects</code>、执行日志必须真调 <code>CommandEffects</code>）；<br />
+变异组 <code>cmdeff</code> 九条全捕获（引号没抹 / 递归只认大写 R / <code>/dev/null</code> 不排除 /<br />
+追加说成覆盖 / 注释没剥 / <code>sh -c</code> 不递归 / 本地脚本说成网上下载 / 变量目标不说 /<br />
+不按 Kind 排序）。</p>
 <p><strong>未做：</strong> ① 依赖图仍是人工表，没有「观察积累」那一半——现在只能靠人往里加；<br />
 ② 键里没有包名，两个 App 都叫「退款」会共用一条规则（同 §11.21.2 的数据源问题）；<br />
-③ <code>shell_run</code> 的 <code>command</code> 不在 <code>Playbook.actionOf</code> 的取词字段里，<code>rm -rf</code> 这类命令<br />
-暂时查不到后果——要等参数解析接上命令语义。</p>
+③ 命令的「作用对象在不在工作区之外」仍由 <code>ShellCommandRules.sensitiveReadRoot</code> 单独判，<br />
+两张表还没有合并成一次查询（读的时候问「读哪儿」，写的时候问「丢什么」，<br />
+用户在两处看到两句话）。</p>
 <h4>11.21.5 成本可见：每一步花了多少钱、多少电、多少时间</h4>
 <p>手机 agent 有一笔隐形账，用户从来不知道：这轮花了 0.3 元 token、掉了 6% 电、用了 40MB 流量、耗时 2 分 10 秒。</p>
 <p>显示出来会带来一个副产品，比成本本身更值钱：<strong>两档报价</strong>。</p>
@@ -5430,7 +5504,9 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
   （2026-12-09：位置与频率已落地，预警接在熔断文案上。2026-12-11：位置键补上包名，<br />
   两个 App 的「确认」不再并成一个坑；同日补上用户界面「设置 → 踩过的坑」，按应用分组、<br />
   按次数降序、可一键清空。仍缺页面特征。）</li>
-<li><strong>后果预演已落地（2026-12-09）</strong>：<code>core/effects/Effects.kt</code> 的规则表 + <code>PlanTool</code> 卡片行 + <code>ApprovalPreview</code> 审批正文。仍缺两半：依赖图没有「观察积累」，键里没有包名（与坑图同一个数据源问题）。</li>
+<li><strong>后果预演已落地（2026-12-09）</strong>：<code>core/effects/Effects.kt</code> 的规则表 + <code>PlanTool</code> 卡片行 + <code>ApprovalPreview</code> 审批正文。<br />
+  （2026-12-12：补上命令那一半——<code>CommandEffects</code> 17 条规则接进审批卡与执行日志，<br />
+<code>rm -rf</code> 不再无提示。仍缺两半：依赖图没有「观察积累」，键里没有包名——与坑图同一个数据源问题。）</li>
 <li><strong>事后撤已落地（2026-12-10）</strong>：<code>core/undo/UndoWindow.kt</code> 的 15 秒窗口 + <code>UndoEligible</code> 的<br />
   资格判定，接在编辑器的保存与删除上（顺手补上「编辑器保存以前不产生备份」这个洞）。<br />
   仍缺：对话页的一次性气泡、设置类改动的旧值回滚、跨会话撤销。</li>
@@ -5731,7 +5807,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>191 个 runner 全跑到，PASS=190 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-11 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>77 个文件 / 941 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>192 个 runner 全跑到，PASS=191 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1778 条 / 72 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>78 个文件 / 976 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -6206,7 +6282,8 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 | 2026-12-11 | <strong>§11.21.2 坑地图补上包名：两个 App 的「确认」不再是同一个坑</strong>。上一轮留下的「已知局限」是键里没有包名——数据源其实早就有了（<code>DeviceContextStore.foregroundPackageFresh()</code>，带 60 秒新鲜度），缺的是接进 <code>PitSite.of</code>。现在碰屏工具的键变成 <code>com.tencent.mm/ui_tap#确认</code>，四条口径钉死：只拼 <code>ui_*</code>（写文件与前台无关；<code>app_launch</code> 失败时前台还是启动前那个应用，拼上去等于记到别人家）；只用新鲜包名（旧包名配新失败会让坑长在用户早已离开的 App 上）；脏包名当没有（两段点分、≤128、无空白——窗口事件可能拿到类名或换行）；自家包名不记（前台是北辰自己时点到的是我们的按钮）。<strong>两处时序陷阱只能靠判据钉</strong>：① 超时路径必须复用调用发起时的 site——写工具预算 600 秒，等回来用户早切走了，重算会把「微信里点确认超时」记成「淘宝里点确认超时」；② 查询绝不跨 App 回退——带包名查不到时不拿别的 App 或升级前无包名老键顶账，预警宁可不响也不能指错门牌。代价写在明处：升级前攒的坑没有包名，拿到包名之后查不到，等于重新攒（那些记录无法归属到任何 App）；拿不到包名时仍按老键查。7 条 PitSite 单测 + 2 条 PitBook 联动 + 6 条 harness（其中 2 条读源码：<code>ToolExecutor.kt</code> 钉「超时不许重算」与「包名必须真传进 of」，<code>ChatViewModel.kt</code> 钉装配点真的接了新鲜包名与自家过滤），<code>pit</code> 组新增四条变异全捕获（9/9）。<strong>未做</strong>：页面特征（同一 App 里首页与支付页的「确认」仍是同一个坑）、坑图的用户界面 |<br />
 | 2026-12-11 | <strong>§11.21.2 后半：坑图终于有一页能看——「我常踩哪些坑」</strong>。上一条记的「未做：坑图的用户界面」补上了。坑图从 12-09 起一直在记，但一次也没露过脸：唯一出现的地方是熔断时那句预警。<strong>数据攒了却没人看得见，等于学会了但不说</strong>——和成本小票是同一个毛病（那边是话说错了，这边是话都没说）。新页在「设置 → 数据 → 踩过的坑」：<code>core/pit/PitDigest.kt</code> 负责人话翻译（纯函数），<code>ui/PitScreen.kt</code> 管排版，<code>app/pit/PitStore.kt</code> 管单例。四条口径各对应一种「不报错、只是读着不对」的坏法：<strong>按应用分组</strong>（平铺成跨应用大榜，用户点不进去也不知去哪修）/ <strong>「通用」组永远最后</strong>（99 次的 <code>write_file</code> 顶到最前，而它归不到任何 App，第一屏全是废信息）/ <strong>不显示原始 code 但要翻译</strong>，未知码<strong>原样露出</strong>（统一成「出错了」，不同故障看起来像同一个问题）/ <strong>坐标说成「屏幕上的某个位置」</strong>（「点了「@500,1200」」看不懂）。还有一条结构性的：页面与对话页必须共用同一个 <code>PitBook</code>——各自 new 就是两份「整表读入 + 整表写回」的快照，用户点「忘掉」后，下一次记坑又被对话页那份写回，<strong>清了没用且不报错</strong>；<code>PitStore</code> 单例 + 两条读源码的 harness 钉死。12 条单测 + 11 条 harness（3 条读源码：单例、路由分支、设置页入口——「页面写了但进不去」本项目已犯过几次），<code>pitdig</code> 组 6 条变异全捕获且每条只红 1 条；harness 基线 188 → 189。<strong>未做</strong>：页面特征（同一 App 里首页与支付页的「确认」仍是同一个坑，要工具返回页面标识） |<br />
 | 2026-12-11 | <strong>§11.21.8 跨设备：坑图跟着备份走，但只带坐标以外的</strong>。查这件事时发现更基础的缺口——<strong>备份里根本没有坑图</strong>。换机时用户最自然的动作是「导出备份 → 新机恢复」，而包里只有会话/记忆/提示词/档案，12-09 起攒的失败位置一条不在：于是「一台学会，两台会用」实际是「换台机器从零学」，且用户不会知道丢了什么（坑是暗的，丢了不响）。直接塞进去也不行：坑图存着文案锚点（<code>#确认</code>）、资源 id（<code>#@btn_ok</code>）与坐标网格（<code>#@500,1200</code>），<strong>只有前两种跨机器成立</strong>。带一批坐标的坏处不是多记几次，是<strong>预警指到不存在的地方</strong>——用户按提示去点，点到的却是别的东西，比什么都不带更坏。所以判据按<strong>锚点</strong>判而不是按工具判（<code>ui_tap</code> 两种都可能落）；四条口径：坐标不带但资源 id 带 / 合并是<strong>次数相加</strong>不是取较大值（2+1 才够 3 次提醒）/ 最近一次跟着时间更新的那一边走（对方时钟快时不许把本机记录改旧）/ 未来时间夹到现在（否则 <code>age()</code> 说「刚刚」）。还有一条数据语义：<strong>坑图合并、会话与记忆覆盖</strong>——前者是两台各自积累的经验，后者是同一份文档的两个副本。顺手修掉设置页「导出含 API Key」这句与 F6 实现相反的文案（说反了比不说更坏：用户怕泄漏就不敢备份）。12+4 条单测 + 10 条 harness（端到端 A 机→包→B 机→问要不要提醒）+ <code>pitport</code> 组 8 条变异全捕获；harness 基线 189 → 190。<strong>未做</strong>：偏好与完成判据的可携带、自动同步、页面特征 |<br />
-| 2026-12-11 | <strong>§11.21.7 后半：停止之后，「现在能不能直接接手」</strong>。上一格只说「做过什么」，没说「下一步怎么办」。新增 <code>core/agent/SafePoint.kt</code>（零 Android）：分四类（只读 / 文件写 / 碰屏 / 其他写），<strong>顺序即判据</strong>——把 <code>ui_</code> 前缀放到只读前面，<code>ui_tree</code> 就会被归进「撤不回来的碰屏」，而这句话是用户判断要不要动手的唯一依据。四条口径各对应一种「说错了不报错、只让人按错判断继续做事」：文件写失败<strong>不算</strong>半截（原子写失败 = 目标文件没被碰过；说成半截会让人去核对一个没发生的问题）/ 被中断的写<strong>不在这里重复</strong>（停止摘要已经说了「不确定」；说两遍会让人以为是两个问题）/ 碰屏完成是<strong>干净但撤不回来</strong>（两件事分开说，合并成一句会让用户去编辑器找不存在的备份）/ <code>shell_run</code> 报错<strong>必须算半截</strong>（<code>&gt;</code> 可能已经写了前半段，而它没有备份可退）。<strong>改判不做自动退回</strong>：① 工作区里没有「半截」可退——W-20 起原子写，停在任何时刻文件要么旧版要么新版；真正会留半截的 <code>shell_run</code> 没有备份；② 「停止」是「别再往下做了」，不是「刚才那些不算」，自动撤回等于替用户做了他没要求的决定。改为指向真能按的「编辑器 → 自动备份」。顺手删掉停止语里那句假承诺「要撤回的话，说一下是哪一步」——模型手里没有撤回工具，用户说「撤回」它只会回「好的」。17 条单测 + 15 条 harness（4 条读源码：第二句必须真拼进停止语 / 假承诺不许回来 / 只读判定必须排在前缀前 / 取消分支仍走 <code>StopNotice</code>），<code>safepoint</code> 组六条变异全捕获；harness 基线 190 → 191。<strong>未做</strong>：停止气泡里的一键退回（纯文本承载不了动作）、<code>shell_run</code> 的写目标识别、设置类改动回滚 |</p>
+| 2026-12-11 | <strong>§11.21.7 后半：停止之后，「现在能不能直接接手」</strong>。上一格只说「做过什么」，没说「下一步怎么办」。新增 <code>core/agent/SafePoint.kt</code>（零 Android）：分四类（只读 / 文件写 / 碰屏 / 其他写），<strong>顺序即判据</strong>——把 <code>ui_</code> 前缀放到只读前面，<code>ui_tree</code> 就会被归进「撤不回来的碰屏」，而这句话是用户判断要不要动手的唯一依据。四条口径各对应一种「说错了不报错、只让人按错判断继续做事」：文件写失败<strong>不算</strong>半截（原子写失败 = 目标文件没被碰过；说成半截会让人去核对一个没发生的问题）/ 被中断的写<strong>不在这里重复</strong>（停止摘要已经说了「不确定」；说两遍会让人以为是两个问题）/ 碰屏完成是<strong>干净但撤不回来</strong>（两件事分开说，合并成一句会让用户去编辑器找不存在的备份）/ <code>shell_run</code> 报错<strong>必须算半截</strong>（<code>&gt;</code> 可能已经写了前半段，而它没有备份可退）。<strong>改判不做自动退回</strong>：① 工作区里没有「半截」可退——W-20 起原子写，停在任何时刻文件要么旧版要么新版；真正会留半截的 <code>shell_run</code> 没有备份；② 「停止」是「别再往下做了」，不是「刚才那些不算」，自动撤回等于替用户做了他没要求的决定。改为指向真能按的「编辑器 → 自动备份」。顺手删掉停止语里那句假承诺「要撤回的话，说一下是哪一步」——模型手里没有撤回工具，用户说「撤回」它只会回「好的」。17 条单测 + 15 条 harness（4 条读源码：第二句必须真拼进停止语 / 假承诺不许回来 / 只读判定必须排在前缀前 / 取消分支仍走 <code>StopNotice</code>），<code>safepoint</code> 组六条变异全捕获；harness 基线 190 → 191。<strong>未做</strong>：停止气泡里的一键退回（纯文本承载不了动作）、<code>shell_run</code> 的写目标识别、设置类改动回滚 |<br />
+| 2026-12-12 | <strong>§11.21.4 未做项 ③：命令的后果预演</strong>。<code>shell_run</code> 的参数叫 <code>command</code>，不在 <code>Playbook.actionOf</code> 的取词字段里——后果预演对命令<strong>恒为空</strong>：审批卡上只有一坨 <code>{"command":"rm -rf /sdcard/DCIM"}</code>，最该拦的那一行一句提示都没有。新增 <code>core/effects/CommandEffects.kt</code>（零 Android，17 条规则）与独立 <code>note()</code>（前缀「执行后会：」，不是「还会顺带：」——命令的后果不是顺带的）。与 <code>ShellCommandRules</code> 分工：<code>needsApproval</code> 管要不要问、<code>isDestructive</code> 管能不能记住、<code>CommandEffects</code> 管用户会失去什么；<code>echo x &gt; out.txt</code> 要问、谈不上不可逆，但确实会毁掉原内容——只有第三张表会说。三条口径各对一种「天天误报」：引号里的字面量不算命令（<code>git commit -m "fix rm -rf bug"</code>）/ <code>/dev/null</code> 不算被覆盖（<code>npm install &gt; /dev/null 2&gt;&amp;1</code>）/ <code>2&gt;&amp;1</code> 是 fd 复制不是写文件。一条例外，顺序不能反：<code>sh -c "rm -rf /"</code> 的引号内容<strong>就是</strong>命令，先摘内联串递归再抹引号。另有一条「不假装知道」：<code>rm -rf $DIR</code> 的目标执行时才定，除后果外补一句「作用对象由变量决定」。30 条单测 + 5 条审批卡单测 + 33 条 harness（4 条读源码：规则 id 与实现双向对齐 / 审批卡与执行日志必须真调 <code>CommandEffects</code>），<code>cmdeff</code> 组九条变异全捕获；harness 基线 191 → 192。<strong>未做</strong>：依赖图的观察积累、键里的包名、与 <code>sensitiveReadRoot</code> 合成一次查询 |</p>
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
 | 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />

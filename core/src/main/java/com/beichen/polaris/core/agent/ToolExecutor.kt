@@ -14,12 +14,15 @@ import com.beichen.polaris.core.ToolPart
 import com.beichen.polaris.core.ToolRegistry
 import com.beichen.polaris.core.ToolResult
 import com.beichen.polaris.core.formatToolResult
+import com.beichen.polaris.core.effects.CommandEffects
 import com.beichen.polaris.core.effects.Effects
 import com.beichen.polaris.core.isTransientFailureCode
 import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.truncateToolResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * 单次工具调用的默认预算（R2 三层超时的第二层，毫秒）。
@@ -523,11 +526,21 @@ class RegistryToolExecutor(
         // §11.21.4：执行前的后果预演。审批卡上已经给用户看过了，这里留一条日志，
         // 让「为什么这一步把别的 App 弄坏了」事后能对上账——出问题时日志是唯一证据。
         // 带上规则 id：文案将来会被改写，规则名是稳定的，排障时按它查。
-        Effects.of(Playbook.actionOf(call.arguments), ToolBudget.readOnlyOf(tool))
-            .takeIf { it.isNotEmpty() }
-            ?.let { hits ->
-                val rules = hits.map { it.rule }.distinct().joinToString(",")
-                AgentLogger.i("Tool", "后果预演 ${call.name}：${Effects.note(hits)}（规则 $rules）")
+        //
+        // 命令走另一张表：`Playbook.actionOf` 只认 text/title，`shell_run` 的参数叫
+        // `command`——走自然语言那条恒为空，日志里就永远没有 `rm -rf` 这一行。
+        val readOnly = ToolBudget.readOnlyOf(tool)
+        val isCommand = call.name in COMMAND_TOOLS
+        val hits = if (isCommand) {
+            CommandEffects.of(commandOf(call.arguments), readOnly)
+        } else {
+            Effects.of(Playbook.actionOf(call.arguments), readOnly)
+        }
+        hits.takeIf { it.isNotEmpty() }
+            ?.let {
+                val rules = it.map { h -> h.rule }.distinct().joinToString(",")
+                val line = if (isCommand) CommandEffects.note(it) else Effects.note(it)
+                AgentLogger.i("Tool", "后果预演 ${call.name}：$line（规则 $rules）")
             }
         return try {
             val start = System.currentTimeMillis()
@@ -719,6 +732,18 @@ class RegistryToolExecutor(
         return if (readOnly) ToolCallOutcome.Interrupted else ToolCallOutcome.Unknown
     }
 }
+
+/**
+ * 参数里带 `command` 的工具。
+ *
+ * 与 `ApprovalPreview` 里那份同一口径：`shell_run` 与后台版都跑命令，
+ * 命令的后果要走 [CommandEffects] 那张表，不能走自然语言规则。
+ */
+private val COMMAND_TOOLS = setOf("shell_run", "shell_background")
+
+/** 取 `command` 参数；不是命令工具或参数缺失时返回空串（空串不产生后果，也就没有假提示）。 */
+private fun commandOf(args: kotlinx.serialization.json.JsonObject): String =
+    (args["command"] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
 /**
  * ToolResult → ToolMessage 的单一构造点（T01 抽出，executor 与 loop 共用）：

@@ -262,6 +262,18 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.effects.EffectsTest"],
     },
+    # 命令的后果预演（§11.21.4 未做项 ③，2026-12-12）。编译闭包 = 命令判定 + 拆段 + 规则。
+    # 这一组的坏法全是「不报错」：定位写偏 → 规则死；口径放宽 → 天天误报；
+    # 引号没抹 → 每次提交都弹「会删目录」。用户被假报三次之后，真的那次也不看。
+    "cmdeff": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
+            "core/src/test/java/com/beichen/polaris/core/effects/CommandEffectsTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.effects.CommandEffectsTest"],
+    },
     # 回滚诚实性（§11.21.3，2026-12-09）。编译闭包 = 备份仓 + 原子写 + 文本 diff。
     # 这一组的坏法全是「装成功」：不报错、不崩溃，只是界面说「已回滚」而事实不是，
     # 或者把用户点错的那一版永久吞掉。所以变异全部指向「哪一步的校验被省掉」。
@@ -2462,6 +2474,88 @@ MUTATIONS = [
         "old": "        if (p.length <= MAX_PATH) return p",
         "new": "        return p",
         "expect": ["路径太长只留末两段"],
+    },
+    {
+        # 引号内容当成命令：`git commit -m "fix rm -rf bug"` 每次提交都弹「会删目录」。
+        # 误报的代价比漏报高——用户被假报三次之后，真的那次也不看。
+        "id": "CE1 引号里的字面量被当成命令",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": r"""                c == '\'' || c == '"' -> {""",
+        "new": r"""                c == '\u0000' -> {""",
+        "expect": ["引号里的分号不是命令分隔符"],
+    },
+    {
+        # `-rf` 里的 r 不认：递归删除被降级成单文件，用户以为只删一个文件。
+        "id": "CE2 递归标志只认大写 R",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": """                val recursive = shortFlags.any { 'r' in it || 'R' in it } || "--recursive" in flags""",
+        "new": """                val recursive = shortFlags.any { 'R' in it } || "--recursive" in flags""",
+        "expect": ["递归删除要说整棵目录"],
+    },
+    {
+        # /dev/null 也报「目标文件被覆盖」：`npm install > /dev/null 2>&1` 天天弹。
+        "id": "CE3 重定向到 /dev/null 也报覆盖",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": """            if (target in DISCARD_TARGETS || target.startsWith("/dev/fd/")) continue""",
+        "new": """            if (false) continue""",
+        "expect": ["重定向到 dev null 不报"],
+    },
+    {
+        # 追加与覆写不分：`>>` 不会毁掉原内容，说成「被覆盖」会让人去恢复一个没丢的文件。
+        "id": "CE4 追加被说成覆盖",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": """            if (op == ">>") {""",
+        "new": """            if (false) {""",
+        "expect": ["覆写与追加分开说"],
+    },
+    {
+        # # 注释不剥：`# rm -rf /sdcard` 只是一行备注，却会弹「会删目录」。
+        "id": "CE5 注释里的命令也算命令",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": r"""                c == '#' && (i == 0 || raw[i - 1].isWhitespace()) -> {""",
+        "new": r"""                c == '\u0000' && (i == 0 || raw[i - 1].isWhitespace()) -> {""",
+        "expect": ["行尾注释里的重定向符号不算重定向"],
+    },
+    {
+        # 不递归进 sh -c：`sh -c "rm -rf /"` 是最该拦的那一行，抹完引号就什么都不剩。
+        "id": "CE6 sh -c 里的命令不递归",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": """        if (depth < MAX_DEPTH) {""",
+        "new": """        if (false) {""",
+        "expect": ["sh -c 里的命令仍然要报"],
+    },
+    {
+        # 本地脚本当成网上下载的：`cat install.sh | sh` 是本地文件，说「下载前无法确定」是编的。
+        "id": "CE7 本地脚本被说成网上下载",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": """        val hasDownloader = segs.any { seg -> headOf(seg) in DOWNLOADERS }""",
+        "new": """        val hasDownloader = true""",
+        "expect": ["执行本地脚本不说从网上下载"],
+    },
+    {
+        # 变量目标不说：`rm -rf $DIR` 到底删哪儿执行时才知道，这句话是用户唯一的提醒。
+        "id": "CE8 变量目标不说对象不确定",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": """        if (DYNAMIC.containsMatchIn(raw)) {""",
+        "new": """        if (false) {""",
+        "expect": ["变量目标要说对象执行时才定"],
+    },
+    {
+        # 不按 Kind 排序：会坏的排在会丢的后面，用户读到一半就去做决定了。
+        "id": "CE9 不按 Kind 排序",
+        "group": "cmdeff",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+        "old": """        val parts = hits.sortedBy { it.effect.kind.ordinal }.map { it.effect.what }""",
+        "new": """        val parts = hits.map { it.effect.what }""",
+        "expect": ["会坏的排会丢的前面"],
     },
 ]
 
