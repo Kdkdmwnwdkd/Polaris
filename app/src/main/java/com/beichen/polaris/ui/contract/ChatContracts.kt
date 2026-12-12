@@ -11,6 +11,7 @@ import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.PromptItem
 import com.beichen.polaris.skill.ModelConfig
 import com.beichen.polaris.ui.ApprovalRequest
+import com.beichen.polaris.ui.ChatUndoFacade
 import com.beichen.polaris.ui.FileAttachResult
 import com.beichen.polaris.ui.PendingFile
 import com.beichen.polaris.ui.RetryState
@@ -61,6 +62,9 @@ interface ChatTurnState {
 
     /** §11.21.5：本回合花费的一句小票（不值得说时为 null，不显示）。 */
     val receiptNotice: StateFlow<String?>
+
+    /** §11.21.3：agent 写完文件后的撤销气泡（窗口与五档结果都在这里）。 */
+    val chatUndo: ChatUndoFacade
     val retryState: StateFlow<RetryState?>
     val pendingApproval: StateFlow<ApprovalRequest?>
     val planPending: StateFlow<PlanBroker.Plan?>

@@ -306,6 +306,16 @@ GROUPS = {
             "com.beichen.polaris.core.undo.UndoEligibleTest",
         ],
     },
+    # 对话页撤销气泡的判定与措辞（§11.21.3 未做项 ①，2026-12-12）。
+    # 这一组全是「不崩、只是把用户带错」的坏法：没副本也给按钮、未知工具也开窗、
+    # 绝对路径把文件名挤出屏幕、多文件不说只撤一份、失败说「撤销失败」四个字。
+    "writeundo": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/WriteUndoTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.undo.WriteUndoTest"],
+    },
     # 「永远别忘」（§11.21.6，2026-12-10）。编译闭包 = 记忆仓 + 原子写 + 自动抽取。
     # 组的坏法全是「钉了等于没钉」：只改内存不落盘、冲突时照样被顶掉、
     # 钉住顺手把失效条目复活、不存在的 id 也报成功。它们都不崩，只是用户
@@ -2556,6 +2566,78 @@ MUTATIONS = [
         "old": """        val parts = hits.sortedBy { it.effect.kind.ordinal }.map { it.effect.what }""",
         "new": """        val parts = hits.map { it.effect.what }""",
         "expect": ["会坏的排会丢的前面"],
+    },
+    {
+        # 未知工具也给气泡：用户按了「撤销」，撤的可能是别的东西，而且不报错。
+        "id": "WU1 不认识的工具也开窗",
+        "group": "writeundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+        "old": """        else -> null""",
+        "new": """        else -> ACTION_WRITE""",
+        "expect": ["不认识的工具即使有副本也不给气泡"],
+    },
+    {
+        # 没副本也开窗：按钮按下去撤不回来，比不给更坏。
+        "id": "WU2 空副本也算有",
+        "group": "writeundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+        "old": """        action(tool) != null && !backupId.isNullOrBlank()""",
+        "new": """        action(tool) != null""",
+        "expect": ["没留到副本不给气泡"],
+    },
+    {
+        # 绝对路径不归一：整条 /data/user/0/... 塞进气泡，文件名被挤出屏幕。
+        "id": "WU3 绝对路径不归一",
+        "group": "writeundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+        "old": """        val absolute = p.startsWith("/") || Regex("^[A-Za-z]:/").containsMatchIn(p)""",
+        "new": """        val absolute = false""",
+        "expect": ["绝对路径只留末两段"],
+    },
+    {
+        # 超长不截断：一整段目录名把气泡撑成三行，按钮被挤到看不见的地方。
+        "id": "WU4 超长不截断",
+        "group": "writeundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+        "old": """        if (p.length > MAX_PATH) p = "…" + p.takeLast(MAX_PATH)""",
+        "new": """        if (false) p = "…" + p.takeLast(MAX_PATH)""",
+        "expect": ["超长路径保留尾部"],
+    },
+    {
+        # 只有一份也说「还改了 0 个文件」：多一句噪音，用户会开始怀疑哪里还改了东西。
+        "id": "WU5 只有一份也啰嗦",
+        "group": "writeundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+        "old": """        if (total <= 1) null""",
+        "new": """        if (total < 1) null""",
+        "expect": ["只有一份时不多话"],
+    },
+    {
+        # 失败说「撤销失败」四个字：等于没说，用户还得自己去翻文件确认是哪一版。
+        "id": "WU6 失败只说四个字",
+        "group": "writeundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+        "old": """    fun failure(label: String): String = "没撤回来：$label 现在仍是改过之后的样子\"""",
+        "new": """    fun failure(label: String): String = "撤销失败：$label\"""",
+        "expect": ["失败要说现在是什么状态"],
+    },
+    {
+        # 反斜杠不转：Windows 风格的路径整条显示成 notes\a.txt，读起来像转义出错。
+        "id": "WU7 反斜杠不归一",
+        "group": "writeundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+        "old": """        var p = raw.trim().replace('\\\\', '/')""",
+        "new": """        var p = raw.trim()""",
+        "expect": ["反斜杠与重复斜杠归一"],
+    },
+    {
+        # 空路径不兜底：气泡变成「写入 」——末尾一个空格，读起来像被截断了。
+        "id": "WU8 空路径留悬空空格",
+        "group": "writeundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+        "old": """        return if (shown.isEmpty()) act else "$act $shown\"""",
+        "new": """        return "$act $shown\"""",
+        "expect": ["路径为空时只给动词"],
     },
 ]
 

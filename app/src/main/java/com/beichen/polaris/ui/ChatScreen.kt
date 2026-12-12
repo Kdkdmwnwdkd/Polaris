@@ -584,6 +584,8 @@ fun ChatScreen(
         // 输出被长度上限截断：不提示的话「说到一半」与「说完了」在界面上完全一样。
         truncationNotice?.let { InterruptedBanner(it) { vm.dismissTruncationNotice() } }
         vm.receiptNotice.collectAsStateWithLifecycle().value?.let { InterruptedBanner(it) { vm.dismissReceiptNotice() } }
+        // §11.21.3：agent 写完文件后的撤销气泡（15 秒，窗口过了自己消失）。
+        ChatUndoHost(vm.chatUndo)
         // B 批：上次长任务被中断的恢复提示——切后台回来能看到「做到哪、可以直接说继续」。
         vm.interruptedNotice.collectAsStateWithLifecycle().value?.let { InterruptedBanner(it) { vm.dismissInterruptedNotice() } }
         // W-14：模型用 ask_user 提问时，输入栏上方出现选择卡片（回答后自动消失）

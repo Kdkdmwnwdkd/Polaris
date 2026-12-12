@@ -88,6 +88,11 @@ class ToolDeps(
     val approval: () -> ToolApproval,
     val jobStore: JobStore,
     val jobRunner: JobRunner,
+    /**
+     * §11.21.3：写工具留完副本后把（工具名、相对路径、备份 id）送出去，
+     * 供对话页的撤销气泡开窗。默认空实现——桌宠等不显示气泡的宿主不用关心。
+     */
+    val onWriteBackup: (tool: String, path: String, backupId: String?) -> Unit = { _, _, _ -> },
 )
 
 /**
@@ -109,6 +114,17 @@ class ToolDeps(
 object ToolAssembler {
 
     /**
+     * 写工具的备份钩子。
+     *
+     * 备份 id 以前只留在磁盘上，界面上唯一能拿到它的地方是编辑器的「保存」——
+     * agent 写完文件后，用户没有任何可见入口知道「刚才那一下能撤」。这里把 id
+     * 顺路送出去（不改变写入行为，备份失败也不阻断写入），对话页据此开气泡。
+     */
+    private fun writeHook(deps: ToolDeps, tool: String) = WriteBackupHook { path ->
+        deps.fileBackupStore.backupBeforeWrite(path).also { deps.onWriteBackup(tool, path, it) }
+    }
+
+    /**
      * 主界面这一路的完整工具表。
      *
      * 计时口径照旧：`preRegistry` 与 `registry` 两个 mark 之间就是全部工具实例化的耗时。
@@ -119,9 +135,9 @@ object ToolAssembler {
         deps.startup.mark("preRegistry") // 口径：ToolRegistry() 构造极轻，重的是下面 45 个 register
         register(HttpRequestTool())
         register(ReadFileTool(deps.workspace))
-        register(WriteFileTool(deps.workspace, WriteBackupHook { deps.fileBackupStore.backupBeforeWrite(it) }))
+        register(WriteFileTool(deps.workspace, writeHook(deps, "write_file")))
         // W-20：精确编辑（局部替换，不整文件覆写）+ 网页搜索（实时信息入口）
-        register(EditFileTool(deps.workspace, WriteBackupHook { deps.fileBackupStore.backupBeforeWrite(it) }))
+        register(EditFileTool(deps.workspace, writeHook(deps, "edit_file")))
         register(WebSearchTool())
         register(ClipboardTool(deps.app))
         register(NotificationTool(deps.app))

@@ -171,9 +171,6 @@ import java.io.File
 
 /** `SkillUiInfo` / `SkillToolInfo` 已搬到 SkillUi.kt（纯数据，不必占这个冻结文件的行数）。 */
 
-
-
-
 /**
  * UI 与业务的唯一桥梁：持有注册表、Agent 循环与配置，对外只暴露 StateFlow。
  * 业务规则（工具注册、循环策略、Skill 接入）都在这里组装，Compose 只负责渲染。
@@ -204,6 +201,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      * 那是人工拍点，这个是自动逐次留底。
      */
     private val fileBackupStore = FileBackupStoreFactory.default(app)
+
+    /** §11.21.3：对话页的撤销气泡（窗口与五档结果在 [ChatUndoFacade]，备份 id 由写钩子送回）。 */
+    override val chatUndo = ChatUndoFacade({ fileBackupStore.restoreDetailed(it).ok })
 
     /**
      * B 批：Agent 长任务的运行态存储（用于进程被杀后的恢复提示）。
@@ -727,7 +727,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     private val _translatingIndex = MutableStateFlow<Int?>(null)
     override val translatingIndex: StateFlow<Int?> = _translatingIndex.asStateFlow()
 
-
     /**
      * 工具表。**装配清单不在这里**——52 个工具与它们的依赖面全在 [ToolAssembler]，
      * 这里只提供依赖并持有结果（3.1 第六批，v4 §3.3）。
@@ -760,6 +759,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             approval = { approvalHandler },
             jobStore = jobStore,
             jobRunner = jobRunner,
+            onWriteBackup = chatUndo::record,
         )
     )
 
@@ -924,7 +924,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         activeId = { _activeConversationId.value },
         onStarted = {
             _truncationNotice.value = null
-            receipt.begin()
+            receipt.begin().also { chatUndo.beginTurn() }
         },
         onSettling = { owner -> projection.settleInterrupted(owner) },
         onFinished = { rebuildMessages ->
@@ -956,7 +956,6 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         currentModelId = { modelCtl.currentModel() },
     )
     override val messages: StateFlow<List<UiItem>> = projection.items
-
 
     /** W-RT7：当前会话的费用下钻，逻辑见 [ReceiptFacade.costDrillDown]。 */
     override fun costDrillDown(): List<ModelPricing.ModelCost> = receipt.costDrillDown(messages.value)

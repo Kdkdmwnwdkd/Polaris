@@ -225,8 +225,11 @@ fun main() {
         val asm = read("app/src/main/java/com/beichen/polaris/tools/ToolAssembler.kt")
         assertTrue("应注入 FileBackupStore", "FileBackupStoreFactory.default(app)" in src)
         assertTrue("宿主应把备份仓交给装配器", "fileBackupStore = fileBackupStore" in src)
-        assertTrue("WriteFileTool 应传入备份钩子", "WriteFileTool(deps.workspace, WriteBackupHook" in asm)
-        assertTrue("EditFileTool 应传入备份钩子", "EditFileTool(deps.workspace, WriteBackupHook" in asm)
+        // 2026-12-12：钩子从匿名 lambda 收成 writeHook(...)，多送一个工具名
+        // （对话页撤销气泡要用）。判据改成钉两条：工具名具名、钩子内真的留副本。
+        assertTrue("WriteFileTool 应传入备份钩子", "WriteFileTool(deps.workspace, writeHook(deps, \"write_file\"))" in asm)
+        assertTrue("EditFileTool 应传入备份钩子", "EditFileTool(deps.workspace, writeHook(deps, \"edit_file\"))" in asm)
+        assertTrue("钩子必须真的调用 backupBeforeWrite", "deps.fileBackupStore.backupBeforeWrite(path)" in asm)
     }
 
     /* ------------------------- B3 前台服务与运行态 ------------------------- */
