@@ -1126,7 +1126,12 @@ private fun testAppearanceEnhancements() {
         assertContains("V2", main, "AppearanceState.load(")
         assertContains("V2", main, "val dynamicColor = AppearanceState.dynamicColor")
         assertContains("V2", main, "accent = accent")
-        assertContains("V2", main, "onDynamicColorChange = { AppearanceState.setDynamicColor(ctx, it) }")
+        // 2026-12-13：主题/取色改走 vm（外观撤销要记旧值）。直连单例的表现是
+        // 颜色变了、气泡没有——撤销静默失效。断言因此从「回调里调单例」改成「屏幕调 vm」。
+        val screen = readSource("ui/AppearanceScreen.kt")
+        assertContains("V2", screen, "vm.setThemeMode(ThemeMode.")
+        assertContains("V2", screen, "vm.setDynamicColor(")
+        assertTrue("V2 主题/取色不许再直连 AppearanceState", "AppearanceState.setThemeMode" !in main)
     }
     check("V3 前台判定：Application ActivityLifecycleCallbacks started/stopped 计数") {
         assertContains("V3", activity, "registerActivityLifecycleCallbacks")
@@ -1177,12 +1182,12 @@ private fun testAppearanceEnhancements() {
         assertContains("V7", settings, "vm.setCompletionNotifyEnabled(false)")
         assertContains("V7", settings, "vm.setCompletionNotifyEnabled(true)")
     }
-    check("V8 AppScaffold：动态取色参数穿透到设置页（宽窄两路 ScreenHost 同参）") {
+    check("V8 AppScaffold：外观参数穿透到设置页（宽窄两路同参）") {
         assertContains("V8", scaffold, "dynamicColor: Boolean = false,")
-        assertContains("V8", scaffold, "onDynamicColorChange: (Boolean) -> Unit = {}")
-        assertTrue("V8", scaffold.split("dynamicColor, onDynamicColorChange,").size - 1 >= 2)
-        assertContains("V8", scaffold, "dynamicColor,")
-        assertContains("V8", scaffold, "onDynamicColorChange,")
+        // 2026-12-13：主题/取色不再经回传穿透——外观页直接调 vm（撤销要记旧值）。
+        // 两路 ScreenHost 仍必须同参，否则宽窄屏切换后「动态取色」显示不一致。
+        assertTrue("V8", scaffold.split("vm, themeMode, dynamicColor,").size - 1 >= 2)
+        assertContains("V8", scaffold, "AppearanceScreen(vm, themeMode, dynamicColor)")
     }
 }
 

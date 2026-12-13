@@ -281,9 +281,7 @@ private fun AgentKitApp(
         AppScaffold(
             vm = vm,
             themeMode = themeMode,
-            onThemeModeChange = { AppearanceState.setThemeMode(ctx, it) },
             dynamicColor = dynamicColor,
-            onDynamicColorChange = { AppearanceState.setDynamicColor(ctx, it) },
             initialRoute = pendingDest,
             onRouteConsumed = onDestConsumed,
         )

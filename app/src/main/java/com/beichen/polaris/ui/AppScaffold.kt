@@ -180,16 +180,13 @@ internal fun String.isErrorLogLine(): Boolean = split(' ').getOrNull(1) == "ERRO
  *
  * @param themeMode 明暗模式（设置页三选，由 MainActivity 用 rememberSaveable 持有）。
  * @param dynamicColor 功能五（P1-10）：Material You 动态取色开关（进程内有效）。
- * @param onDynamicColorChange 动态取色切换回调（写回宿主持有的状态）。
  */
 @Composable
 fun AppScaffold(
     // 组装根：全 App 唯一持有 ChatViewModel 具体类型并按窄接口分发；守卫只允许本文件出现该类型。
     vm: ChatViewModel,
     themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit,
     dynamicColor: Boolean = false,
-    onDynamicColorChange: (Boolean) -> Unit = {},
     /** 外来跳转目标（桌宠「去换引擎」）。一次性：消费后由 [onRouteConsumed] 清空。 */
     initialRoute: String? = null,
     onRouteConsumed: () -> Unit = {},
@@ -445,8 +442,7 @@ onExportConversation = { id ->
                                 }
                                 Box(Modifier.weight(1f)) {
                                     ScreenHost(
-                                        dest, vm, themeMode, onThemeModeChange,
-                                        dynamicColor, onDynamicColorChange,
+                                        dest, vm, themeMode, dynamicColor,
                                         onSelect, onPageBack, unreadErrors, hasUnreadCrash
                                     )
                                 }
@@ -466,8 +462,7 @@ onExportConversation = { id ->
                         }
                         Box(Modifier.weight(1f)) {
                             ScreenHost(
-                                dest, vm, themeMode, onThemeModeChange,
-                                dynamicColor, onDynamicColorChange,
+                                dest, vm, themeMode, dynamicColor,
                                 onSelect, onPageBack, unreadErrors, hasUnreadCrash
                             )
                         }
@@ -587,9 +582,7 @@ private fun ScreenHost(
     dest: AppDest,
     vm: ChatViewModel,
     themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit,
     dynamicColor: Boolean,
-    onDynamicColorChange: (Boolean) -> Unit,
     onNavigate: (AppDest) -> Unit,
     onBack: () -> Unit,
     unreadErrors: Int,
@@ -674,13 +667,7 @@ private fun ScreenHost(
                         dynamicColor = dynamicColor,
                         onNavigate = onNavigate
                     )
-                    AppDest.APPEARANCE -> AppearanceScreen(
-                        vm,
-                        themeMode,
-                        onThemeModeChange,
-                        dynamicColor,
-                        onDynamicColorChange
-                    )
+                    AppDest.APPEARANCE -> AppearanceScreen(vm, themeMode, dynamicColor)
                     AppDest.VOICE -> VoiceEngineScreen(onOpenStyle = { onNavigate(AppDest.VOICE_STYLE) })
                     AppDest.VOICE_STYLE -> VoiceStyleScreen(
                         onOpenClone = { onNavigate(AppDest.VOICE_CLONE) }

@@ -62,12 +62,13 @@ import com.beichen.polaris.ui.contract.ChatAppearanceContract
 fun AppearanceScreen(
     vm: ChatAppearanceContract,
     themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit,
-    dynamicColor: Boolean,
-    onDynamicColorChange: (Boolean) -> Unit
+    dynamicColor: Boolean
 ) {
     Column(Modifier.fillMaxWidth()) {
         PageTopBar(title = AppDest.APPEARANCE.title)
+        // §11.21.3 ⑥：改错了颜色要能撤回。气泡放在滚动区外——翻到页面底部调色时，
+        // 气泡也跟着滚走，用户会以为「这一次没有撤销机会」。
+        SettingUndoHost(vm.settingUndo)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -98,17 +99,17 @@ fun AppearanceScreen(
                     ThemeModeChip(
                         label = "跟随系统",
                         selected = themeMode == ThemeMode.SYSTEM,
-                        onClick = { onThemeModeChange(ThemeMode.SYSTEM) }
+                        onClick = { vm.setThemeMode(ThemeMode.SYSTEM) }
                     )
                     ThemeModeChip(
                         label = "浅色",
                         selected = themeMode == ThemeMode.LIGHT,
-                        onClick = { onThemeModeChange(ThemeMode.LIGHT) }
+                        onClick = { vm.setThemeMode(ThemeMode.LIGHT) }
                     )
                     ThemeModeChip(
                         label = "深色",
                         selected = themeMode == ThemeMode.DARK,
-                        onClick = { onThemeModeChange(ThemeMode.DARK) }
+                        onClick = { vm.setThemeMode(ThemeMode.DARK) }
                     )
                 }
             }
@@ -119,7 +120,7 @@ fun AppearanceScreen(
                 description = "只换强调色，背景与文字保持原有对比度"
             ) {
                 Spacer(Modifier.height(AgentSpacing.space2))
-                AccentPicker()
+                AccentPicker(vm)
                 Spacer(Modifier.height(AgentSpacing.space3))
             }
 
@@ -140,7 +141,7 @@ fun AppearanceScreen(
                         trailing = {
                             AkSwitch(
                                 checked = dynamicColor,
-                                onCheckedChange = onDynamicColorChange
+                                onCheckedChange = { vm.setDynamicColor(it) }
                             )
                         }
                     )
@@ -172,7 +173,7 @@ private fun ThemeModeChip(
  * 选中态用「外圈 + 对勾」而不是只放大：色块本身有深浅，只靠尺寸在小屏上分辨不出来。
  */
 @Composable
-private fun AccentPicker() {
+private fun AccentPicker(vm: ChatAppearanceContract) {
     val ctx = LocalContext.current
     val currentHex = AppearanceState.accentHex
     var custom by remember(currentHex) { mutableStateOf(currentHex ?: "") }
@@ -193,7 +194,7 @@ private fun AccentPicker() {
                             else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                             shape = CircleShape
                         )
-                        .clickable { AppearanceState.setAccent(ctx, hex) }
+                        .clickable { vm.setAccent(hex) }
                 )
             }
             // 「恢复默认」：不选预设也不选自定义就是品牌色
@@ -206,7 +207,7 @@ private fun AccentPicker() {
                         color = MaterialTheme.colorScheme.outline,
                         shape = CircleShape
                     )
-                    .clickable { AppearanceState.setAccent(ctx, null) },
+                    .clickable { vm.setAccent(null) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -236,7 +237,7 @@ private fun AccentPicker() {
                     if (parsed == null) {
                         Toast.makeText(ctx, "颜色格式是 #RRGGBB，比如 #B7862B", Toast.LENGTH_SHORT).show()
                     } else {
-                        AppearanceState.setAccent(ctx, custom)
+                        vm.setAccent(custom)
                     }
                 }
             )

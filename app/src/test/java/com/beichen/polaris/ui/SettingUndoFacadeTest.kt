@@ -174,4 +174,31 @@ class SettingUndoFacadeTest {
         f.clearNotice()
         assertNull(f.notice.value)
     }
+
+    @Test
+    fun `外观改动也能撤：写回的是上一套配色`() {
+        store[SettingId.THEME_MODE] = SettingValue.Theme("SYSTEM")
+        store[SettingId.ACCENT] = SettingValue.Accent("#1A73E8")
+        val f = facade()
+
+        f.change(SettingId.THEME_MODE, SettingValue.Theme("DARK"))
+        assertEquals("把「明暗模式」调回「跟随系统」", f.offer.value!!.label)
+        assertTrue("点撤销要成功：${f.take()}", store[SettingId.THEME_MODE] == SettingValue.Theme("SYSTEM"))
+
+        f.change(SettingId.ACCENT, SettingValue.Accent("#E8710A"))
+        f.take()
+        assertEquals("强调色也要回去", SettingValue.Accent("#1A73E8"), store[SettingId.ACCENT])
+    }
+
+    @Test
+    fun `把同一个颜色重粘一遍不算改动，旧窗继续留着`() {
+        store[SettingId.ACCENT] = SettingValue.Accent("#1A73E8")
+        val f = facade()
+        f.change(SettingId.PLAN_MODE, SettingValue.Flag(true))
+        val first = f.offer.value
+        // 大小写 / 井号不同 → 归一后是同一个值：不该顶掉上一个窗口，
+        // 更不该弹一个「按下去什么都不改」的撤销。
+        f.change(SettingId.ACCENT, SettingValue.Accent("#1a73e8"))
+        assertEquals("上一次的机会还在", first, f.offer.value)
+    }
 }

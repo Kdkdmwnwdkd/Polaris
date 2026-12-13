@@ -6,6 +6,8 @@ import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.ConfigStore
 import com.beichen.polaris.core.agent.ApprovalTier
 import com.beichen.polaris.core.settings.SettingId
+import com.beichen.polaris.core.settings.SettingKind
+import com.beichen.polaris.core.settings.SettingUndo
 import com.beichen.polaris.core.settings.SettingValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,9 +30,40 @@ import kotlinx.coroutines.flow.asStateFlow
  * **读写都走 [applyRaw]**，不走公开 setter——撤销若再调一次 setter，会再 record 一次，
  * 窗口自己把自己顶掉，按钮按下去成了空操作。
  */
+/**
+ * 外观三项的读写端口。
+ *
+ * 两个方法都按 [SettingId] 分派：调用方（[SettingsFacade]）不需要知道哪一项存在
+ * 哪个单例里，只需要「读一项」「写一项」。这样外观以后新增一项（比如字号）时，
+ * 改的是实现，不是撤销判定。
+ */
+internal interface LookPort {
+    /** 读一项此刻的值；不是外观项返回 null（调用方会当成「读不到」）。 */
+    fun read(id: SettingId): SettingValue?
+
+    /** 写一项；返回 false = 没写成功（界面据此不给撤销按钮）。 */
+    fun write(v: SettingValue): Boolean
+
+    /** 未接线：读不到、写不成。 */
+    object None : LookPort {
+        override fun read(id: SettingId): SettingValue? = null
+        override fun write(v: SettingValue): Boolean = false
+    }
+}
+
 internal class SettingsFacade(
     private val configStore: ConfigStore,
     private val automationPrefs: AutomationPrefs,
+    /**
+     * 外观三项的读写端口（§11.21.3 未做项 ⑥）。
+     *
+     * 外观不在 `ConfigStore` 里，而是 `AppearanceState` 这个 Compose 可观察的单例。
+     * 抽成端口而不是让 facade 直接摸单例：单例的写方法要 `Context`，而 facade 是
+     * 纯 JVM 可测的（`SettingUndoFacadeTest` 那层不碰 Android）。
+     * 默认空实现 = 未接线：读会报「读不到」，写返回 false——症状是「外观改完没有
+     * 撤销气泡」，而不是「撤销了别的东西」。
+     */
+    private val look: LookPort = LookPort.None,
     /**
      * 自动化总开关变过之后的重算钩子。
      *
@@ -103,6 +136,10 @@ internal class SettingsFacade(
         SettingId.AUTO_RESUME -> SettingValue.Flag(_autoResume.value)
         SettingId.APPROVAL_TIER -> SettingValue.Tier(_approvalTier.value)
         SettingId.TASK_PROFILE -> SettingValue.Profile(_taskProfileId.value)
+        // 外观三项：值在 `AppearanceState`，由端口读。未接线时抛出去，
+        // `SettingUndoBook.take` 会把它收成「读不到当前值」——不写（不覆盖未知现状）。
+        SettingId.THEME_MODE, SettingId.ACCENT, SettingId.DYNAMIC_COLOR ->
+            look.read(id) ?: error("外观端口未接线：${id.name}")
     }
 
     /**
@@ -161,6 +198,9 @@ internal class SettingsFacade(
                 true
             }
         }
+        // 外观三项走端口：它们不在 ConfigStore 里，硬塞进上面的分支会把颜色写进
+        // 一个不存在的配置键（读回来还是旧值，表现为「改完立刻弹回去」）。
+        id.kind == SettingKind.LOOK -> look.write(v)
         else -> false
     }
 
@@ -214,5 +254,35 @@ internal class SettingsFacade(
         val beforeName = profileName((before as SettingValue.Profile).id)
         applyRaw(SettingId.TASK_PROFILE, SettingValue.Profile(next))
         settingUndo.record(SettingId.TASK_PROFILE, before, SettingValue.Profile(next), beforeName)
+    }
+
+    // —— 外观三项（§11.21.3 未做项 ⑥）——
+    // 三条都走「读旧值 → 唯一写通道 → 记录」。写通道与撤销共用 `applyRaw`，
+    // 否则撤销会再调一次 setter，再 record 一次，窗口把自己顶掉，按钮成了空操作
+    // （上一轮六项设置已经踩过这个坑）。
+
+    fun setThemeMode(mode: ThemeMode) {
+        val before = runCatching { readRaw(SettingId.THEME_MODE) }.getOrNull() ?: return
+        val after = SettingValue.Theme(mode.name)
+        if (applyRaw(SettingId.THEME_MODE, after)) {
+            settingUndo.record(SettingId.THEME_MODE, before, after)
+        }
+    }
+
+    fun setAccent(hex: String?) {
+        val before = runCatching { readRaw(SettingId.ACCENT) }.getOrNull() ?: return
+        // 先归一：`#ffffff` 与 `#FFFFFF` 写进单例后是同一个值，撤销不该把它当改动。
+        val after = SettingValue.Accent(SettingUndo.accentHex(hex))
+        if (applyRaw(SettingId.ACCENT, after)) {
+            settingUndo.record(SettingId.ACCENT, before, after)
+        }
+    }
+
+    fun setDynamicColor(on: Boolean) {
+        val before = runCatching { readRaw(SettingId.DYNAMIC_COLOR) }.getOrNull() ?: return
+        val after = SettingValue.Flag(on)
+        if (applyRaw(SettingId.DYNAMIC_COLOR, after)) {
+            settingUndo.record(SettingId.DYNAMIC_COLOR, before, after)
+        }
     }
 }

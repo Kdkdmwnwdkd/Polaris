@@ -40,7 +40,16 @@ enum class SettingKind {
     TIER,
 
     /** 指向某个档案（任务模型）。空 id = 跟随主配置。 */
-    PROFILE
+    PROFILE,
+
+    /**
+     * 外观类（明暗 / 强调色 / 动态取色）。
+     *
+     * 与 [FLAG] 分开不是为了判宽严（外观没有宽严），而是为了「写入口」：
+     * 这三项不在 `ConfigStore` 里，写回要经注入的外观端口。混进 [FLAG] 会让
+     * `applyRaw` 按类型分派时把它们当成普通开关，写进一个根本不存在的配置键。
+     */
+    LOOK
 }
 
 /**
@@ -55,7 +64,14 @@ enum class SettingId(val title: String, val kind: SettingKind) {
     PLAN_MODE("计划模式", SettingKind.FLAG),
     AUTO_RESUME("自动续跑", SettingKind.FLAG),
     APPROVAL_TIER("审批档位", SettingKind.TIER),
-    TASK_PROFILE("任务模型", SettingKind.PROFILE)
+    TASK_PROFILE("任务模型", SettingKind.PROFILE),
+
+    // —— 外观三项（2026-12-13）——
+    // 之前「外观类撤销」一直空缺，理由是它在 `AppearanceState` 这个独立单例里，
+    // 不在 ConfigStore。可用户不关心存储在哪：在设置页点错了颜色，一样想撤。
+    THEME_MODE("明暗模式", SettingKind.LOOK),
+    ACCENT("强调色", SettingKind.LOOK),
+    DYNAMIC_COLOR("动态取色", SettingKind.LOOK)
 }
 
 /** 一项设置的取值。null 不出现——「未设置」由具体类型自己表达（如 [Profile] 的空 id）。 */
@@ -66,6 +82,24 @@ sealed interface SettingValue {
 
     /** 档案 id；空串 = 跟随主配置。 */
     data class Profile(val id: String) : SettingValue
+
+    /**
+     * 明暗模式。
+     *
+     * 存字符串而不是枚举：`ThemeMode` 在 app 模块（Compose 侧），core 不能依赖它。
+     * 归一见 [SettingUndo.themeMode]，认不出的值一律当「跟随系统」——与
+     * `AppearanceState.load` 的兜底同一口径。
+     */
+    data class Theme(val mode: String) : SettingValue
+
+    /**
+     * 强调色；null = 默认品牌色。
+     *
+     * 这里破例允许字段为 null（其余类型都用空值表达「未设置」）：外观的「默认色」
+     * 本身就是一个**有意义的取值**，而不是「没设过」。用空串表达会让
+     * `label`/`describe` 分不清「调回默认色」与「值坏了」。
+     */
+    data class Accent(val hex: String?) : SettingValue
 }
 
 /** 一次撤销的判定结果。 */
@@ -119,13 +153,47 @@ object SettingUndo {
         return SettingRevert.Allow(label(id, before, beforeText), before)
     }
 
-    /** 两个值是不是同一个值（档位先归一，档案 id 去空白）。 */
+    /** 两个值是不是同一个值（档位先归一，档案 id 去空白，外观先归一）。 */
     fun same(a: SettingValue, b: SettingValue): Boolean = when {
         a is SettingValue.Flag && b is SettingValue.Flag -> a.on == b.on
         a is SettingValue.Tier && b is SettingValue.Tier ->
             ApprovalTier.normalize(a.tier) == ApprovalTier.normalize(b.tier)
         a is SettingValue.Profile && b is SettingValue.Profile -> a.id.trim() == b.id.trim()
+        // 大小写与 # 前缀不算改动：用户把 #ffffff 重新粘一遍，不该弹「可撤销」。
+        // 认不出的值按「跟随系统 / 默认色」比——与读盘时的兜底一致，
+        // 否则一个坏值会被当成一次真实改动，撤销后写回的还是同一个坏值。
+        a is SettingValue.Theme && b is SettingValue.Theme ->
+            themeMode(a.mode) == themeMode(b.mode)
+        a is SettingValue.Accent && b is SettingValue.Accent ->
+            accentHex(a.hex) == accentHex(b.hex)
         else -> false
+    }
+
+    /**
+     * 明暗模式的规范值：只认 SYSTEM / LIGHT / DARK，其余（含空串、大小写混写）→ SYSTEM。
+     *
+     * 兜底到「跟随系统」而不是「原样保留」：这个值最终交给 `ThemeMode.valueOf`，
+     * 一个认不出的字符串在那里会抛异常——外观设置崩掉比外观回默认严重得多。
+     */
+    fun themeMode(raw: String?): String {
+        val s = raw?.trim()?.uppercase().orEmpty()
+        return when (s) {
+            "LIGHT", "DARK" -> s
+            else -> "SYSTEM"
+        }
+    }
+
+    /**
+     * 强调色的规范值：`#RRGGBB`（大写）；非法 / 空 → null（= 默认色）。
+     *
+     * 只认 6 位：`AppearanceState` 写入时已经把 8 位 ARGB 压成 6 位再存，
+     * 这里若接受 8 位，撤销就会写回一个与现状永不相同的值（`same` 永远 false），
+     * 表现为「撤销点了没反应」。
+     */
+    fun accentHex(raw: String?): String? {
+        val s = raw?.trim()?.removePrefix("#")?.uppercase().orEmpty()
+        if (s.length != 6 || s.any { it !in "0123456789ABCDEF" }) return null
+        return "#$s"
     }
 
     /**
@@ -145,6 +213,20 @@ object SettingUndo {
             if (name.isEmpty()) "把「${id.title}」调回之前那套"
             else "把「${id.title}」调回「$name」"
         }
+        // 外观说「调回什么」，不说「撤销」——设置页上用户刚连点了几下，
+        // 得一眼看出这一条撤的是哪一项、回到哪个值。
+        is SettingValue.Theme -> "把「${id.title}」调回「${themeName(before.mode)}」"
+        is SettingValue.Accent -> {
+            val hex = accentHex(before.hex)
+            if (hex == null) "把「${id.title}」调回默认色" else "把「${id.title}」调回 $hex"
+        }
+    }
+
+    /** 明暗模式的中文名（气泡与失败文案用）。 */
+    fun themeName(mode: String?): String = when (themeMode(mode)) {
+        "LIGHT" -> "浅色"
+        "DARK" -> "深色"
+        else -> "跟随系统"
     }
 
     /**
@@ -320,6 +402,10 @@ class SettingUndoBook(private val spanMs: Long = DEFAULT_SPAN_MS) {
         is SettingValue.Flag -> if (v.on) "开" else "关"
         is SettingValue.Tier -> ApprovalTier.shortNameOf(v.tier)
         is SettingValue.Profile -> if (v.id.isBlank()) "跟随主配置" else "另一套模型"
+        // 失败文案是「现在仍是 X」。外观必须说得出「仍在 #FF8800」或「仍是默认色」，
+        // 否则用户还得自己回外观页看一眼。
+        is SettingValue.Theme -> SettingUndo.themeName(v.mode)
+        is SettingValue.Accent -> SettingUndo.accentHex(v.hex) ?: "默认色"
     }
 
     companion object {

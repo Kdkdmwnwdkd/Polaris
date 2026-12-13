@@ -26,7 +26,7 @@
 #
 # 这两条**只能看源码**：`safeEnd` 与 `MAX_TEXT_CHARS` 都是 private，harness 编不到
 # （ConversationStore 依赖 Android，进不了纯 JVM 门禁）。不是懒得写行为断言。
-text scripts/qa/Hotfix11Verification.kt 635
+text scripts/qa/Hotfix11Verification.kt 634
 # 2026-11-26 新增 10 条（0 → 8 + 2）：
 # 这两个 harness 原本就用 `code "$f" | grep -q 'X'` 做同一批检查，只是那个形态不被
 # 本脚本的正则计入（`^\s*(expect|fixed|refute|has|hasnt)`）。当天为了让 `grep -q` 不再
@@ -171,7 +171,12 @@ text scripts/qa/run-skill-controller-verification.sh 19
 #   「写了但没接上」的坏法：setter 漏 record、撤销绕过 applyRaw、页面没挂气泡、
 #   能力重算留在宿主 setter 里把撤销这条路漏掉。没有可调用的行为函数——被断言的代码
 #   根本编译不进来，和 run-memory-export / run-skill-controller 同一个理由。
-text scripts/qa/SettingUndoVerification.kt 14
+# 2026-12-13 外观三项（§11.21.3 ⑥）：14 → 17。新增 3 条静态断言，守的是「写入口收敛」：
+#   AppearanceScreen 不许再直接调 AppearanceState.setAccent（否则颜色变了、气泡没有）、
+#   MainActivity 的主题/取色回调必须走 vm、外观的写入必须走 LookPort 而不是 ConfigStore 分支。
+#   这三处都在依赖 Android 的 UI 层，编不进 kotlinc；行为部分另有 4 条走被测函数
+#   （plan / accentHex / themeMode / describe 真跑），不占文本断言额度。
+text scripts/qa/SettingUndoVerification.kt 17
 # 2026-12-13 系统角色（§11.21.4 ①）：新增 run-systemrole harness，12 条静态断言。
 #   6 条行为断言走 SystemRole 真调用（解析三种真实输出、前缀不误匹配、空集合不说话）；
 #   12 条静态断言全在「接线」：ChatViewModel 决定何时查（只 in app_uninstall）、
@@ -179,7 +184,7 @@ text scripts/qa/SettingUndoVerification.kt 14
 #   这三处都依赖 Android，编不进 kotlinc——与 run-settingundo 同一个理由，
 #   它们各守一个「写了但用户看不见 / 每次都卡三秒」的坏法。
 text scripts/qa/SystemRoleVerification.kt 12
-text __TOTAL__ 1804
+text __TOTAL__ 1806
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

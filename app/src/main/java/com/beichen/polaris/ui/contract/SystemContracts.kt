@@ -9,6 +9,8 @@ import com.beichen.polaris.core.capability.CapabilityResolution
 import com.beichen.polaris.core.terminal.backend.SshProfile
 import com.beichen.polaris.memory.MemoryItem
 import com.beichen.polaris.ui.SkillUiInfo
+import com.beichen.polaris.ui.SettingUndoFacade
+import com.beichen.polaris.ui.ThemeMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 
@@ -43,6 +45,20 @@ interface ChatBackgroundRef : ChatBackgroundUriRef {
 interface ChatAppearanceContract : ChatBackgroundRef {
     fun setChatBackground(uri: String?)
     fun setChatBackgroundAlpha(alpha: Float)
+
+    /**
+     * 外观三项（§11.21.3 未做项 ⑥）：明暗 / 强调色 / 动态取色。
+     *
+     * 为什么放在这个契约上而不是让界面直接调 `AppearanceState.setXxx`：
+     * 撤销要靠「改之前的值」开窗，而只有这一层知道窗口存在。直接调单例的后果是
+     * 颜色变了、气泡没有——撤销功能静默失效，用户不会去查代码。
+     */
+    fun setThemeMode(mode: ThemeMode)
+    fun setAccent(hex: String?)
+    fun setDynamicColor(on: Boolean)
+
+    /** 撤销窗口（外观页也要挂气泡，否则改完看不到「可撤」）。 */
+    val settingUndo: SettingUndoFacade
 }
 
 /**

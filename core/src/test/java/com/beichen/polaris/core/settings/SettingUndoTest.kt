@@ -181,6 +181,13 @@ class SettingUndoTest {
                 SettingKind.FLAG -> SettingUndo.label(it, SettingValue.Flag(true))
                 SettingKind.TIER -> SettingUndo.label(it, SettingValue.Tier(ApprovalTier.STANDARD))
                 SettingKind.PROFILE -> SettingUndo.label(it, SettingValue.Profile(""))
+                // 外观三项类型不同，按项给真值——统一塞 Flag 会在运行期走错分支，
+                // 而这条测试要的正是「每一项都说得出一句带名字的话」。
+                SettingKind.LOOK -> when (it) {
+                    SettingId.THEME_MODE -> SettingUndo.label(it, SettingValue.Theme("DARK"))
+                    SettingId.ACCENT -> SettingUndo.label(it, SettingValue.Accent("#1A73E8"))
+                    else -> SettingUndo.label(it, SettingValue.Flag(true))
+                }
             }
             assertTrue("${it.name} 的气泡文案是空的", label.isNotBlank())
             assertTrue("${it.name} 的文案没点名是哪一项：$label", it.title in label)

@@ -199,11 +199,12 @@ fun main() {
     // ---------- 接线：只能读源码 ----------
     val facade = File("app/src/main/java/com/beichen/polaris/ui/SettingsFacade.kt").readText()
 
-    check("六个 setter 都真的 record 了：漏一个就是「改了没气泡」") {
+    check("九个 setter 都真的 record 了：漏一个就是「改了没气泡」") {
         // 每个 setter 的 record 都是单行（跨行会让这条断言只能退化成模糊匹配）。
         listOf(
             "SettingId.AUTOMATION", "SettingId.COMPLETION_NOTIFY", "SettingId.PLAN_MODE",
-            "SettingId.AUTO_RESUME", "SettingId.APPROVAL_TIER", "SettingId.TASK_PROFILE"
+            "SettingId.AUTO_RESUME", "SettingId.APPROVAL_TIER", "SettingId.TASK_PROFILE",
+            "SettingId.THEME_MODE", "SettingId.ACCENT", "SettingId.DYNAMIC_COLOR"
         ).forEach { id ->
             assertContains("$id 没有 record，改完不会有撤销气泡", facade, "record($id,")
         }
@@ -229,9 +230,9 @@ fun main() {
     check("能力重算挂在 facade 上：宿主 setter 里漏掉撤销这条路") {
         val vm = File("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt").readText()
         assertContains(
-            "构造 SettingsFacade 时必须传 onAutomationApplied",
+            "构造 SettingsFacade 时必须传 onAutomationApplied（外观端口插在它前面）",
             vm,
-            "SettingsFacade(configStore, automationPrefs) { refreshCapabilityPlans() }"
+            "SettingsFacade(configStore, automationPrefs, appearanceLookPort(app)) { refreshCapabilityPlans() }"
         )
         assertContains(
             "宿主 setter 不能自己再调一次 refresh（那说明重算没进 facade）",
@@ -249,6 +250,62 @@ fun main() {
         assertContains("气泡必须给撤销按钮", bar, "AkTextButton(text = \"撤销\"")
         assertContains("气泡必须给「不用」按钮", bar, "AkTextButton(text = \"不用\"")
         assertContains("倒计时必须真的推进窗口（到点关窗）", bar, "onPeek()")
+    }
+
+    // ---------------- 外观三项（§11.21.3 未做项 ⑥） ----------------
+
+    check("外观三项都登记为 LOOK，且任何方向都能撤") {
+        listOf(SettingId.THEME_MODE, SettingId.ACCENT, SettingId.DYNAMIC_COLOR).forEach {
+            assertEquals("${it.name} 的类型", com.beichen.polaris.core.settings.SettingKind.LOOK, it.kind)
+        }
+        val back = SettingUndo.plan(
+            SettingId.THEME_MODE, SettingValue.Theme("DARK"), SettingValue.Theme("LIGHT")
+        )
+        assertTrue("外观没有宽严之分，必须 Allow：$back", back is SettingRevert.Allow)
+    }
+
+    check("色号先归一：大小写与井号不算改动") {
+        assertEquals(
+            "重新粘一遍同一个色不算改动，不该冒出一个撤销按钮",
+            SettingRevert.Unchanged,
+            SettingUndo.plan(SettingId.ACCENT, SettingValue.Accent("1a73e8"), SettingValue.Accent("#1A73E8"))
+        )
+        assertEquals("归一大写", "#1A73E8", SettingUndo.accentHex("#1a73e8"))
+        assertEquals("8 位 ARGB 不认（写入时已压成 6 位）", null, SettingUndo.accentHex("#801A73E8"))
+        assertEquals("认不出的值当默认色", null, SettingUndo.accentHex("金"))
+    }
+
+    check("坏主题值退到跟随系统，不许让外观崩掉") {
+        assertEquals("认不出的主题归一为 SYSTEM", "SYSTEM", SettingUndo.themeMode("AUTO"))
+        assertEquals("SYSTEM 的中文名", "跟随系统", SettingUndo.themeName("AUTO"))
+        assertEquals(
+            "坏值与 SYSTEM 是同一个值，不能给撤销",
+            SettingRevert.Unchanged,
+            SettingUndo.plan(SettingId.THEME_MODE, SettingValue.Theme("AUTO"), SettingValue.Theme("SYSTEM"))
+        )
+    }
+
+    check("外观文案不露 null，且说清回哪个值") {
+        val r = SettingUndo.plan(
+            SettingId.ACCENT, SettingValue.Accent(null), SettingValue.Accent("#1A73E8")
+        ) as SettingRevert.Allow
+        assertEquals("调回默认色的文案", "把「强调色」调回默认色", r.label)
+        assertTrue("文案不许出现 null：${r.label}", "null" !in r.label)
+        assertEquals("失败文案说得出现在是什么色", "#1A73E8", SettingUndoBook().describe(SettingValue.Accent("#1a73e8")))
+    }
+
+    check("外观写入口收敛到 facade：直接调单例就是一个不响的撤销按钮") {
+        val screen = File("app/src/main/java/com/beichen/polaris/ui/AppearanceScreen.kt").readText()
+        assertTrue("外观页不许再直接调 AppearanceState.setAccent", "AppearanceState.setAccent" !in screen)
+        assertContains("外观页必须挂气泡", screen, "SettingUndoHost(vm.settingUndo)")
+
+        val main = File("app/src/main/java/com/beichen/polaris/MainActivity.kt").readText()
+        assertTrue("主题切换必须走 vm（否则撤销记不到）", "AppearanceState.setThemeMode" !in main)
+        assertTrue("动态取色必须走 vm", "AppearanceState.setDynamicColor" !in main)
+
+        assertContains("外观的写入必须经端口，不能塞进 ConfigStore 分支", facade, "id.kind == SettingKind.LOOK -> look.write(v)")
+        val port = File("app/src/main/java/com/beichen/polaris/ui/AppearanceLookPort.kt").readText()
+        assertContains("端口读的必须是单例的真值", port, "SettingId.THEME_MODE -> SettingValue.Theme(AppearanceState.themeMode.name)")
     }
 
     println("\n=== 汇总: $pass 通过 / $fail 失败 ===")

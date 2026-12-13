@@ -216,10 +216,12 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt",
             "core/src/test/java/com/beichen/polaris/core/settings/SettingUndoTest.kt",
             "core/src/test/java/com/beichen/polaris/core/settings/SettingUndoBookTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/settings/SettingLookTest.kt",
         ],
         "classes": [
             "com.beichen.polaris.core.settings.SettingUndoTest",
             "com.beichen.polaris.core.settings.SettingUndoBookTest",
+            "com.beichen.polaris.core.settings.SettingLookTest",
         ],
     },
     # 页面段（§11.21.2 未做项「页面特征」，2026-12-12）。零依赖组：PitPage 只用 stdlib，
@@ -2151,6 +2153,56 @@ MUTATIONS = [
         "old": "            ApprovalTier.normalize(a.tier) == ApprovalTier.normalize(b.tier)",
         "new": "            a.tier == b.tier",
         "expect": ["值没变就是没改动"],
+    },
+    # -------- 外观三项（§11.21.3 未做项 ⑥，2026-12-13） --------
+    {
+        # 色号不归一：用户把 #FFFFFF 重新粘一遍，界面弹出「可撤销」，
+        # 按下去还是同一个颜色——一次什么都不改的撤销。
+        "id": "LK1 色号不归一",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "            accentHex(a.hex) == accentHex(b.hex)",
+        "new": "            a.hex == b.hex",
+        "expect": ["强调色大小写与井号不同不算改动"],
+    },
+    {
+        # 8 位 ARGB 当合法：写入时已压成 6 位，撤销写回 8 位后与现值永不相等，
+        # 表现是「撤销点了没反应」，而且每按一次都说「又被改过」。
+        "id": "LK2 八位色号当合法",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        if (s.length != 6 || s.any { it !in \"0123456789ABCDEF\" }) return null",
+        "new": "        if ((s.length != 6 && s.length != 8) || s.any { it !in \"0123456789ABCDEF\" }) return null",
+        "expect": ["非法色号按默认色处理"],
+    },
+    {
+        # 坏主题值原样留着：撤销写回后 `ThemeMode.valueOf` 抛异常，
+        # 外观设置直接崩——比「回到跟随系统」严重得多。
+        "id": "LK3 坏主题值原样保留",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "            else -> \"SYSTEM\"",
+        "new": "            else -> s",
+        "expect": ["认不出的主题归一为跟随系统"],
+    },
+    {
+        # 默认色描述成 #null：气泡与失败文案上出现一行像坏掉的字。
+        "id": "LK4 默认色描述露 null",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        is SettingValue.Accent -> SettingUndo.accentHex(v.hex) ?: \"默认色\"",
+        "new": "        is SettingValue.Accent -> SettingUndo.accentHex(v.hex) ?: \"#null\"",
+        "expect": ["失败文案说得出现在是什么颜色"],
+    },
+    {
+        # 调回默认色的文案直接拼 hex：null 被拼成字符串「null」，
+        # 用户看到「把强调色调回 null」。
+        "id": "LK5 默认色文案拼 null",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "            if (hex == null) \"把「${id.title}」调回默认色\" else \"把「${id.title}」调回 $hex\"",
+        "new": "            \"把「${id.title}」调回 $hex\"",
+        "expect": ["调回默认色的文案不许出现 null"],
     },
     # ---------------- 页面段（§11.21.2 未做项，2026-12-12；id 用 PG 前缀避开 pitport 的 PP） ----------------
     {

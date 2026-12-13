@@ -1013,6 +1013,35 @@ deps.fileBackupStore.backupBeforeWrite(path).also { deps.onWriteBackup(tool, pat
 
 ---
 
+**2026-12-13 第二十轮**：总表 §11.21.3 未做项 ⑥——外观三项的撤销。
+
+空缺的理由原来是「存储不同源」：外观在 `AppearanceState` 这个 Compose 可观察单例里，
+不在 `ConfigStore`，硬接要再造一套读写通道。可用户不关心值存在哪——在设置页点错
+一个颜色，一样想撤。
+
+补的不是第二套撤销机制，而是一个读写端口：`LookPort`（读一项 / 写一项，按
+`SettingId` 分派），生产实现 `AppearanceLookPort.kt` 把 Android 依赖关在一个函数里，
+`SettingsFacade` 继续可 JVM 测。`SettingKind.LOOK` 只影响写入口，不参与宽严判定。
+
+| 口径 | 不这么做会怎样 |
+|---|---|
+| **色号先归一**（`#ffffff` = `#FFFFFF`） | 重粘一遍同一个颜色，弹出一个什么都不改的撤销 |
+| **只认 6 位色号** | 写入时已压成 6 位，撤销写回 8 位 ARGB 后与现值永不相等——「点了没反应」 |
+| **坏主题值退到跟随系统** | `ThemeMode.valueOf` 抛异常，外观设置直接崩 |
+
+入口纪律：外观页与 `MainActivity` 不许再直接调 `AppearanceState.setXxx`——直接调的
+表现是颜色变了、气泡没有，撤销静默失效。气泡挂在 `AppearanceScreen` 滚动区外，
+翻到底部调色时不会滚走。
+
+判据：12 条 `SettingLookTest` + 2 条 `SettingUndoFacadeTest` + harness 20 条
+（+5 个检查：4 条行为 + 3 条读源码断言——外观写入口必须收敛、外观页必须挂气泡、
+主题/取色必须走 vm）；
+`setundo` 组新增 5 条全捕获，该组现 14 条全 CAUGHT。
+
+**未做**：聊天背景撤销（旧值是 SAF URI，要重新申请访问权限）；跨会话撤销。
+
+---
+
 ## 1. 上手三条命令
 
 ```bash

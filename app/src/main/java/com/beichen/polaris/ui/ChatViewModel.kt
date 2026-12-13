@@ -952,14 +952,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun costDrillDown(): List<ModelPricing.ModelCost> = receipt.costDrillDown(messages.value)
 
     // —— 3.1 第三批：设置开关 / 聊天外观 —— 实现见 SettingsFacade / AppearanceFacade ——
-
     // configStore 已上移到字段区前部（W-RT5：后端工厂的 SSH 探测依赖它，声明顺序有约束）。
 
-    /**
-     * 四个设置开关（自动化 / 通知 / 任务模式 / 任务模型）。
-     * 声明必须晚于 [configStore] 与 [automationPrefs]——两者由 facade 构造时读取。
-     */
-    private val settingsFacade = SettingsFacade(configStore, automationPrefs) { refreshCapabilityPlans() }
+    // 四个设置开关 + 外观三项：必须晚于 configStore/automationPrefs（facade 构造时读）。
+    private val settingsFacade = SettingsFacade(configStore, automationPrefs, appearanceLookPort(app)) { refreshCapabilityPlans() }
 
     /** 聊天背景图（SAF URI + 浓度），见 [AppearanceFacade]。 */
     private val appearanceFacade = AppearanceFacade(configStore)
@@ -986,6 +982,11 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     /** 调背景图浓度（clamp 在 ConfigStore 内，这里只透传）。 */
     override fun setChatBackgroundAlpha(alpha: Float) = appearanceFacade.setChatBackgroundAlpha(alpha)
+
+    // 外观三项（§11.21.3 ⑥）：写入口收敛到这里，撤销才记得到（直接调单例=气泡永远不出现）。
+    override fun setThemeMode(mode: ThemeMode) = settingsFacade.setThemeMode(mode)
+    override fun setAccent(hex: String?) = settingsFacade.setAccent(hex)
+    override fun setDynamicColor(on: Boolean) = settingsFacade.setDynamicColor(on)
 
     // —— 功能二：多模型配置（用户真机录屏反馈：「别人的模型可以搞好几个，你就只能搞一个」）——
     // 档案表 / 当前生效配置 / 造客户端整块在 ModelConfigController；这里只转发。
