@@ -5673,10 +5673,36 @@ JSON、命令走「执行后会」而不是「还会顺带」、只读命令不�
 <p>反过来还有一条：<strong>算不出钱不等于没花钱</strong>。没牌价的模型（自建、中转）只要用了 tokens，<br />
 小票就必须出现，并写明「费用未知（acme-private-1 没有牌价）」——把「不知道」静默掉，<br />
 比说未知更误导。</p>
-<p><strong>尚未做的</strong>：① <strong>两档报价</strong>——原文那个「40 秒 / 0.05 元 或 3 分钟 / 0.3 元」需要按策略<br />
-估算成本，而现在没有策略层（没有「快」与「稳」两条可选的执行路径），硬编两个数字就是编；<br />
-② <code>regenerate</code>（重来）这条路径暂不报，只有 send 报——用户主动重来时同样花了钱；<br />
-③ 电量归因。</p>
+<p><strong>已做（2026-12-14）：重来这一条路也记账。</strong> 小票原来只挂在 <code>send</code> 上。<code>regenerate</code> 走的是<br />
+同一个开场（<code>generation.start</code> 的 <code>onStarted</code> 会清掉上一张），却没有收尾——用户点了「重来」、<br />
+又花了一遍钱，全程没有一句话。这不是漏了一行调用，是<strong>同一件事有两条收尾路径，账只记在一条上</strong>。</p>
+<p>补的时候冒出两个只在重来时出现的坑：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>流量按本回合工具 id 对齐</strong></td>
+<td>上一版尝试的工具卡还挂在同一轮里，直接求和的表现是「刚点重来流量翻倍」——数字看着合理，只是不是这次花的</td>
+</tr>
+<tr>
+<td><strong>人已切到别的对话，整段 tail 不算</strong></td>
+<td>后台跑完时传进来的是<strong>当前显示的那段</strong>对话，它的截图与这一回合无关；算进去就是「这轮 12 MB」，别人的</td>
+</tr>
+</tbody>
+</table></div>
+<p>还有一处顺序不能动：收尾必须在 <code>reloadActiveMessages()</code> <strong>之前</strong>——reload 之后屏幕上只剩<br />
+选中变体，本轮工具卡已不在 tail 里，那时再算流量恒为 0（不报错，只是「2.1 MB」再也不出现）。</p>
+<p>判据：<code>RunReceiptTest</code> +2 条（只算本轮、本回合无调用为零）；<code>ReceiptVerification</code> R-15/R-16 端到端；<br />
+harness 6 条静态（两条收尾各一次 / 收尾在 reload 之前 / 开窗在公共入口 / tail 只取本轮 /<br />
+按 id 过滤 / 切走不算）；变异 <code>RC7</code>（不过滤 → 翻倍）与 <code>RC8</code>（过滤写反）全 CAUGHT。</p>
+<p><strong>仍未做的</strong>：失败与被用户停止的回合仍然沉默——那两条路径拿不到 <code>history</code>，算不出用了多少<br />
+tokens；宁可不写，也不把「不知道」写成「没花钱」。① 两档报价仍在等策略层（没有「快」「稳」<br />
+两条可选执行路径，硬编两个数字就是编）；③ 电量归因不做。</p>
 <h4>11.21.6 记忆的所有权：能看、能改、能删</h4>
 <p>"不放心"的直接回应不是"请相信我"，是"<strong>你自己看</strong>"。</p>
 <p>三件事，缺一不可：</p>
@@ -6283,7 +6309,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>198 个 runner 全跑到，PASS=197 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1849 条 / 77 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>96 个文件 / 1196 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>198 个 runner 全跑到，PASS=197 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1855 条 / 78 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-14 复跑）+ JVM 单测 <strong>96 个文件 / 1198 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -6769,6 +6795,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 | 2026-12-13 | <strong>§11.21.3 未做项 ③：跨会话撤销——进程一死，撤销就没了</strong>。15 秒窗口原来只是 <code>UndoWindow</code> 的一个字段；手机上最常见的中断恰恰是「切出去看一眼，回来进程已被杀」，用户只看到文件改了，以为 15 秒过了。第二条断线是会话：窗口不记自己属于哪段对话，切过去按钮还挂着，按下去撤的是另一段上下文里的文件。做法不是延长窗口，而是把「还有一次写入可撤」写进 <code>files/undo/pending.tab</code>（原子写），恢复时<strong>沿用原截止时刻</strong>——不是「重启还能撤 15 秒」，是「同一分钟内的中断不再吞掉这次机会」。六条口径：恢复不续窗 / 记录不能把窗口改长 / 时钟回拨不信任 / 备份不在不画按钮 / 换会话只收起不清记录 / 窗口结束必清盘。已知局限：恢复后在编辑器里手改未保存再按撤销仍会吞掉手改；只留最近一条。判据：18 条 <code>PendingUndoTest</code> + 11 条 <code>PendingUndoBookTest</code> + 5 条 <code>FileUndoPersistenceTest</code> + 10 条 <code>ChatUndoResumeTest</code> + 两个 <code>+2</code>；harness 14 条（6 条读源码）；<code>resume</code> 组 11 条全捕获。<strong>未做</strong>：聊天背景撤销（SAF URI 要重新授权）、自动批准档下的「退化为事前问」 |
 | 2026-12-13 | <strong>§11.21.3 未做项 ⑤：聊天背景撤销——旧值是指针，不是值</strong>。背景一直是设置里唯一没有撤销的一项：它绕开 <code>SettingsFacade</code>，由 <code>AppearanceFacade</code> 直写 <code>ConfigStore</code>，撤销窗口根本不知道发生过这次改动。收进同一条通道后冒出一个别的设置项没有的问题——写回 <code>#FF8800</code> 一定成功，写回 <code>content://</code> URI 却可能指向一张已删除的照片、或一个权限被收回的文件；不验证就写，用户看到「撤销成功」，屏幕上是白板。六条口径：<strong>先验可读再落盘</strong> / <strong>读不到就说「可能已删除或权限被收回，请重新选」</strong> / <strong>空串与 null 同一状态</strong> / <strong>撤「清除」与撤「换图」文案分开</strong> / <strong>浓度不登记</strong>（滑杆每格写盘，撤销撤的是上一格）/ <strong>背景单列 <code>SettingKind.BACKGROUND</code> 不混 <code>LOOK</code></strong>。结构性一条：写入口必须与其它设置同一扇门。局限：只探「能否打开」不保证能解码；探测与渲染间仍有毫秒窗口；URI 失效与文件删除在系统层是同一件事。判据：11 条 <code>SettingBackgroundTest</code> + harness 10 条 + <code>bgundo</code> 组 5 条全捕获。<strong>未做</strong>：④ 自动批准档下的「退化为事前问」 |
 | 2026-12-14 | <strong>§11.21.3 未做项 ④：撤销失败后的「事前问」——这一格的前提写错了</strong>。原文记的是「等自动批准真放开了再补」，但 <code>ApprovalTier.AUTO</code>（完全放权）现在就能选，<code>FILE_WRITE</code> 在这一档静默放行，所以「撤销失败就退化成事前问」只在编辑器里成立（<code>needsAsk</code> 有落点，对话页没人读）。用户按了撤销、看到「没撤回来：写入 notes/a.txt 现在仍是改过之后的样子」，下一句 agent 就把它又改了一遍，全程没有一句确认。做法不新增状态机：<code>ChatUndoFacade</code> 在 <code>take</code> 失败时记住文件路径，审批链在<strong>跳过判定之前</strong>问一次 <code>askNote</code>。四条口径：<strong>只问同一个文件</strong>（问错比不问更贵）/ <strong>只问一次</strong>（不清会把完全放权变成每步都问）/ <strong>路径按结构比不按显示比</strong>（<code>shortPath</code> 把两个不同目录的同名文件压成一样）/ <strong>只认写工具 + 空路径不猜</strong>。结构性一条：判定必须在跳过判定之前，卡片与跨应用浮层必须同源。已知局限：失败标记只在本进程内（跨进程恢复的窗口按撤销失败时反推路径会猜错，宁可不问）；用户后来手改过时提示语不推断版本。判据：15 条 <code>UndoAskTest</code> + 6 条 <code>ChatUndoAskTest</code> + harness 12 条；<code>undoask</code> 组 6 条全捕获。harness 基线 197 → 198；文本断言 1834 → 1849（新增文件 14 条 + <code>SystemRoleVerification</code> 12 → 13，均已登记理由）；单测 1175 → 1196。<strong>§11.21.3 六格至此全部落地</strong> |
+| 2026-12-14 | <strong>§11.21.5 未做项 ②：重来这一条路也在花钱，小票却没挂上</strong>。小票从 12-10 起只挂在 <code>send</code> 上。<code>regenerate</code> 走同一个开场（<code>onStarted</code> 里 <code>receipt.begin()</code> 会清掉上一张），却没有任何收尾——点「重来」、又花一遍钱，全程无言；因为开场是共用的，连「上一张过期小票」都不会残留，所以这条缺陷唯一的症状就是<strong>沉默</strong>。补的时候冒出两个只在重来时出现的坑：<strong>流量必须按本回合工具 id 对齐</strong>（上一版尝试的工具卡还挂在同一轮里，直接求和的表现是「刚点重来流量翻倍」——数字看着合理，只是不是这次花的）；<strong>人已切到别的对话就整段不算</strong>（后台跑完时传进来的 tail 是当前显示的那段对话，它的截图与这一回合无关，算进去就是「这轮 12 MB」，别人的）。还有一处顺序不能动：收尾必须在 <code>reloadActiveMessages()</code> 之前——reload 之后屏幕只剩选中变体，本轮工具卡已不在 tail 里，那时再算流量恒为 0（不报错，只是「2.1 MB」再也不出现）。判据：<code>RunReceiptTest</code> +2 条、<code>ReceiptVerification</code> R-15/R-16、harness 6 条静态、变异 <code>RC7</code>/<code>RC8</code> 全 CAUGHT；文本断言 1849 → 1855；单测 1196 → 1198。<strong>未做</strong>：失败与被用户停止的回合仍沉默、两档报价（无策略层）、电量归因 |
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
 | 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />

@@ -94,7 +94,7 @@ object RunReceipt {
         parts += if (steps <= 0) "没有执行动作" else "$steps 步"
         elapsed(elapsedMs)?.let { parts += it }
         parts += cost(costUsd, modelId, tokens)
-        traffic(trafficBytes)?.let { parts += it }
+        trafficText(trafficBytes)?.let { parts += it }
         return "这轮 " + parts.joinToString(" · ")
     }
 
@@ -126,8 +126,22 @@ object RunReceipt {
     private fun fmt(v: Double, digits: Int): String =
         String.format(java.util.Locale.US, "%.${digits}f", v)
 
+    /**
+     * 本回合的流量：只算**这一回合**真正发出的截图。
+     *
+     * 为什么不能直接对屏幕上的工具卡求和：点「重来」时上一版尝试的工具卡还挂在
+     * 同一轮里（`takeLastWhile { it !is User }` 会一起捞进来），旧卡上的截图与本轮
+     * 无关。不过滤的表现是「刚点重来，流量就翻了一倍」——数字看着合理，只是不是
+     * 这次花的。按调用 id 对齐是本轮唯一靠得住的证据：history 只含本回合。
+     *
+     * @param cards 屏幕上的工具卡：调用 id → 图片字节数
+     * @param turnToolIds 本回合真实发生过的工具调用 id（取自 history）
+     */
+    fun traffic(cards: List<Pair<String, Long>>, turnToolIds: Set<String>): Long =
+        cards.sumOf { (id, bytes) -> if (id in turnToolIds) bytes else 0L }
+
     /** 流量：0 不提；KB 取整、MB 一位小数。 */
-    private fun traffic(bytes: Long): String? {
+    private fun trafficText(bytes: Long): String? {
         if (bytes <= 0) return null
         return when {
             bytes < 1024 -> "$bytes B"

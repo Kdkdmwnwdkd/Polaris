@@ -210,7 +210,16 @@ text scripts/qa/BackgroundUndoVerification.kt 13
 # take 只在失败时留待办。这些坏法都不在纯 JVM 门禁的编译闭包里——代码在、线不在，
 # 表现是「从来不多问一句」或「每步都问」，都不报错。
 text scripts/qa/UndoAskVerification.kt 14
-text __TOTAL__ 1849
+# 2026-12-14 新增 6 条（1849 → 1855）：成本小票「重来也要记账」的接线断言。
+# 算钱与流量本身有行为断言（RunReceiptTest 17 条 + ReceiptVerification R-1…R-16），
+# 这 4 条只钉 Android 层看不见的那几根线：开窗在公共入口（send/regenerate 都走
+# onStarted）、重来只取本轮 tail、流量必须按本回合工具 id 过滤、过滤规则在纯函数里。
+# 这些都是「代码在、线不在」的坏法——小票永远不出现或流量永远是 0，且不报错；
+# 而 ChatViewModel 与 ReceiptFacade 依赖 Android，编不进 kotlinc 门禁。
+# 后两条钉「人已切到别的对话时整段 tail 不算」：不判 ownerActive 就会把
+# 当前那段对话的截图算进这一回合（数字看着正常，只是别人的）。
+text scripts/qa/run-receipt-verification.sh 6
+text __TOTAL__ 1855
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

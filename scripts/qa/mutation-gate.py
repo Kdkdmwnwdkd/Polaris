@@ -2723,6 +2723,26 @@ MUTATIONS = [
         "new": "        if (cny < 0.0) return \"费用不到 1 分钱\"",
         "expect": ["三厘钱不说成 0 点 00 元"],
     },
+    {
+        # 不对齐本回合就求和：点「重来」时上一版尝试的截图还挂在同一轮里，
+        # 流量凭空翻倍——数字看着合理，只是不是这次花的。
+        "id": "RC7 重来把上一版的截图也算进流量",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        cards.sumOf { (id, bytes) -> if (id in turnToolIds) bytes else 0L }",
+        "new": "        cards.sumOf { (_, bytes) -> bytes }",
+        "expect": ["流量只算本回合的截图"],
+    },
+    {
+        # 过滤写反：只算**不是**本回合的卡。纯问答回合（本回合没有工具调用）时
+        # 反而报出上一轮的流量——最坏的一种，因为用户会以为刚刚那轮发了截图。
+        "id": "RC8 流量过滤写反",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        cards.sumOf { (id, bytes) -> if (id in turnToolIds) bytes else 0L }",
+        "new": "        cards.sumOf { (id, bytes) -> if (id !in turnToolIds) bytes else 0L }",
+        "expect": ["本回合没有工具调用时流量为零"],
+    },
     # ---- 永远别忘（§11.21.6）------------------------------------------------------
     {
         # 只改内存不落盘：界面当场显示「永远别忘」，重启后它又变回可淘汰。

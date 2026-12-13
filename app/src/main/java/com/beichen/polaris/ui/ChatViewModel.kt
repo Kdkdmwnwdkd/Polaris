@@ -1264,16 +1264,16 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             // 流式草稿使命结束：最终回答以整条变体落库，先清草稿避免与整条同时显示
             generation.clearDrafts()
             outcome.onSuccess { history ->
-                // 过程事件已实时渲染；但用户中途切走过会话时，期间的 Tool 事件只落盘
-                // 不上屏（`isOwnerActive()` 为 false），这里按 id 比对补投影
+                // 过程事件已实时渲染；用户中途切走时期间的 Tool 事件只落盘不上屏（isOwnerActive() 为 false），这里按 id 补投影
                 history.forEach { msg ->
                     if (msg is ToolMessage) {
                         val shown = messages.value.any { it is UiItem.Tool && it.call.id == msg.id }
                         if (!shown) append(msg)
                     }
                 }
-                val final = history.filterIsInstance<AssistantMessage>()
-                    .lastOrNull()?.content.orEmpty()
+                // §11.21.5：重来同样花钱——小票不能只在 send 出（tail 里上一版的卡由 facade 按 id 滤掉）
+                receipt.finish(history, messages.value.takeLastWhile { it !is UiItem.User }, modelCtl.currentModel())
+                val final = history.filterIsInstance<AssistantMessage>().lastOrNull()?.content.orEmpty()
                 // 功能五（P1-5）：新变体带本回合全部 LLM 往返的合计用量
                 val variant = UiItem.Assistant(
                     text = if (final.isBlank()) "（模型未返回内容）" else final,
@@ -1640,7 +1640,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun dismissTruncationNotice() { _truncationNotice.value = null }
 
     /** §11.21.5：回合小票与会话总账，逻辑见 [ReceiptFacade]。 */
-    private val receipt = ReceiptFacade()
+    private val receipt = ReceiptFacade { isOwnerActive() }
     override val receiptNotice: StateFlow<String?> get() = receipt.notice
     override fun dismissReceiptNotice() = receipt.dismiss()
 

@@ -20,7 +20,17 @@ import kotlinx.coroutines.flow.asStateFlow
  *  2. 这一层的两个入口（回合小票、会话总账）都只读消息列表，不碰运行态，
  *     放在 ViewModel 里会让「哪部分是账、哪部分是调度」更难分清。
  */
-class ReceiptFacade {
+class ReceiptFacade(
+    /**
+     * 用户此刻是不是正看着**这个回合所属**的那段对话。
+     *
+     * 不看这一眼就会算错流量：回合在后台跑完（send 被叫走 / regenerate 落回原会话）时
+     * `tail` 传进来的是**当前显示的那段**对话，它的工具卡与这一回合毫无关系。
+     * 拿它求和的表现是「这轮 12 MB」——数字看着正常，只是别人的。
+     * 宁可这次不提流量（流量本来就是可省的第四样），也不能把别人的算进来。
+     */
+    private val ownerActive: () -> Boolean = { true },
+) {
 
     private val _notice = MutableStateFlow<String?>(null)
 
@@ -48,8 +58,20 @@ class ReceiptFacade {
     fun finish(history: List<ChatMessage>, tail: List<UiItem>, modelId: String) {
         val usage = TokenUsage.sum(history.filterIsInstance<AssistantMessage>().map { it.usage })
         val steps = history.count { it is ToolMessage }
-        val traffic = tail.filterIsInstance<UiItem.Tool>()
-            .sumOf { card -> card.images.sumOf { url -> (url.length.toLong() * 3) / 4 } }
+        // §11.21.5：只算本回合的截图。两条错法各有一道闸：
+        // ① 重来时上一版的工具卡还在 tail 里 → 按本回合工具 id 过滤（RunReceipt.traffic）；
+        // ② 人已切到别的对话 → tail 根本不属于这一回合，整段不算（ownerActive）。
+        val turnIds = history.filterIsInstance<ToolMessage>().mapTo(HashSet()) { it.id }
+        val traffic = RunReceipt.traffic(
+            if (ownerActive()) {
+                tail.filterIsInstance<UiItem.Tool>().map { card ->
+                    card.call.id to card.images.sumOf { url -> (url.length.toLong() * 3) / 4 }
+                }
+            } else {
+                emptyList()
+            },
+            turnIds
+        )
         _notice.value = RunReceipt.of(
             steps = steps,
             elapsedMs = if (startedAt > 0) System.currentTimeMillis() - startedAt else 0,

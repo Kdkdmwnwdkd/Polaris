@@ -54,6 +54,9 @@ DEPS="$STDLIB:$SERIALIZATION:$SER_CORE"
 SRC="$ROOT/app/src/main/java/com/beichen/polaris"
 # 3.5 拆模块：core/skill/terminal 已移到 :core 模块
 SRC_CORE="$ROOT/core/src/main/java/com/beichen/polaris"
+VM="$ROOT/app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt"
+FACADE="$ROOT/app/src/main/java/com/beichen/polaris/ui/ReceiptFacade.kt"
+
 # 回滚只碰两件事：备份仓本身 + 它依赖的原子写与文本 diff。
 # 闭包刻意压到最小——这一组要能在任何机器上两秒跑完，才有人愿意每次都跑。
 SRCS=(
@@ -61,6 +64,38 @@ SRCS=(
   "$SRC_CORE/core/agent/RunReceipt.kt"
   "$ROOT/scripts/qa/ReceiptVerification.kt"
 )
+
+# ── 接线（文本断言）：小票的计算是纯函数，但「哪几条路在收尾」在 Android 层，
+#    编不进 kotlinc。这里只钉三件靠行为测不出来的事：两条收尾路径各一次、
+#    regenerate 的那次在 reload 之前、流量按本回合 id 过滤。
+PASS=0
+FAIL=0
+pass() { PASS=$((PASS + 1)); printf '  PASS  %s\n' "$1"; }
+fail() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
+has() { if grep -qF -- "$3" "$2" 2>/dev/null; then pass "$1"; else fail "$1（缺：$3）"; fi; }
+
+echo "== 静态：每一条收尾路径都要记账 =="
+
+n=$(grep -c 'receipt\.finish(' "$VM" 2>/dev/null || true)
+if [ "$n" -eq 2 ]; then pass "send 与 regenerate 各一次小票收尾（共 2 处）"; else fail "receipt.finish 出现 ${n:-0} 次（应为 2：send / regenerate）"; fi
+
+# regenerate 分支在 reload 之前收尾：reload 之后就只剩选中变体，本轮工具卡已不在 tail 里，
+# 那时再算流量永远是 0（不报错，只是那句「2.1 MB」再也不出现）。
+REGEN=$(awk '/override fun regenerate\(\)/{f=1} f{print} f&&/override fun switchVariant/{exit}' "$VM")
+fin=$(printf '%s\n' "$REGEN" | grep -n 'receipt\.finish(' | head -1 | cut -d: -f1)
+rel=$(printf '%s\n' "$REGEN" | grep -n 'reloadActiveMessages()' | head -1 | cut -d: -f1)
+if [ -n "${fin:-}" ] && [ -n "${rel:-}" ] && [ "$fin" -lt "$rel" ]; then
+  pass "重来在 reload 之前收尾（否则 tail 已清空，流量恒为 0）"
+else
+  fail "重来分支的 receipt.finish 缺失或在 reload 之后（fin=${fin:-无} rel=${rel:-无}）"
+fi
+
+has "开窗在公共入口：send 与 regenerate 都走 onStarted" "$VM" "receipt.begin().also { chatUndo.beginTurn() }"
+has "重来只取本轮：tail 从最后一条用户气泡之后开始" "$VM" "messages.value.takeLastWhile { it !is UiItem.User }, modelCtl.currentModel())"
+has "流量按本回合工具 id 过滤" "$FACADE" "history.filterIsInstance<ToolMessage>().mapTo(HashSet()) { it.id }"
+has "过滤规则在 RunReceipt（纯函数可测）" "$FACADE" "RunReceipt.traffic("
+has "人已切走时整段 tail 不算（别人的卡与这一回合无关）" "$FACADE" "if (ownerActive()) {"
+has "切走判定接到真实运行态（不是写死的 true）" "$VM" "private val receipt = ReceiptFacade { isOwnerActive() }"
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 
@@ -76,4 +111,12 @@ else
 fi
 
 echo "[2/2] running ..."
-java -cp "$OUT:$DEPS" ReceiptVerificationKt
+if java -cp "$OUT:$DEPS" ReceiptVerificationKt; then
+  pass "行为断言（R-1…R-16）全过"
+else
+  fail "行为断言有红"
+fi
+
+echo
+echo "TOTAL: PASS=$PASS FAIL=$FAIL"
+[ "$FAIL" -eq 0 ] || exit 1

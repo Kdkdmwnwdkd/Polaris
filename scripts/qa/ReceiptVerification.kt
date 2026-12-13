@@ -129,6 +129,23 @@ fun main() {
         assertTrue("零用量才不出现", !RunReceipt.shouldShow(1, 1_000, null, 0))
     }
 
+    check("R-15 重来一轮：流量只算这次发的截图") {
+        // 屏幕上还挂着上一版尝试的两张卡（c1、c2），这次只发了 c9。
+        val cards = listOf("c1" to 2_000_000L, "c2" to 1_500_000L, "c9" to 2_200_000L)
+        val traffic = RunReceipt.traffic(cards, setOf("c9"))
+        assertEquals("只算本轮", 2_200_000L, traffic)
+        val line = RunReceipt.of(3, 41_000, 20_000, 2_000, "deepseek-chat", traffic)!!
+        assertTrue("读作 2.1 MB", "2.1 MB" in line)
+        assertTrue("不许把上一次的 5.6 MB 算进来", "5.6 MB" !in line)
+    }
+
+    check("R-16 重来但这次没发截图：不提流量，也不写 0 B") {
+        val traffic = RunReceipt.traffic(listOf("old1" to 900_000L), setOf("t1"))
+        assertEquals("上一版的卡不算", 0L, traffic)
+        val line = RunReceipt.of(3, 41_000, 20_000, 2_000, "deepseek-chat", traffic)!!
+        assertTrue("不许出现字节单位", " B" !in line && "KB" !in line && "MB" !in line)
+    }
+
     println("[receipt] PASS=$pass FAIL=$fail")
     if (fail > 0) System.exit(1)
 }

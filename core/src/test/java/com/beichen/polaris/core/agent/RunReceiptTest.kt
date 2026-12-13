@@ -142,4 +142,19 @@ class RunReceiptTest {
         val exactly = 0.01 / RunReceipt.USD_TO_CNY
         assertTrue(RunReceipt.shouldShow(1, 1_000, exactly, 100))
     }
+
+    @Test
+    fun `流量只算本回合的截图，不把上一版尝试算进来`() {
+        // 点「重来」时上一版工具卡还挂在同一轮里。turnToolIds 只含本回合，
+        // 老卡（c1、c2）必须被丢掉，否则刚点重来流量就翻倍。
+        val cards = listOf("c1" to 300L, "c9" to 500L, "c2" to 200L)
+        assertEquals(500L, RunReceipt.traffic(cards, setOf("c9")))
+    }
+
+    @Test
+    fun `本回合没有工具调用时流量为零`() {
+        // 纯问答回合：tail 里若还留着上一轮的卡也不能算。
+        val cards = listOf("old" to 9_000L)
+        assertEquals(0L, RunReceipt.traffic(cards, emptySet()))
+    }
 }
