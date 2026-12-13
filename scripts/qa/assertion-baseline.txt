@@ -165,7 +165,14 @@ text scripts/qa/run-skill-controller-verification.sh 19
 # 就是这次要修的那类 bug（额度共用漏写）。这条只能看源码：两份判断都在同一层，
 # 行为上只有「某一类文件走了错路径」才暴露，而那时已经上线。
 # 条目已在文件列表原位改为 635（第 29 行附近），总量 1776 → 1777。
-text __TOTAL__ 1778
+# 2026-12-13 设置撤销（§11.21.3 ②）：新增 run-settingundo harness，14 条静态断言。
+#   接线在 SettingsFacade / SettingsScreen / ChatViewModel（都依赖 Android，编不进 kotlinc），
+#   行为部分另有 10 条走被测函数（plan / book 真跑、真断言「值回去了」）。这 14 条各守一个
+#   「写了但没接上」的坏法：setter 漏 record、撤销绕过 applyRaw、页面没挂气泡、
+#   能力重算留在宿主 setter 里把撤销这条路漏掉。没有可调用的行为函数——被断言的代码
+#   根本编译不进来，和 run-memory-export / run-skill-controller 同一个理由。
+text scripts/qa/SettingUndoVerification.kt 14
+text __TOTAL__ 1792
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

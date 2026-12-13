@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.compose.runtime.Stable
 import com.beichen.polaris.ui.BackupKeyUi
 import com.beichen.polaris.ui.BackupUiState
+import com.beichen.polaris.ui.SettingUndoFacade
 import com.beichen.polaris.ui.ToolGroupRow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -92,4 +93,13 @@ interface BackupContract {
 @Stable
 interface SettingsScreenContract :
     AppSettingsContract, ToolGroupContract, BackupContract,
-    ModelProfileSummary, ChatBackgroundUriRef
+    ModelProfileSummary, ChatBackgroundUriRef {
+
+    /**
+     * 设置类改动的撤销窗口（§11.21.3 未做项 ②）。
+     *
+     * 暴露整个 facade 而不是几个回调：页面要读 `offer` / `notice` 两个流，
+     * 还要能 `peek`（倒计时推进）。拆成三条只会让签名变长，权力是一样的。
+     */
+    val settingUndo: SettingUndoFacade
+}

@@ -195,6 +195,23 @@ GROUPS = {
             "com.beichen.polaris.core.pit.PitBookSiteTest",
         ],
     },
+    # 设置类改动回滚（§11.21.3 未做项 ②，2026-12-13）。零 Android 组：SettingUndo 只依赖
+    # ApprovalTier 的宽严次序，编 500 行不到两秒。它守的是「撤销不会把事做反」——坏法
+    # 全是安静的：放宽权限、抹掉用户 15 秒内的第二次修改、撤成重做、超时后还能按。
+    "setundo": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalGrouping.kt",
+            "core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt",
+            "core/src/test/java/com/beichen/polaris/core/settings/SettingUndoTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/settings/SettingUndoBookTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.settings.SettingUndoTest",
+            "com.beichen.polaris.core.settings.SettingUndoBookTest",
+        ],
+    },
     # 页面段（§11.21.2 未做项「页面特征」，2026-12-12）。零依赖组：PitPage 只用 stdlib，
     # 编译闭包 = 一个源文件 + 一个测试。它守的是「分组分得对不对」——坏法全是
     # 「不报错、只是分错组」：把 MainActivity 当页面（用户以为分了其实没分）、
@@ -1961,11 +1978,99 @@ MUTATIONS = [
         "new": "        return p",
         "expect": ["自家包名先被抹掉"],
     },
-    # ---------------- 页面段（§11.21.2 未做项，2026-12-12） ----------------
+    # ---------------- 设置类改动回滚（§11.21.3 未做项 ②，2026-12-13） ----------------
+    {
+        # 不判宽严：收紧档位后照样给按钮，按下去就把权限调回「完全放权」——
+        # 撤销成了绕过审批档位的旁路，且全程没有任何提示。
+        "id": "SU1 撤销放宽审批档位",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "            if (ApprovalTier.rankOf(before.tier) > ApprovalTier.rankOf(after.tier)) {",
+        "new": "            if (false) {",
+        "expect": ["收紧档位"],
+    },
+    {
+        # 不比对现值：15 秒内用户又手动改了一次，按撤销会把那次修改悄悄抹掉，
+        # 用户只会觉得「设置自己变回去了」。
+        "id": "SU2 撤销覆盖第二次改动",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        if (!SettingUndo.same(now, o.after)) {",
+        "new": "        if (false) {",
+        "expect": ["撤销之前又被改过"],
+    },
+    {
+        # 超时边界改成 >：正好第 15.000 秒还能按。差一毫秒不影响体验，
+        # 但它决定了「超时即接受」这条规则能不能被钉住。
+        "id": "SU3 超时边界差一毫秒",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        if (nowMs >= o.expiresAtMs) {",
+        "new": "        if (nowMs > o.expiresAtMs) {",
+        "expect": ["第 15 秒整"],
+    },
+    {
+        # 撤完不关窗：气泡消失但窗口还开着，再按一次会再写一遍——
+        # 在「撤销本身要落盘」的实现里就是连撤两次。
+        "id": "SU4 撤销成功不关窗",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        val ok = runCatching { apply(o.id, o.value) }.getOrDefault(false)\n        close()",
+        "new": "        val ok = runCatching { apply(o.id, o.value) }.getOrDefault(false)",
+        "expect": ["撤销成功写回改动前的值"],
+    },
+    {
+        # 新改动不顶旧窗：用户改了 A 又改 B，按撤销撤的却是 A——
+        # 不报错，只是撤错对象。
+        "id": "SU5 新改动不顶旧窗",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        current = o\n        closed = false",
+        "new": "        if (current == null) current = o\n        closed = false",
+        "expect": ["第二个改动顶掉"],
+    },
+    {
+        # 空文案不兜底：气泡显示成「· 12 秒内可撤」，用户不知道按下去会撤哪一项。
+        "id": "SU6 空文案不兜底",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "            label = text.ifEmpty { \"恢复「${id.title}」\" },",
+        "new": "            label = text,",
+        "expect": ["空文案要兜底"],
+    },
+    {
+        # 读不出也写：在不知道现值的前提下覆盖，正是「悄悄抹掉用户刚做的事」。
+        "id": "SU7 读不出也照写",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        val now = runCatching { read(o.id) }.getOrNull()\n            ?: run {\n                // 读不出来就别写：在不知道现值的前提下覆盖，正是「悄悄抹掉用户刚做的事」。\n                close()\n                return Take.Failed(SettingUndo.unreadable(o.id))\n            }",
+        "new": "        val now = runCatching { read(o.id) }.getOrNull() ?: o.after",
+        "expect": ["读不出现值也不写"],
+    },
+    {
+        # 撤成重做：写回 after 而不是 before。按钮写着「撤销」，效果却是再改一遍。
+        "id": "SU8 撤销写回新值（撤成重做）",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        return SettingRevert.Allow(label(id, before, beforeText), before)",
+        "new": "        return SettingRevert.Allow(label(id, before, beforeText), after)",
+        "expect": ["开关改动可以撤"],
+    },
+    {
+        # 档位不归一：坏值（如 "auto"）按 STANDARD 生效，这里却当成独立值，
+        # 「值没变」判不出来，会冒出一个什么都不改的撤销按钮。
+        "id": "SU9 档位比较不归一",
+        "group": "setundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "            ApprovalTier.normalize(a.tier) == ApprovalTier.normalize(b.tier)",
+        "new": "            a.tier == b.tier",
+        "expect": ["值没变就是没改动"],
+    },
+    # ---------------- 页面段（§11.21.2 未做项，2026-12-12；id 用 PG 前缀避开 pitport 的 PP） ----------------
     {
         # 页面段不依附包名：两个 App 的同名 Activity 并成一个坑。包名段没了，
         # 「这是哪个 App」也一起丢了——键直接指向一个不存在的位置。
-        "id": "PP1 页面段不依附包名",
+        "id": "PG1 页面段不依附包名",
         "group": "pit",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
         "old": "        if (packagePrefix(tool, pkg).isEmpty()) return \"\"",
@@ -1975,7 +2080,7 @@ MUTATIONS = [
     {
         # 通用名不拒：`MainActivity` 变成一个页面段，用户以为按页面分了，
         # 其实首页与我的页还是同一个坑（错误的分组比不分更误导）。
-        "id": "PP2 通用名当成页面",
+        "id": "PG2 通用名当成页面",
         "group": "pitpage",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
         "old": "        if (lower in GENERIC) return \"\"",
@@ -1984,7 +2089,7 @@ MUTATIONS = [
     },
     {
         # 对话框当成页面：一个 App 的几十个弹窗各占一个坑，每个都攒不到 3 次。
-        "id": "PP3 对话框当成页面",
+        "id": "PG3 对话框当成页面",
         "group": "pitpage",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
         "old": "        if (lastLower.endsWith(\"dialog\") || lastLower.endsWith(\"dialogfragment\")) return \"\"",
@@ -1994,7 +2099,7 @@ MUTATIONS = [
     {
         # 内部类不截外层：`ChattingUI$1` 与 `ChattingUI$ComposeView` 成了两个页面，
         # 换个实现就多一批新坑，旧的永远攒不到阈值。
-        "id": "PP4 内部类不截外层",
+        "id": "PG4 内部类不截外层",
         "group": "pitpage",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
         "old": "        val outer = if (dollar > 0) raw.substring(0, dollar) else raw",
@@ -2004,7 +2109,7 @@ MUTATIONS = [
     {
         # 不做长度上限：整段内部类名/日志行塞进键，磁盘上的键越来越长，
         # 界面上那行「在哪」被撑成一串看不懂的英文。
-        "id": "PP5 页面段不截断",
+        "id": "PG5 页面段不截断",
         "group": "pitpage",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
         "old": "        return PREFIX + base.take(MAX_PAGE)",
@@ -2014,7 +2119,7 @@ MUTATIONS = [
     {
         # 回退链把中间态当候选：`a:Pay/ui_tap#确认` 是一个不存在的键形态
         # （页面段必须带包名），查它永远是空——升级即失忆且不报错。
-        "id": "PP6 回退链插入不存在的中间态",
+        "id": "PG6 回退链插入不存在的中间态",
         "group": "pit",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
         "old": "        if (page != null) out.add(if (pkg != null) \"$pkg/$rest\" else rest)",

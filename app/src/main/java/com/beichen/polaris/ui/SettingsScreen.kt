@@ -146,6 +146,8 @@ fun SettingsScreen(
     Column(Modifier.fillMaxWidth()) {
         // 设置页无右上动作：本页所有操作都在内容区，顶栏不放可能误触的全局按钮（§6.5.4）
         PageTopBar(title = AppDest.SETTINGS.title, largeTitle = false)
+        // §11.21.3 ②：改完一项设置后的 15 秒撤销（放在顶栏下、滚动区外：滚到页面底部也看得见）
+        SettingUndoHost(vm.settingUndo)
         Column(
             Modifier
                 .fillMaxWidth()

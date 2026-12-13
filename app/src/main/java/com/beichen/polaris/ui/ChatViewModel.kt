@@ -870,10 +870,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     }
 
     /** 设置页：切换自动化总开关（同时持久化并同步到桥）。 */
-    override fun setAutomationEnabled(v: Boolean) {
-        settingsFacade.setAutomationEnabled(v)
-        refreshCapabilityPlans() // 总开关变化 → 刷新「操作手机界面」能力就绪度
-    }
+    override fun setAutomationEnabled(v: Boolean) = settingsFacade.setAutomationEnabled(v)
 
     /** 设置页：跳转系统无障碍设置页，引导用户开启本应用的服务。 */
     override fun openAccessibilitySettings(ctx: Context) {
@@ -967,7 +964,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      * 四个设置开关（自动化 / 通知 / 任务模式 / 任务模型）。
      * 声明必须晚于 [configStore] 与 [automationPrefs]——两者由 facade 构造时读取。
      */
-    private val settingsFacade = SettingsFacade(configStore, automationPrefs)
+    private val settingsFacade = SettingsFacade(configStore, automationPrefs) { refreshCapabilityPlans() }
 
     /** 聊天背景图（SAF URI + 浓度），见 [AppearanceFacade]。 */
     private val appearanceFacade = AppearanceFacade(configStore)
@@ -1167,6 +1164,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     }
 
     // —— W-26：任务模型（标题生成等轻量任务用便宜模型，省钱降延迟）——
+    // §11.21.3 ②：设置改动的撤销窗口（页面读 offer / notice 两个流）
+    override val settingUndo get() = settingsFacade.settingUndo
+
     override val taskProfileId: StateFlow<String> get() = settingsFacade.taskProfileId
 
     /** 设置任务模型档案；传空串 = 跟随主配置。 */

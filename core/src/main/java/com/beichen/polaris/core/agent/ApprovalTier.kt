@@ -105,6 +105,29 @@ object ApprovalTier {
         else -> sessionAllowed || (memorizable && group in SMART_ALLOW_GROUPS)
     }
 
+    /**
+     * 档位的宽严次序：**数字越大越宽松**。`STRICT = 0`、`STANDARD = 1`、`AUTO = 2`。
+     *
+     * 唯一用途是判断「这一次改动是收紧还是放宽」——设置撤销要靠它决定能不能一键调回
+     * （见 `core/settings/SettingUndo`）。方向必须写死在这里：让每个调用方自己写
+     * `when (mode)` 比较，迟早有一处把 `AUTO` 判成更严，而那种错不报错，
+     * 只是把「撤销」变成了悄悄放宽权限的旁路。
+     *
+     * 认不出的值先过 [normalize]（退到 [STANDARD]），坏配置不会因此获得更宽松的判断。
+     */
+    fun rankOf(mode: String?): Int = when (normalize(mode)) {
+        STRICT -> 0
+        AUTO -> 2
+        else -> 1
+    }
+
+    /** 档位的两字名（气泡与提示用；[descriptionOf] 是带解释的长句，塞不进一句话）。 */
+    fun shortNameOf(mode: String?): String = when (normalize(mode)) {
+        STRICT -> "逐步确认"
+        AUTO -> "完全放权"
+        else -> "智能审核"
+    }
+
     /** 档位一句话说明（设置页选项副标题用，与 [ApprovalGrouping.labelOf] 同风格）。 */
     fun descriptionOf(mode: String): String = when (mode) {
         STRICT -> "逐步确认：需要确认的操作每次都问，「始终允许」暂不生效"
