@@ -237,6 +237,17 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.settings.SettingBackgroundTest"],
     },
+    # 撤销失败后的「事前问」（§11.21.3 未做项 ④，2026-12-14）。零依赖组：UndoAsk 只依赖
+    # WriteUndo。守的不是「能不能问」，是**问的是不是同一份文件**——问错文件比不问更坏：
+    # 用户会跑去核对一个根本没问题的文件。
+    "undoask": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/undo/UndoAsk.kt",
+            "core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/UndoAskTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.undo.UndoAskTest"],
+    },
     # 页面段（§11.21.2 未做项「页面特征」，2026-12-12）。零依赖组：PitPage 只用 stdlib，
     # 编译闭包 = 一个源文件 + 一个测试。它守的是「分组分得对不对」——坏法全是
     # 「不报错、只是分错组」：把 MainActivity 当页面（用户以为分了其实没分）、
@@ -3278,6 +3289,64 @@ MUTATIONS = [
         "old": """        picked?.takeIf { p -> sections.any { it.page == p } }""",
         "new": """        picked""",
         "expect": ["筛选值失效时回退到全部"],
+    },
+    # ---------------- 撤销失败的「事前问」（§11.21.3 ④，2026-12-14；id 用 UA 前缀） ----------------
+    {
+        # 不判路径，见写工具就问：改 b 文件时弹一句「上次撤销没成功」——用户会以为
+        # b 也坏了，跑去核对一个没问题的地方。问错比不问更贵。
+        "id": "UA1 只判工具不判文件",
+        "group": "undoask",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoAsk.kt",
+        "old": "        return sameFile(targetPath, failedPath)",
+        "new": "        return true",
+        "expect": ["失败之后改别的文件不问"],
+    },
+    {
+        # 拿显示格式比：`…/x/notes.txt` 与 `…/x/notes.txt` 相等，两个不同目录的
+        # 同名文件被当成同一份——提醒指到另一个文件上。
+        "id": "UA2 用显示格式做判定",
+        "group": "undoask",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoAsk.kt",
+        "old": "        return sameFile(targetPath, failedPath)",
+        "new": "        return WriteUndo.shortPath(targetPath.orEmpty()) == WriteUndo.shortPath(failedPath)",
+        "expect": ["显示格式不参与判定"],
+    },
+    {
+        # 读工具也问：`read_file` 同一个文件时弹「上次撤销没成功」，但读不会覆盖任何东西。
+        "id": "UA3 读工具也算写",
+        "group": "undoask",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoAsk.kt",
+        "old": "        if (WriteUndo.action(tool) == null) return false",
+        "new": "        if (false) return false",
+        "expect": ["读工具与命令不算"],
+    },
+    {
+        # 后缀不收段边界：`/data/w/mynotes/a.txt` 的尾巴被当成 `notes/a.txt`，
+        # `mynotes/` 与 `notes/` 成了同一个目录。
+        "id": "UA4 后缀匹配不看段边界",
+        "group": "undoask",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoAsk.kt",
+        "old": '            ax && !ay -> x.endsWith("/$y")',
+        "new": "            ax && !ay -> x.endsWith(y)",
+        "expect": ["后缀匹配必须落在段边界上"],
+    },
+    {
+        # 大小写归一：Android 区分大小写，把 A.txt 与 a.txt 当成一份，等于漏掉一次真实覆盖。
+        "id": "UA5 大小写归一",
+        "group": "undoask",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoAsk.kt",
+        "old": "        var p = raw?.trim().orEmpty().replace('\\\\', '/')",
+        "new": "        var p = raw?.trim().orEmpty().lowercase().replace('\\\\', '/')",
+        "expect": ["大小写不归一"],
+    },
+    {
+        # 文案不说哪一份：用户看到「撤销失败」四个字，得自己翻文件确认现在哪一版。
+        "id": "UA6 提示语不说是哪个文件",
+        "group": "undoask",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/UndoAsk.kt",
+        "old": '        return "上次撤销没成功：$what 没退回去。这一步会直接改它。"',
+        "new": '        return "撤销失败。这一步会直接改它。"',
+        "expect": ["提示语说清哪一句没退回去"],
     },
 ]
 

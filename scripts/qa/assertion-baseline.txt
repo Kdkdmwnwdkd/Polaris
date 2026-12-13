@@ -183,7 +183,10 @@ text scripts/qa/SettingUndoVerification.kt 17
 #   预览怎么拼（非空才加一行）、Probe 走哪条通道（UserService + 整体超时）。
 #   这三处都依赖 Android，编不进 kotlinc——与 run-settingundo 同一个理由，
 #   它们各守一个「写了但用户看不见 / 每次都卡三秒」的坏法。
-text scripts/qa/SystemRoleVerification.kt 12
+# 2026-12-14：12 → 13。审批卡正文改成 body（角色行 + 撤销提示 + 预览，空行不拼），
+# 角色行不再是 `roles\npreview` 这个写法；「必须出现在卡片上」要拆成两条才钉得住——
+# 一条钉 body 里有 roles，一条钉 argsPreview 真的用了 body。只留前者会在「拼了但没用」时也过。
+text scripts/qa/SystemRoleVerification.kt 13
 # 2026-12-13 新增 15 条（1806 → 1821）：跨会话撤销的「线接没接」断言。
 # 六项接线都不在纯 JVM 门禁的编译闭包里——ChatViewModel 的构造、ChatUndoHost 的
 # LaunchedEffect、ChatUndoFacade 的 record/take/dismiss（依赖 coroutines StateFlow）、
@@ -199,7 +202,15 @@ text scripts/qa/UndoResumeVerification.kt 15
 # ContentResolver（默认恒真只留给单测）、外观页必须仍挂气泡。这些坏法都不在纯 JVM
 # 编译闭包里——代码在、线不在，撤销按钮按下去是白板或干脆没有。
 text scripts/qa/BackgroundUndoVerification.kt 13
-text __TOTAL__ 1834
+# 2026-12-14 新增 14 条（1834 → 1848）：撤销失败「事前问」的接线断言。
+# 判定与措辞那 15 条已有行为断言（UndoAskTest 15 条 + ChatUndoAskTest 6 条），
+# 这 14 条只钉「线接没接」：审批链必须真调 chatUndo.askNote 并把 args["path"] 传进去、
+# 跳过判定必须带 undoNote == null（算了不用等于没算）、弹卡后必须 acknowledgeFailed
+# （不清会把完全放权变成每步都问）、卡片与跨应用浮层必须同源、record 必须记 offeredPath、
+# take 只在失败时留待办。这些坏法都不在纯 JVM 门禁的编译闭包里——代码在、线不在，
+# 表现是「从来不多问一句」或「每步都问」，都不报错。
+text scripts/qa/UndoAskVerification.kt 14
+text __TOTAL__ 1849
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

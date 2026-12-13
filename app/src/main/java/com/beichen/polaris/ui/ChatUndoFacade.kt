@@ -1,6 +1,7 @@
 package com.beichen.polaris.ui
 
 import com.beichen.polaris.core.undo.PendingUndoBook
+import com.beichen.polaris.core.undo.UndoAsk
 import com.beichen.polaris.core.undo.UndoOffer
 import com.beichen.polaris.core.undo.UndoResume
 import com.beichen.polaris.core.undo.UndoTake
@@ -62,6 +63,17 @@ class ChatUndoFacade(
     /** 当前窗口是不是「恢复」来的——决定下一次写入要不要把历史那一份算进补充说明。 */
     private var restored = false
 
+    /** 当前窗口对应的文件（工具层送进来的原样路径）；没副本时清空。 */
+    private var offeredPath: String? = null
+
+    /**
+     * 上一次撤销没成功、还欠用户一句「这文件没退回去」的那个文件（§11.21.3 ④）。
+     *
+     * 只在本进程内记录：跨进程恢复出来的窗口按撤销失败时，记录里只有一句给人看的
+     * 话（「写入 a.txt」），拿它反推路径会猜错，所以宁可不问——见总表的已知局限。
+     */
+    private var failedPath: String? = null
+
     /** 新回合：上一回合的气泡不该活着，否则按下去撤的是上一回合的文件。 */
     @Synchronized
     fun beginTurn() {
@@ -96,6 +108,7 @@ class ChatUndoFacade(
             _offer.value = null
             _extra.value = null
             restored = false
+            offeredPath = null
             book?.clear()
             return
         }
@@ -110,6 +123,8 @@ class ChatUndoFacade(
         val label = WriteUndo.label(tool, path)
         val o = window.offer(backupId, label, t)
         _offer.value = o
+        // 与窗口一起记：撤销失败时要靠它回答「哪个文件没退回去」（§11.21.3 ④）。
+        offeredPath = if (o != null) path else null
         // 与窗口用同一个 t：内存与落盘必须是同一份事实（差 1ms 在重启后就是「晚 1ms 消失」，
         // 差别小到测不出来，但「两处各自取时间」这个写法每加一个字段就会再错一次）。
         if (o != null) book?.open(backupId.orEmpty(), label, o.openedAtMs)
@@ -153,6 +168,13 @@ class ChatUndoFacade(
     @Synchronized
     fun take(): UndoTake {
         val r = window.take(now()) { id -> restore(id) }
+        // 失败才留待办：成功是这件事已经收口，Nothing / TooLate 则根本没有发生过回滚。
+        when (r) {
+            is UndoTake.Failed -> failedPath = offeredPath
+            is UndoTake.Undone -> failedPath = null
+            else -> {}
+        }
+        offeredPath = null
         _offer.value = window.peek(now())
         _extra.value = null
         restored = false
@@ -175,6 +197,7 @@ class ChatUndoFacade(
         _offer.value = null
         _extra.value = null
         restored = false
+        offeredPath = null
         book?.clear()
     }
 
@@ -182,5 +205,23 @@ class ChatUndoFacade(
     @Synchronized
     fun clearNotice() {
         _notice.value = null
+    }
+
+    /**
+     * 这次调用要不要因「上次撤销没成功」而多问一句；null = 不用问（§11.21.3 ④）。
+     *
+     * 判定（路径归一、只认写工具）在 [UndoAsk]；这一层只管把失败标记与当前调用对上。
+     * 审批链在**跳过判定之前**读它：同一个文件、且本来会被静默放行时，退回「事前问」。
+     */
+    @Synchronized
+    fun askNote(tool: String, path: String?): String? {
+        val f = failedPath ?: return null
+        return if (UndoAsk.shouldAsk(tool, path, f)) UndoAsk.note(path.orEmpty()) else null
+    }
+
+    /** 用户已经在审批卡上看到「上次撤销没成功」——这条待办收口。 */
+    @Synchronized
+    fun acknowledgeFailed() {
+        failedPath = null
     }
 }

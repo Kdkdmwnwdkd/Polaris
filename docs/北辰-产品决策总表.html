@@ -5379,8 +5379,39 @@ facade 自己再取一次 <code>now()</code>，内存窗口与磁盘记录差 1m
 <p>结构性一条：背景的写入口必须与其它设置<strong>同一扇门</strong>（<code>SettingsFacade.setChatBackground</code> → <code>readRaw</code> → <code>applyRaw</code> → <code>record</code>）。绕开 facade 直写 <code>ConfigStore</code>，就是它此前一直缺席撤销的原因；再绕一次，气泡又会静默消失。</p>
 <p><strong>已知局限</strong>：① 可读性只探「能不能打开」，不保证能解码成位图——文件损坏时仍会显示空白，这一层判不出来；② 探测与真正渲染之间仍有毫秒级窗口，文件恰好在此刻被删仍可能白屏；③ SD 卡拔出 / 用户卸载存储空间时，URI 失效与本机删除在系统层是同一件事，文案只能把两种可能一起说。</p>
 <p>判据：11 条 <code>SettingBackgroundTest</code> + harness 10 条（5 条端到端 + 5 条读源码：唯一写通道 / 端口不直写 <code>ConfigStore</code> / <strong>先验后写</strong>的顺序 / 探测真接 <code>ContentResolver</code> / 外观页仍挂气泡）；变异组 <code>bgundo</code> 5 条全捕获（文案两向混 / 空串不归一 / 失败说通用话 / URI 不 trim / 混进外观）。</p>
-<p><strong>尚未做的</strong>：④ 审批档为「自动批准」时，撤销失败后下一步写是否要先问<br />
-（现在写文件默认每次问，这一档暂时用不上，等自动批准真放开了再补）。</p>
+<p><strong>已做（2026-12-14）：④ 撤销失败后的「事前问」——在 agent 那条路上一直是断的。</strong></p>
+<p>原来这一格记的是「等自动批准真放开了再补」，但前提就不准：<code>ApprovalTier.AUTO</code>（完全放权）<strong>现在就能选</strong>，而 <code>FILE_WRITE</code> 在这一档静默放行。于是「撤销失败就退化成事前问」这条承诺只在编辑器里成立——编辑器的 <code>UndoWindow.needsAsk</code> 有落点（下次保存前弹一句），对话页没人读它。用户按了撤销、看到「没撤回来：写入 notes/a.txt 现在仍是改过之后的样子」，下一句 agent 就把它又改了一遍，全程没有一句确认。</p>
+<p>这一格不新增任何状态机，只是把已有的失败事实接到审批链上——<strong>在「会不会被静默放行」之前多问一句</strong>。四条口径各对一种「不报错、只是问错了地方」：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>不这么做会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>只问同一个文件</strong>（路径归一后比）</td>
+<td>改 b 文件时弹「上次撤销没成功」——用户跑去核对一个根本没问题的文件，问错比不问更贵</td>
+</tr>
+<tr>
+<td><strong>只问一次</strong>（弹过卡就收口）</td>
+<td>用户选的「完全放权」变成每步都问，他会以为档位坏了，转而去关掉整个撤销功能</td>
+</tr>
+<tr>
+<td><strong>路径按结构比，不按显示比</strong></td>
+<td><code>…/x/notes.txt</code> 这类显示值把两个不同目录的同名文件压成一样，提醒指到另一个文件上</td>
+</tr>
+<tr>
+<td><strong>只认写工具 + 空路径不猜</strong></td>
+<td><code>read_file</code> 同一个文件也弹一句，而读不会覆盖任何东西；路径为空时更不该猜</td>
+</tr>
+</tbody>
+</table></div>
+<p>结构性一条：判定必须放在<strong>跳过判定之前</strong>，且卡片正文与跨应用浮层必须是<strong>同一份</strong>——只改一处会出现两张不一样的卡（一张说「上次撤销没成功」，一张不说），用户按哪张都合理，但两张说的不是同一件事。这与 P0-2 的教训同源：预演与判定不同源时，用户看到的是被截断的理由。</p>
+<p><strong>已知局限</strong>：① 失败标记只在<strong>本进程内</strong>——跨进程恢复出来的窗口按撤销失败时，磁盘记录里只有一句给人看的话（「写入 a.txt」），拿它反推路径会猜错，所以这种情况不补问（要补得先把路径写进记录，是下一格的活）；② 用户撤销失败后又在编辑器里手改过，提示语不推断「现在是哪一版」，只说「那一次没退回去」——多说一句就会在那种情况下变成假话；③ 同一文件的两个不同写法（<code>a.txt</code> 与 <code>./a.txt</code>）能配对上，但符号链接与大小写不敏感的外部存储不在判定里（Android 内部存储区分大小写，这一条是刻意的）。</p>
+<p>判据：15 条 <code>UndoAskTest</code> + 6 条 <code>ChatUndoAskTest</code> + harness 12 条（6 条整句/配对 + 6 条读源码：审批链真调 <code>askNote</code> 且传 path / 跳过判定带 <code>undoNote == null</code> / 弹卡后 <code>acknowledgeFailed</code> / 卡片与浮层同源 / <code>record</code> 记 <code>offeredPath</code> / <code>take</code> 只失败留待办）；变异组 <code>undoask</code> 6 条全捕获（只判工具不判文件 / 用显示格式判定 / 读工具也算写 / 后缀不看段边界 / 大小写归一 / 文案不说是哪个文件）。</p>
+<p><strong>这一节到此收口</strong>：① 对话页气泡、② 编辑器的 15 秒窗口、③ 跨会话撤销、⑤ 背景图撤销、⑥ 外观三项，都已在 2026-12-10 ~ 12-14 之间落地；④ 随本轮补齐。</p>
 <h4>11.21.4 后果预演：这一步会让哪些东西失效</h4>
 <p>手机上一个动作的连带影响，比电脑上大得多——因为同一个账号登了几十个 App、共享一套权限和数据。</p>
 <div class="tblwrap"><table>
@@ -5953,7 +5984,8 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
   同日补上<strong>跨会话撤销</strong>——记录落到 <code>files/undo/pending.tab</code>，恢复沿用原截止时刻，<br />
   切会话只收起不清记录，窗口一结束必清盘；同日再补<strong>背景图撤销</strong>——旧值是指针（SAF URI），<br />
   写回前必须探一次「还读得到吗」，读不到就说「重新选」而不是写白板；浓度是连续滑杆，刻意不登记。<br />
-  仍缺：自动批准档下的「退化为事前问」。）</li>
+  同日再补<strong>撤销失败后的「事前问」</strong>——审批链在静默放行之前读失败标记，同一个文件多问一句，问过即收口。<br />
+  §11.21.3 至此六格全部落地。）</li>
 <li><strong>成本可见的第一半已落地（2026-12-10）</strong>：<code>core/agent/RunReceipt.kt</code> 一回合一句话（步数 / 耗时 / 费用 / 流量），<br />
   接在对话页顶部，门槛 2 步 / 20 秒 / 1 分钱。两档报价仍缺——它要先有「快 / 稳」两条执行路径才谈得上，<br />
   现在硬编两个数字就是编。</li>
@@ -6251,7 +6283,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>197 个 runner 全跑到，PASS=196 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1834 条 / 76 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>94 个文件 / 1175 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>198 个 runner 全跑到，PASS=197 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1849 条 / 77 个文件</strong>只减不增（<code>run-assertion-census.sh</code>）+ JVM 单测 <strong>96 个文件 / 1196 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -6736,6 +6768,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 | 2026-12-13 | <strong>§11.21.3 未做项 ⑥：外观三项的撤销——颜色改错了也要能撤</strong>。空缺的理由原来是「存储不同源」：外观在 <code>AppearanceState</code> 这个 Compose 单例里，不在 <code>ConfigStore</code>。可用户不关心值存在哪——在设置页点错一个颜色，一样想撤。补的不是第二套撤销机制，而是一个读写端口：<code>LookPort</code>（读一项 / 写一项，按 <code>SettingId</code> 分派），生产实现 <code>AppearanceLookPort.kt</code> 把 Android 依赖关在一个函数里，<code>SettingsFacade</code> 继续可 JVM 测；<code>SettingKind.LOOK</code> 只影响写入口，不参与宽严判定。三条新口径各对一种「不报错、只是撤不对」：<strong>色号先归一</strong>（<code>#ffffff</code> 与 <code>#FFFFFF</code> 是同一个值，否则重粘一遍颜色会弹出一个什么都不改的撤销）/ <strong>只认 6 位色号</strong>（写入时已压成 6 位，撤销写回 8 位 ARGB 后与现值永不相等，表现为「撤销点了没反应」且每次都说「又被改过」）/ <strong>坏主题值退到跟随系统</strong>（<code>themeMode()</code> 归一，否则 <code>ThemeMode.valueOf</code> 抛异常，外观设置直接崩）。入口纪律：外观页与 <code>MainActivity</code> 不许再直接调 <code>AppearanceState.setXxx</code>——直接调的表现是颜色变了、气泡没有，撤销静默失效；气泡挂在 <code>AppearanceScreen</code> 滚动区外，翻到底部调色时不会滚走。判据：12 条 <code>SettingLookTest</code> + 2 条 <code>SettingUndoFacadeTest</code> + harness 20 条（+5 个检查：4 条行为 + 3 条读源码断言）；<code>setundo</code> 组新增 5 条全捕获，该组现 14 条全 CAUGHT。<strong>未做</strong>：聊天背景撤销（旧值是 SAF URI，要重新申请访问权限）、跨会话撤销 |</p>
 | 2026-12-13 | <strong>§11.21.3 未做项 ③：跨会话撤销——进程一死，撤销就没了</strong>。15 秒窗口原来只是 <code>UndoWindow</code> 的一个字段；手机上最常见的中断恰恰是「切出去看一眼，回来进程已被杀」，用户只看到文件改了，以为 15 秒过了。第二条断线是会话：窗口不记自己属于哪段对话，切过去按钮还挂着，按下去撤的是另一段上下文里的文件。做法不是延长窗口，而是把「还有一次写入可撤」写进 <code>files/undo/pending.tab</code>（原子写），恢复时<strong>沿用原截止时刻</strong>——不是「重启还能撤 15 秒」，是「同一分钟内的中断不再吞掉这次机会」。六条口径：恢复不续窗 / 记录不能把窗口改长 / 时钟回拨不信任 / 备份不在不画按钮 / 换会话只收起不清记录 / 窗口结束必清盘。已知局限：恢复后在编辑器里手改未保存再按撤销仍会吞掉手改；只留最近一条。判据：18 条 <code>PendingUndoTest</code> + 11 条 <code>PendingUndoBookTest</code> + 5 条 <code>FileUndoPersistenceTest</code> + 10 条 <code>ChatUndoResumeTest</code> + 两个 <code>+2</code>；harness 14 条（6 条读源码）；<code>resume</code> 组 11 条全捕获。<strong>未做</strong>：聊天背景撤销（SAF URI 要重新授权）、自动批准档下的「退化为事前问」 |
 | 2026-12-13 | <strong>§11.21.3 未做项 ⑤：聊天背景撤销——旧值是指针，不是值</strong>。背景一直是设置里唯一没有撤销的一项：它绕开 <code>SettingsFacade</code>，由 <code>AppearanceFacade</code> 直写 <code>ConfigStore</code>，撤销窗口根本不知道发生过这次改动。收进同一条通道后冒出一个别的设置项没有的问题——写回 <code>#FF8800</code> 一定成功，写回 <code>content://</code> URI 却可能指向一张已删除的照片、或一个权限被收回的文件；不验证就写，用户看到「撤销成功」，屏幕上是白板。六条口径：<strong>先验可读再落盘</strong> / <strong>读不到就说「可能已删除或权限被收回，请重新选」</strong> / <strong>空串与 null 同一状态</strong> / <strong>撤「清除」与撤「换图」文案分开</strong> / <strong>浓度不登记</strong>（滑杆每格写盘，撤销撤的是上一格）/ <strong>背景单列 <code>SettingKind.BACKGROUND</code> 不混 <code>LOOK</code></strong>。结构性一条：写入口必须与其它设置同一扇门。局限：只探「能否打开」不保证能解码；探测与渲染间仍有毫秒窗口；URI 失效与文件删除在系统层是同一件事。判据：11 条 <code>SettingBackgroundTest</code> + harness 10 条 + <code>bgundo</code> 组 5 条全捕获。<strong>未做</strong>：④ 自动批准档下的「退化为事前问」 |
+| 2026-12-14 | <strong>§11.21.3 未做项 ④：撤销失败后的「事前问」——这一格的前提写错了</strong>。原文记的是「等自动批准真放开了再补」，但 <code>ApprovalTier.AUTO</code>（完全放权）现在就能选，<code>FILE_WRITE</code> 在这一档静默放行，所以「撤销失败就退化成事前问」只在编辑器里成立（<code>needsAsk</code> 有落点，对话页没人读）。用户按了撤销、看到「没撤回来：写入 notes/a.txt 现在仍是改过之后的样子」，下一句 agent 就把它又改了一遍，全程没有一句确认。做法不新增状态机：<code>ChatUndoFacade</code> 在 <code>take</code> 失败时记住文件路径，审批链在<strong>跳过判定之前</strong>问一次 <code>askNote</code>。四条口径：<strong>只问同一个文件</strong>（问错比不问更贵）/ <strong>只问一次</strong>（不清会把完全放权变成每步都问）/ <strong>路径按结构比不按显示比</strong>（<code>shortPath</code> 把两个不同目录的同名文件压成一样）/ <strong>只认写工具 + 空路径不猜</strong>。结构性一条：判定必须在跳过判定之前，卡片与跨应用浮层必须同源。已知局限：失败标记只在本进程内（跨进程恢复的窗口按撤销失败时反推路径会猜错，宁可不问）；用户后来手改过时提示语不推断版本。判据：15 条 <code>UndoAskTest</code> + 6 条 <code>ChatUndoAskTest</code> + harness 12 条；<code>undoask</code> 组 6 条全捕获。harness 基线 197 → 198；文本断言 1834 → 1849（新增文件 14 条 + <code>SystemRoleVerification</code> 12 → 13，均已登记理由）；单测 1175 → 1196。<strong>§11.21.3 六格至此全部落地</strong> |
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
 | 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />

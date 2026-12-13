@@ -113,15 +113,18 @@ fun main() {
     }
 
     check("查到的角色必须拼进审批预览，否则用户看不见") {
+        // 2026-12-14：卡片正文改成 body（角色行 + 撤销提示 + 预览，空行不拼）——
+        // 角色行不再单独拼 `roles\npreview`，但「必须出现在卡片上」这条没变。
         assertContains(
-            "预览必须带上角色行（非空时）",
+            "角色行必须进卡片正文（非空时才拼）",
             vm,
-            "argsPreview = if (roles.isEmpty()) preview else \"\$roles\\n\$preview\","
+            "listOf(roles, undoNote.orEmpty(), preview).filter { it.isNotEmpty() }.joinToString(\"\\n\")"
         )
+        assertContains("卡片正文必须真的用这份 body", vm, "argsPreview = body,")
         assertContains(
-            "浮层也要带同一份预览（它不走 ApprovalRequest）",
+            "浮层必须与卡片同一份正文（它不走 ApprovalRequest）",
             vm,
-            "ApprovalBridge.publish(toolName, preview, grant.memoLabel, grant.memorizable)"
+            "ApprovalBridge.publish(toolName, body, grant.memoLabel, grant.memorizable)"
         )
     }
 

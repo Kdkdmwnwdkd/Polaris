@@ -1367,10 +1367,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 审批互斥锁：并发工具调用时串行排队，保证同一时刻只有一个审批弹窗。 */
     private val approvalMutex = Mutex()
 
-    /**
-     * 向用户征求一次危险操作授权，挂起直到用户决策。
-     * 已在本次会话「始终允许」过的工具直接放行，不再打扰用户。
-     */
+    /** 征求一次危险操作授权（挂起直到决策）；「始终允许」过的同类操作直接放行。 */
     private suspend fun requestApproval(toolName: String, args: JsonObject): Boolean? = approvalMutex.withLock {
         // W-36/R-08：按「同类操作」放行而非工具名；shell 再看命令内容——不可逆命令永不记忆。
         var group = ApprovalGrouping.groupOf(toolName)
@@ -1379,17 +1376,16 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         val mode = settingsFacade.approvalTier.value
         val dangerWord = ApprovalDangerStep.detect(mode, toolName, args)
         if (dangerWord != null) group = ApprovalGrouping.GROUP_UI_DESTRUCTIVE
-        // P1-②：本回合读过私有内容之后，外发就不再是「同类操作」——三档一律回到
-        // 「每次问」且不可记忆，连 AUTO 档的会话白名单也不放行。
-        // 沿革与组集合见 ApprovalScope（isEgressTurn / EGRESS_GROUPS / effectiveGrant）。
+        // P1-②：本回合读过私有内容后，外发不再是「同类操作」——三档一律回到「每次问」且不可记忆，
+        // 连 AUTO 的会话白名单也不放行（沿革与组集合见 ApprovalScope）。
         val egressNow = ApprovalScope.isEgressTurn(toolName, egressGuard.taintedNow)
         // 高危判定与 egress 判定必须同源：`of()` 拿到同一个 dangerWord，才返回不可记忆的 grant。
         val grant = ApprovalScope.effectiveGrant(toolName, args, egressGuard.taintedNow, dangerousUi = dangerWord != null)
-        // W-RT3：档位判定统一走 ApprovalTier——「逐步确认」连会话白名单也失效；
-        // 「智能审核」只放低风险组，「完全放权」只留不可记忆的那几类（删文件/提权）。
-        // 传的是**归组键**而不是 grant.key：shell 的 key 可能带命令前缀，拿 key 去比永远不等。
-        // egressNow 时绕过全部免打扰通道：档位、会话白名单、截图回合缓存都不算数。
-        if (!egressNow &&
+        // W-RT3：档位判定统一走 ApprovalTier（逐步确认连白名单也失效；完全放权只留不可记忆的）。
+        // 传**归组键**而非 grant.key——shell 的 key 带命令前缀，拿 key 比永远不等；egressNow 时绕过全部免打扰。
+        // §11.21.3 ④：上次撤销没成功、且这次改的就是那个文件——哪怕本档静默放行，也退回「事前问」一次。
+        val undoNote = chatUndo.askNote(toolName, args["path"]?.primOrNull()?.contentOrNull)
+        if (!egressNow && undoNote == null &&
             ApprovalTier.shouldSkipDialog(mode, group, grant.memorizable, ApprovalScope.allows(grant, sessionAllowed))
         ) {
             return@withLock true
@@ -1411,17 +1407,21 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         val roles = if (toolName == "app_uninstall") {
             args["package"]?.primOrNull()?.contentOrNull?.let { SystemRoleProbe.warningFor(app, it) }.orEmpty()
         } else ""
+        // 卡片与跨应用浮层必须同一份正文：只改一处会让用户看到两张不一样的卡（P0-2 的教训）。
+        val body = listOf(roles, undoNote.orEmpty(), preview).filter { it.isNotEmpty() }.joinToString("\n")
         _pendingApproval.value = ApprovalRequest(
             toolName = toolName,
             // P0-2：预览与判定同源。原来 take(500) 会砍掉命令尾部，
             // 用户看到「构建一下」、实际执行「构建 + rm -rf」，而审批判定用的是全量参数。
-            argsPreview = if (roles.isEmpty()) preview else "$roles\n$preview",
+            argsPreview = body,
             deferred = deferred,
             grant = grant
         )
+        // 卡片已经把它摆到用户眼前：这条待办收口。不清会让「完全放权」变成每步都问。
+        if (undoNote != null) chatUndo.acknowledgeFailed()
         // 跨应用浮层：无障碍在线时由 ApprovalOverlay 画在所有应用之上。
         // 只发布、不判定——要不要问、记住什么都已在上游定完（见方法头的档位说明）。
-        ApprovalBridge.publish(toolName, preview, grant.memoLabel, grant.memorizable)
+        ApprovalBridge.publish(toolName, body, grant.memoLabel, grant.memorizable)
         // R-03：超时归 ViewModel（切页卸载弹窗后照样生效），不在 Composable 的倒计时里。
         // finally 保证无论用户怎么关掉弹窗，pending 都会清空，不会残留卡住下一个工具。
         val outcome: Boolean? = try { awaitApprovalDecision(deferred) } finally {
