@@ -248,8 +248,12 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/test/java/com/beichen/polaris/core/pit/PitDigestTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitDigestPagesTest.kt",
         ],
-        "classes": ["com.beichen.polaris.core.pit.PitDigestTest"],
+        "classes": [
+            "com.beichen.polaris.core.pit.PitDigestTest",
+            "com.beichen.polaris.core.pit.PitDigestPagesTest",
+        ],
     },
     # 跨设备可携带（§11.21.8，2026-12-11）。零 Android 组：PitPortability 只依赖
     # PitDigest 的拆键与 PitBook 的常量；BackupArchive 是纯 JVM 的 ZIP 读写。
@@ -2960,6 +2964,69 @@ MUTATIONS = [
         deliver(tool, path, backupId)
     }""",
         "expect": ["abort 幂等"],
+    },
+    # -------- ±±±±± 坑图按页面分小节（§11.21.2 未做项，2026-12-13） --------
+    {
+        # 应用整体不排最后：99 次的「跑了条命令」顶到第一屏，用户点进「想看支付页」
+        # 的意图被淹没。与「通用组最后」同构。
+        "id": "PDP1 应用整体不排最后",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": """            compareBy<PageSection> { it.page.isEmpty() } // false 在前，应用整体在后""",
+        "new": """            compareBy<PageSection> { false }""",
+        "expect": ["应用整体永远最后一节"],
+    },
+    {
+        # 小节不按次数排：第一次出现的页面永远在前（与数据写入顺序绑定），
+        # 用户看到的是「先记的在前」而不是「错得多的在前」。
+        "id": "PDP2 小节不按次数排",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": """            compareBy<PageSection> { it.page.isEmpty() } // false 在前，应用整体在后
+                .thenByDescending { it.hits }""",
+        "new": """            compareBy<PageSection> { it.page.isEmpty() }
+                .thenBy { it.hits }""",
+        "expect": ["同一应用的两页各成一节"],
+    },
+    {
+        # 纯动作里也带前缀：小节标题说「Pay 页」，行里又写「「Pay」页 ·」，读起来像复读。
+        "id": "PDP3 纯动作也带页面前缀",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": """                        action = act,""",
+        "new": """                        action = if (s.page.isEmpty()) act else "「${s.page}」页 · $act",""",
+        "expect": ["group 填的纯动作不带页面前缀"],
+    },
+    {
+        # 空输入也造一个空小节：卡片里出现一条有标题没内容的「这个应用整体」，
+        # 用户以为记录坏了。
+        "id": "PDP4 空输入造空小节",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": """        val buckets = LinkedHashMap<String, MutableList<PitLine>>()""",
+        "new": """        val buckets = LinkedHashMap<String, MutableList<PitLine>>()
+        buckets[""] = mutableListOf()""",
+        "expect": ["没有坑时是空列表"],
+    },
+    {
+        # 标签压平大小写：PitPage 刻意保留原始大小写（PayActivity 与 Payactivity 是两类），
+        # 展示层压平会让两个不同的页面看起来是同一个。
+        "id": "PDP5 页名标签压平大小写",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "        if (page.isEmpty()) APP_WIDE_LABEL else \"「$page」页\"",
+        "new": "        if (page.isEmpty()) APP_WIDE_LABEL else \"「${page.lowercase()}」页\"",
+        "expect": ["小节标题"],
+    },
+    {
+        # 失效的筛选值照样筛：用户刚「忘掉记录」或那一页再没出现，卡片按旧页名过滤成空列表。
+        # 「空白」比「不筛」更误导——用户以为这个应用一条坑都没有。
+        "id": "PDP6 失效的筛选值照样筛",
+        "group": "pitdig",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": """        picked?.takeIf { p -> sections.any { it.page == p } }""",
+        "new": """        picked""",
+        "expect": ["筛选值失效时回退到全部"],
     },
 ]
 

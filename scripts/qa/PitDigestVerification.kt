@@ -31,6 +31,10 @@ private fun assertTrue(msg: String, cond: Boolean) {
     if (!cond) throw AssertionError(msg)
 }
 
+private fun assertNull(msg: String, v: Any?) {
+    if (v != null) throw AssertionError("$msg：期望 null，实际 $v")
+}
+
 private fun assertEquals(msg: String, expected: Any?, actual: Any?) {
     if (expected != actual) throw AssertionError("$msg：期望 $expected，实际 $actual")
 }
@@ -116,6 +120,60 @@ fun main() {
         assertEquals("三天前", "3 天前", PitDigest.age(NOW, NOW - 3 * DAY))
     }
 
+    // ---------------- 按页面分小节（§11.21.2 未做项） ----------------
+
+    check("同一应用的两页各成一节，次数各自相加") {
+        val g = PitDigest.group(
+            listOf(
+                pit("com.x/a:Pay/ui_tap#确认", 5),
+                pit("com.x/a:Pay/ui_tap#提交", 2),
+                pit("com.x/a:Home/ui_tap#确认", 4)
+            ),
+            NOW
+        ) { null }.single()
+        val secs = PitDigest.pages(g.lines)
+        assertEquals("两页 = 两节", 2, secs.size)
+        assertEquals("次数多的页在前", "Pay", secs[0].page)
+        assertEquals("次数相加", 7, secs[0].hits)
+        assertEquals("次数少的页在后", "Home", secs[1].page)
+    }
+
+    check("应用整体永远最后一节，哪怕它次数最高") {
+        val g = PitDigest.group(
+            listOf(
+                pit("com.x/ui_tap#确认", 99),
+                pit("com.x/a:Pay/ui_tap#确认", 1)
+            ),
+            NOW
+        ) { null }.single()
+        val secs = PitDigest.pages(g.lines)
+        assertEquals("粗一级的信息不能顶到第一屏", "Pay", secs.first().page)
+        assertEquals("应用整体这一节的标题", PitDigest.APP_WIDE_LABEL, secs.last().label)
+    }
+
+    check("只有一个页面时只有一节——界面据此不显示筛选") {
+        val g = PitDigest.group(listOf(pit("com.x/ui_tap#确认", 3)), NOW) { null }.single()
+        assertEquals("给只有一页的应用加筛选等于凭空多一次点击", 1, PitDigest.pages(g.lines).size)
+    }
+
+    check("筛选值失效时回退到全部，不显示空白卡片") {
+        val g = PitDigest.group(listOf(pit("com.x/a:Pay/ui_tap#确认", 3)), NOW) { null }.single()
+        val secs = PitDigest.pages(g.lines)
+        assertNull("没选就是不筛", PitDigest.resolvePick(secs, null))
+        assertEquals("还在的页保留", "Pay", PitDigest.resolvePick(secs, "Pay"))
+        assertNull(
+            "页面没了还按旧值筛会得到空列表——用户以为这个应用没有坑",
+            PitDigest.resolvePick(secs, "Gone")
+        )
+    }
+
+    check("分小节后行标题用纯动作，不重复页面名") {
+        val g = PitDigest.group(listOf(pit("com.x/a:Pay/ui_tap#确认", 3)), NOW) { null }.single()
+        val line = PitDigest.pages(g.lines).single().lines.single()
+        assertEquals("纯动作", "点了「确认」", line.action)
+        assertEquals("平铺时仍要前缀", "「Pay」页 · 点了「确认」", line.title)
+    }
+
     // ---------------- 源码级：入口与单例 ----------------
 
     check("坑图页必须走 PitStore 单例，不许自己 new PitBook") {
@@ -127,6 +185,30 @@ fun main() {
             "PitStore.of(" in s && "PitBook(" !in s
         )
         assertTrue("清空必须落盘（book.clear() 才写文件）", "book.clear()" in s)
+    }
+
+    check("坑图页真的按页面分了组，而不是只把页名塞进行标题") {
+        val s = File("app/src/main/java/com/beichen/polaris/ui/PitScreen.kt").readText()
+        assertTrue(
+            "页面必须用 PitDigest.pages 切小节，否则筛选没有数据来源",
+            "PitDigest.pages(" in s
+        )
+        assertTrue(
+            "分小节后行标题要用纯动作，否则每行都重复「「Pay」页」",
+            "line.action" in s
+        )
+        assertTrue(
+            "只有一种页面时不许给筛选（凭空多一次点击）",
+            "sections.size >= 2" in s
+        )
+        assertTrue(
+            "筛选状态必须按应用隔离：remember(group.appKey)",
+            "remember(group.appKey)" in s
+        )
+        assertTrue(
+            "失效的筛选值必须收敛，不能按旧值筛成空白卡片",
+            "PitDigest.resolvePick(" in s
+        )
     }
 
     check("坑图页有路由、有入口，用户真的到得了") {

@@ -84,26 +84,76 @@ fun PitScreen() {
         )
 
         groups.forEach { group ->
+            // §11.21.2 未做项：一个应用内部按页面切小节。页面特征落地后，首页与支付页
+            // 的「确认」是两条记录，平铺会让用户看到几行一模一样的「点了「确认」」。
+            val sections = PitDigest.pages(group.lines)
+            // 只有一种页面时不给筛选：给「只有一页」的应用加一层选择，等于凭空多一次点击。
+            val canFilter = sections.size >= 2
+            // 筛选状态按应用隔离。微信用「Pay 页」筛过，滑到淘宝不能也带着——
+            // 淘宝没有 Pay 页，卡片会空成一片，用户会以为淘宝没有坑。
+            var picked by remember(group.appKey) { mutableStateOf<String?>(null) }
+            // 筛选值可能已失效（用户刚「忘掉记录」，或那一页再没出现过）。失效时回退到「全部」：
+            // 按旧值过滤会得到空列表，卡片一片空白，用户以为这个应用没有坑。
+            val active = PitDigest.resolvePick(sections, picked)
             AkSectionCard(
                 title = group.appLabel,
+                // 描述始终是整组的数：跟着筛选变，用户会以为坑变少了。
                 description = "${group.lines.size} 处 · 共错过 ${group.hits} 次"
             ) {
-                group.lines.forEach { line ->
-                    AkListItem(
-                        icon = Icons.Outlined.AdsClick,
-                        title = line.title,
-                        description = "${line.reason} · 错过 ${line.hits} 次 · 上次 ${line.age}",
-                        // 只有到了门槛的才标：每一行都挂徽章，等于没有徽章。
-                        trailing = if (!line.warns) null else {
-                            {
-                                AkBadge(
-                                    text = "会提醒",
-                                    container = MaterialTheme.colorScheme.primaryContainer,
-                                    content = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
+                if (canFilter) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        AkChip(
+                            text = "全部",
+                            selected = active == null,
+                            onClick = { picked = null }
+                        )
+                        sections.forEach { sec ->
+                            AkChip(
+                                text = sec.label,
+                                selected = active == sec.page,
+                                // 再点一次取消筛选：没有这个回退，用户只能去点「全部」，
+                                // 而「全部」在长列表里可能已经被滚出屏幕。
+                                onClick = { picked = if (active == sec.page) null else sec.page }
+                            )
                         }
-                    )
+                    }
+                }
+                val shown = if (active == null) sections else sections.filter { it.page == active }
+                shown.forEach { sec ->
+                    // 「全部」视图里画小节标题，让页面边界可见；选中某个页面时不重复。
+                    if (canFilter && active == null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${sec.label} · ${sec.lines.size} 处",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                    }
+                    sec.lines.forEach { line ->
+                        AkListItem(
+                            icon = Icons.Outlined.AdsClick,
+                            // 分了小节就用纯动作（页面在标题上）；没分小节才用带前缀的标题。
+                            title = if (canFilter) line.action else line.title,
+                            description = "${line.reason} · 错过 ${line.hits} 次 · 上次 ${line.age}",
+                            // 只有到了门槛的才标：每一行都挂徽章，等于没有徽章。
+                            trailing = if (!line.warns) null else {
+                                {
+                                    AkBadge(
+                                        text = "会提醒",
+                                        container = MaterialTheme.colorScheme.primaryContainer,
+                                        content = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }

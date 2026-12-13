@@ -33,6 +33,16 @@ object PitDigest {
     data class PitLine(
         /** 做了什么，如「点了「确认」」。不含应用名——应用名在组标题上。 */
         val title: String,
+        /**
+         * 纯动作，不含「「Pay」页 ·」前缀。
+         *
+         * 为什么两样都要：平铺列表（一个应用只有一种页面）里需要前缀区分同名动作；
+         * 一旦按页面分了小节，小节标题已经说了「Pay 页」，行里再写一遍就是噪音。
+         * 让 UI 解析 `title` 去前缀是下策——那等于把展示层拼出来的字符串再读回去。
+         */
+        val action: String,
+        /** 页面段（不含 `a:`）；空串 = 不属于任何具体页面（老键 / 单 Activity / 没拿到类名）。 */
+        val page: String,
         /** 为什么错，如「没找到那个按钮」。 */
         val reason: String,
         val hits: Int,
@@ -53,8 +63,27 @@ object PitDigest {
         val hits: Int
     )
 
+    /**
+     * 一个应用内部按页面切出来的小节（§11.21.2 未做项：坑图页按页面筛选）。
+     *
+     * 页面特征落地之后，同一个应用的首页与支付页各自有坑；平铺在一张卡片里，
+     * 用户看到五行「点了「确认」」，分不清哪一行在哪个页面——只能靠每行前缀猜。
+     */
+    data class PageSection(
+        /** 页面段；空串 = 「这个应用整体」。 */
+        val page: String,
+        /** 小节标题，如「「Pay」页」「这个应用整体」。 */
+        val label: String,
+        val lines: List<PitLine>,
+        /** 小节内次数之和，用于小节排序。 */
+        val hits: Int
+    )
+
     /** 没有包名的那一组用的名字。 */
     const val GENERIC_LABEL = "通用"
+
+    /** 不属于任何具体页面的那一小节用的名字。 */
+    const val APP_WIDE_LABEL = "这个应用整体"
 
     /**
      * 拆分位置键。
@@ -207,15 +236,14 @@ object PitDigest {
                 .sortedWith(compareByDescending<Pit> { it.hits }.thenByDescending { it.lastAt })
                 .map { p ->
                     val s = site(p.key)
+                    val act = action(s.tool.ifEmpty { p.tool }, s.anchor)
                     // 键损坏时 site.tool 可能为空，退回记录里的 tool 字段（PitBook 一直有存）
                     PitLine(
                         // 同一 App 里两页的「确认」现在是两条记录。不标页面的话，
                         // 用户看到两行一模一样的「点了「确认」」，会以为是重复。
-                        title = if (s.page.isEmpty()) {
-                            action(s.tool.ifEmpty { p.tool }, s.anchor)
-                        } else {
-                            "「${s.page}」页 · " + action(s.tool.ifEmpty { p.tool }, s.anchor)
-                        },
+                        title = if (s.page.isEmpty()) act else "「${s.page}」页 · $act",
+                        action = act,
+                        page = s.page,
                         reason = reason(p.code),
                         hits = p.hits,
                         lastAt = p.lastAt,
@@ -231,6 +259,55 @@ object PitDigest {
             )
         }.sortedWith(
             compareBy<PitGroup> { it.appKey.isEmpty() } // false(0) 在前，通用(true=1) 在后
+                .thenByDescending { it.hits }
+        )
+    }
+
+    /** 小节标题：有页面说「「Pay」页」，没有说「这个应用整体」。 */
+    fun pageLabel(page: String): String =
+        if (page.isEmpty()) APP_WIDE_LABEL else "「$page」页"
+
+    /**
+     * 把界面记着的筛选值收敛到「现在真的存在的页面」。
+     *
+     * 为什么需要它：筛选值存在 Compose 的 `remember` 里，而数据会变——用户点了
+     * 「忘掉这些记录」，或者下一次记录换了页面（页面名没了），筛选还指着旧页名。
+     * 直接按旧值过滤会得到空列表：卡片一片空白，用户会以为这个应用一条坑都没有，
+     * 而真相是筛选条件失效了。**空白比不筛更误导**。
+     *
+     * @return 仍然存在的页面；`null` = 不筛（含 picked 为 null 或已失效两种情况）
+     */
+    fun resolvePick(sections: List<PageSection>, picked: String?): String? =
+        picked?.takeIf { p -> sections.any { it.page == p } }
+
+    /**
+     * 把一组里的行按页面切成小节（§11.21.2 未做项：坑图页按页面筛选）。
+     *
+     * 两条排序口径：
+     *
+     * 1. **「这个应用整体」永远最后**。它装的是老键、单 Activity App、拿不到类名的记录——
+     *    比「Pay 页」粗一级。按次数排的话，99 次的整体记录会顶到第一屏，用户点进
+     *    「想看看支付页老错哪儿」的意图就被淹没了（与「通用组永远最后」同构）。
+     * 2. **小节内按次数降序、同次数按最近时间降序**，与组内行序一致；
+     *    不依赖调用方先排好——这个函数在 UI 上每帧都会调，输入顺序不该成为契约。
+     *
+     * 空输入返回空列表：界面上「没有坑」由调用方判空，这里不造一个空小节，
+     * 否则卡片里会出现一条有标题没有内容的「这个应用整体」。
+     */
+    fun pages(lines: List<PitLine>): List<PageSection> {
+        val buckets = LinkedHashMap<String, MutableList<PitLine>>()
+        lines.forEach { buckets.getOrPut(it.page) { mutableListOf() }.add(it) }
+        return buckets.map { (page, list) ->
+            PageSection(
+                page = page,
+                label = pageLabel(page),
+                lines = list.sortedWith(
+                    compareByDescending<PitLine> { it.hits }.thenByDescending { it.lastAt }
+                ),
+                hits = list.sumOf { it.hits }
+            )
+        }.sortedWith(
+            compareBy<PageSection> { it.page.isEmpty() } // false 在前，应用整体在后
                 .thenByDescending { it.hits }
         )
     }
