@@ -699,4 +699,8 @@
 #   失败说「撤销失败」四个字（等于没说）。另有 4 条读源码钉接线：写钩子必须把工具名
 #   送出去（只传 path 就永远不开窗）、ChatScreen 必须挂 ChatUndoHost、回合开始必须
 #   beginTurn、撤销必须走 restoreDetailed。14 条。
-193
+# 2026-12-13：193 → 194（第十七轮新增 run-systemrole-verification.sh，基线漏调）。
+#   同日 writeundo 从 14 条扩到 18 条：+1 条读源码「两个写工具的 commit() 必须在
+#   atomicWriteText 之后、失败分支必须 abort()」+3 条凭证行为（写失败不送 / 重复 commit
+#   只送一次 / 空备份也要送）。这条与 runner 数无关，只影响该文件自己的断言数。
+194

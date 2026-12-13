@@ -24,6 +24,7 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 echo "[1/2] compiling writeundo harness ..."
 "$KC_HOME/bin/kotlinc" -classpath "$DEPS" -d "$OUT" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/undo/WriteUndo.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/undo/WriteCommit.kt" \
   "$ROOT/scripts/qa/WriteUndoVerification.kt"
 
 echo "[2/2] running ..."

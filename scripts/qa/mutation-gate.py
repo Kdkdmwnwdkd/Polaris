@@ -195,6 +195,16 @@ GROUPS = {
             "com.beichen.polaris.core.pit.PitBookSiteTest",
         ],
     },
+    # 系统角色（§11.21.4 ①，2026-12-13）。零依赖组：SystemRole 只用 stdlib。
+    # 它守的是「卸载前那一行提示说得对不对」——坏法全是安静的：前缀吃成相等、
+    # 多 resolver 取错、把 null 当包名、没角色也说一句、说了后果不给下一步。
+    "systemrole": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/effects/SystemRole.kt",
+            "core/src/test/java/com/beichen/polaris/core/effects/SystemRoleTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.effects.SystemRoleTest"],
+    },
     # 设置类改动回滚（§11.21.3 未做项 ②，2026-12-13）。零 Android 组：SettingUndo 只依赖
     # ApprovalTier 的宽严次序，编 500 行不到两秒。它守的是「撤销不会把事做反」——坏法
     # 全是安静的：放宽权限、抹掉用户 15 秒内的第二次修改、撤成重做、超时后还能按。
@@ -350,6 +360,17 @@ GROUPS = {
             "core/src/test/java/com/beichen/polaris/core/undo/WriteUndoTest.kt",
         ],
         "classes": ["com.beichen.polaris.core.undo.WriteUndoTest"],
+    },
+    # 撤销凭证（§11.21.3 ⑤，2026-12-13）。编译闭包 = 一个零依赖文件 + 它的单测。
+    # 这一组的坏法全是「时序错半步」：写失败也开窗、一次写入算两次、空副本不送
+    # （旧气泡挂在上一份文件上）。都不崩、不报错，只是让用户对着一个不该存在的
+    # 撤销按钮做决定。
+    "writecommit": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/undo/WriteCommit.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/WriteCommitTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.undo.WriteCommitTest"],
     },
     # 「永远别忘」（§11.21.6，2026-12-10）。编译闭包 = 记忆仓 + 原子写 + 自动抽取。
     # 组的坏法全是「钉了等于没钉」：只改内存不落盘、冲突时照样被顶掉、
@@ -1978,6 +1999,67 @@ MUTATIONS = [
         "new": "        return p",
         "expect": ["自家包名先被抹掉"],
     },
+    # ---------------- 系统角色（§11.21.4 ①，2026-12-13） ----------------
+    {
+        # 前缀当相等：卸「小 A」时弹出「它是你当前的桌面」，而那个桌面是「小 AB」。
+        # 用户只会以为应用名显示错了——不报错，提示直接失去可信度。
+        "id": "SR1 包名前缀当相等",
+        "group": "systemrole",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/SystemRole.kt",
+        "old": "        if (inputMethodOf(inputMethod) == target) roles.add(Role.INPUT_METHOD)",
+        "new": "        if (inputMethodOf(inputMethod).startsWith(target)) roles.add(Role.INPUT_METHOD)",
+        "expect": ["包名必须完整相等"],
+    },
+    {
+        # 多 resolver 取最后一行：真机上 `resolve-activity` 会列出多个候选，
+        # 系统实际用第一个。取错就是「说它是桌面、其实不是」。
+        "id": "SR2 多 resolver 取错",
+        "group": "systemrole",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/SystemRole.kt",
+        "old": "            .firstOrNull { it.contains('/') && it.substringBefore('/').isPackageName() }",
+        "new": "            .lastOrNull { it.contains('/') && it.substringBefore('/').isPackageName() }",
+        "expect": ["默认桌面：多个 resolver 取第一个"],
+    },
+    {
+        # null 当包名：未设置时输出就是字面量 `null`，认了它，每个应用都可能
+        # 「占着默认输入法」（如果包名恰好叫 null——不可能，但空串会被当合法）。
+        "id": "SR3 null 当成包名",
+        "group": "systemrole",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/SystemRole.kt",
+        "old": "        if (s.isEmpty() || s == \"null\") return \"\"",
+        "new": "        if (s.isEmpty()) return \"\"",
+        "expect": ["默认输入法：null 与空值不是包名"],
+    },
+    {
+        # 没角色也说一句：审批卡上每次卸载都多一行「它是你当前的默认输入法」之外的
+        # 什么——或者更糟，空集合时给出一句「未发现风险」（假承诺）。
+        "id": "SR4 没角色也给文案",
+        "group": "systemrole",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/SystemRole.kt",
+        "old": "        if (roles.isEmpty()) return \"\"",
+        "new": "        if (false) return \"\"",
+        "expect": ["提示文案：没有角色就是空串"],
+    },
+    {
+        # 说后果不给下一步：用户知道「可能打不出字」，但不知道要先装一个输入法，
+        # 于是卸载后只能进系统设置里摸索。
+        "id": "SR5 输入法不给下一步",
+        "group": "systemrole",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/SystemRole.kt",
+        "old": "卸载后可能无法输入文字（需先装好另一个输入法）",
+        "new": "卸载后可能无法输入文字",
+        "expect": ["提示文案：输入法说清下一步"],
+    },
+    {
+        # 无障碍整串比：`com.a/.S1:com.b/.S2` 只按整串比，永远不等——
+        # 北辰自己的无障碍服务成了唯一永远不提示的那一个。
+        "id": "SR6 无障碍不拆冒号",
+        "group": "systemrole",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/SystemRole.kt",
+        "old": "        return raw.split(':')",
+        "new": "        return listOf(raw)",
+        "expect": ["无障碍：冒号分隔的组件列表逐个取包名"],
+    },
     # ---------------- 设置类改动回滚（§11.21.3 未做项 ②，2026-12-13） ----------------
     {
         # 不判宽严：收紧档位后照样给按钮，按下去就把权限调回「完全放权」——
@@ -2821,6 +2903,63 @@ MUTATIONS = [
         "old": """        return if (shown.isEmpty()) act else "$act $shown\"""",
         "new": """        return "$act $shown\"""",
         "expect": ["路径为空时只给动词"],
+    },
+    # -------- ±±±±± 撤销凭证（§11.21.3 ⑤，2026-12-13） --------
+    {
+        # 写失败照样开窗：工具卡说「写入失败」，旁边挂着「可撤」，
+        # 按下去撤的是上一次真正生效的写入。这是本轮要修的那个 bug 的逆。
+        "id": "WC1 写失败照样开窗",
+        "group": "writecommit",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteCommit.kt",
+        "old": """    fun abort() {
+        state = State.SETTLED
+    }""",
+        "new": """    fun abort() {
+        commit()
+    }""",
+        "expect": ["写失败 abort 之后"],
+    },
+    {
+        # 重复 commit：同一份写入算两次，「本回合还改了 N 个文件」变假。
+        "id": "WC2 重复 commit 重复送",
+        "group": "writecommit",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteCommit.kt",
+        "old": """        if (state == State.SETTLED) return false""",
+        "new": """        if (false) return false""",
+        "expect": ["重复 commit 只送一次"],
+    },
+    {
+        # 空备份不送：写成功但没副本时，旧气泡挂在上一份文件上，按下去撤错对象。
+        "id": "WC3 空备份不送",
+        "group": "writecommit",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteCommit.kt",
+        "old": """        runCatching { deliver(tool, path, backupId) }""",
+        "new": """        if (backupId != null) runCatching { deliver(tool, path, backupId) }""",
+        "expect": ["备份为空也要送"],
+    },
+    {
+        # 回调异常往外传：写在工具层的 runCatching 里会被当成「写入失败」——
+        # 文件其实已经写成功，界面却告诉用户没写成，用户会重写一遍。
+        "id": "WC4 界面异常改写成写入失败",
+        "group": "writecommit",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteCommit.kt",
+        "old": """        runCatching { deliver(tool, path, backupId) }""",
+        "new": """        deliver(tool, path, backupId)""",
+        "expect": ["回调抛异常也算落定"],
+    },
+    {
+        # abort 顺手再送一次：写失败不仅开窗，还多算一次。
+        "id": "WC5 abort 也送一次",
+        "group": "writecommit",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/WriteCommit.kt",
+        "old": """    fun abort() {
+        state = State.SETTLED
+    }""",
+        "new": """    fun abort() {
+        state = State.SETTLED
+        deliver(tool, path, backupId)
+    }""",
+        "expect": ["abort 幂等"],
     },
 ]
 

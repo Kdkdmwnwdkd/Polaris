@@ -20,6 +20,7 @@ import com.beichen.polaris.core.net.BoundedBody
 import com.beichen.polaris.core.net.BodySlice
 import com.beichen.polaris.core.net.HttpFailStreak
 import com.beichen.polaris.core.net.RedirectPolicy
+import com.beichen.polaris.core.undo.WriteTicket
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -389,10 +390,15 @@ abstract class FileTool(protected val workspace: File) : AgentTool {
  * 抽成接口而不是直接依赖 [com.beichen.polaris.core.workspace.FileBackupStore]，
  * 是为了让工具层保持零 Android 依赖（core/tools 的工具都可在 JVM harness 里裸测），
  * 同时让「要不要备份」成为注入决策而非硬编码。
+ *
+ * §11.21.3 未做项 ⑤：返回的是 [WriteTicket] 而不是备份 id。备份仍然发生在写之前
+ * （它要保存旧内容），但**把 id 送给界面**这件事挪到写成功之后——由工具调
+ * `ticket.commit()`。返回 id 的旧签名让「备份成功」和「写成功」看起来是同一件事，
+ * 于是写失败时界面照样出现一个「可撤」气泡，按下去撤的是上一次真正生效的写入。
  */
 fun interface WriteBackupHook {
-    /** 写入 [relPath] 之前调用；返回备份 id（失败可为 null）。 */
-    fun backupBeforeWrite(relPath: String): String?
+    /** 写入 [relPath] 之前调用；返回一张凭证，写成功后由工具 commit（备份失败时 id 为 null）。 */
+    fun backupBeforeWrite(relPath: String): WriteTicket?
 }
 
 /**
@@ -586,8 +592,15 @@ class EditFileTool(
                 )
                 is EditPlan.Replace -> {
                     // B 批：改文件前自动备份旧内容，出问题可一键回滚到上一步。
-                    backupHook?.backupBeforeWrite(path)
-                    file.atomicWriteText(plan.replaced)
+                    // §11.21.3 ⑤：备份成功不等于写成功，凭证在 atomicWriteText 之后才落定。
+                    val ticket = backupHook?.backupBeforeWrite(path)
+                    try {
+                        file.atomicWriteText(plan.replaced)
+                    } catch (t: Throwable) {
+                        ticket?.abort()
+                        throw t
+                    }
+                    ticket?.commit()
                     ToolResult.ok(
                         code = "edit_ok",
                         message = "已在 $path 替换 ${plan.count} 处",
@@ -633,12 +646,19 @@ class WriteFileTool(
                 )
             val content = args["content"]?.primOrNull()?.contentOrNull ?: ""
             // B 批：覆盖写之前先备份旧内容（新文件则记录「此前不存在」），可一键回滚。
-            backupHook?.backupBeforeWrite(path)
+            // §11.21.3 ⑤：凭证在写成功后 commit 才开窗——写失败时界面不该出现「可撤」。
+            val ticket = backupHook?.backupBeforeWrite(path)
             // W-20 漏网：同文件的 edit_file 早就走 atomicWriteText，只有这里还是裸 writeText。
             // 「截断 + 写入」两步，进程在中间被杀就留下半截源码——而工作区正是要推给
             // GitHub 编译的那份文件，半截 Kotlin 推上去的表现是「构建失败：编译错误」，
             // 用户不会想到是本地写坏的。
-            resolve(path).atomicWriteText(content)
+            try {
+                resolve(path).atomicWriteText(content)
+            } catch (t: Throwable) {
+                ticket?.abort()
+                throw t
+            }
+            ticket?.commit()
             ToolResult.ok(
                 code = "write_ok",
                 message = "已写入 ${content.length} 字符到 $path"

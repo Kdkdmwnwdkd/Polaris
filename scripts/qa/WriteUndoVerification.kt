@@ -11,6 +11,7 @@
  *
  * 三条都不崩、不报错，只能读源码钉。
  */
+import com.beichen.polaris.core.undo.WriteTicket
 import com.beichen.polaris.core.undo.WriteUndo
 import java.io.File
 
@@ -43,6 +44,17 @@ private fun assertNull(msg: String, v: Any?) {
 private fun read(rel: String): String = File(rel).also {
     assertTrue("找不到 $rel", it.exists())
 }.readText()
+
+/**
+ * 只留代码行，去掉整行注释与块注释行。
+ *
+ * 判「旧写法有没有回来」必须看代码：ToolAssembler 的注释里就写着旧写法当反面例子，
+ * 直接对全文匹配会永远红——而这种红会让人把判据删掉，比没有判据更坏。
+ */
+private fun codeLines(src: String): List<String> = src.lines().filterNot { l ->
+    val t = l.trim()
+    t.startsWith("//") || t.startsWith("*") || t.startsWith("/*") || t.endsWith("*/")
+}
 
 fun main() {
     println("== 1. 认哪些工具 ==")
@@ -121,13 +133,39 @@ fun main() {
     check("写钩子必须把工具名送出去") {
         val s = read("app/src/main/java/com/beichen/polaris/tools/ToolAssembler.kt")
         assertTrue(
-            "只传 path 不传 tool，判定拿到空工具名，气泡永远不出现",
-            "onWriteBackup(tool, path, it)" in s
-        )
-        assertTrue(
             "两个写工具必须是具名注册，不能再用匿名 hook",
             "writeHook(deps, \"write_file\")" in s && "writeHook(deps, \"edit_file\")" in s
         )
+        assertTrue(
+            "凭证必须带上工具名与路径，只传备份 id 判定拿不到工具名",
+            "WriteTicket(tool, path," in s
+        )
+        assertTrue(
+            "三样必须经凭证的回调送出去",
+            "deps.onWriteBackup(t, p, b)" in s
+        )
+        assertTrue(
+            "旧写法不许回来：备份成功就开窗（写还没发生）",
+            codeLines(s).none { "backupBeforeWrite" in it && "onWriteBackup" in it }
+        )
+    }
+
+    check("写工具必须等写成功才 commit") {
+        val src = read("app/src/main/java/com/beichen/polaris/tools/BuiltInTools.kt")
+        val edit = src.substringAfter("class EditFileTool").substringBefore("class WriteFileTool")
+        val write = src.substringAfter("class WriteFileTool").substringBefore("class ClipboardTool")
+        for ((name, body) in listOf("edit_file" to edit, "write_file" to write)) {
+            val at = body.indexOf("atomicWriteText")
+            val commit = body.indexOf("ticket?.commit()")
+            assertTrue("$name 找不到写入点", at >= 0)
+            assertTrue("$name 写成功后必须 commit，否则气泡永远不出现", commit >= 0)
+            assertTrue("$name 的 commit 必须在写之后（写失败不许开窗）", commit > at)
+            assertTrue("$name 写失败分支必须 abort，不能靠「不再调用」暗示", "ticket?.abort()" in body)
+            assertTrue(
+                "$name 必须把凭证拿住：backupHook 的返回值不能丢",
+                "val ticket = backupHook?.backupBeforeWrite(path)" in body
+            )
+        }
     }
 
     check("对话页必须挂 ChatUndoHost") {
@@ -149,6 +187,36 @@ fun main() {
             "整组回滚会把同一文件的多次历史一起退掉，与「只撤这一份」不符",
             "restoreDetailed" in s
         )
+    }
+
+    println("== 5. 凭证：写成功才开窗（§11.21.3 ⑤） ==")
+
+    check("写失败时凭证作废，界面一次都不该被通知") {
+        var n = 0
+        val t = WriteTicket("write_file", "a.txt", "b1") { _, _, _ -> n++ }
+        t.abort()
+        assertTrue("落定后 commit 必须返回 false", !t.commit())
+        assertEquals("写失败却开了气泡，用户以为那一下发生了", 0, n)
+    }
+
+    check("一次写入只算一次：重复 commit 不重复送") {
+        var n = 0
+        val t = WriteTicket("edit_file", "a.txt", "b7") { _, _, _ -> n++ }
+        assertTrue("第一次应送出", t.commit())
+        assertTrue("第二次是空操作", !t.commit())
+        assertEquals("「本回合还改了 N 个文件」会被算多", 1, n)
+    }
+
+    check("写成功但没留到副本也要送——旧气泡必须被顶掉") {
+        var got: String? = "sentinel"
+        var sent = false
+        val t = WriteTicket("write_file", "a.txt", null) { _, _, b ->
+            sent = true
+            got = b
+        }
+        t.commit()
+        assertTrue("不送的话上一个文件的撤销机会还活着", sent)
+        assertNull("id 原样透传 null，由 facade 判「没副本不开窗」", got)
     }
 
     println("\n=== 汇总: $pass 通过 / $fail 失败 ===")

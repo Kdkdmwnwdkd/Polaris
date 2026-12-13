@@ -29,6 +29,7 @@ import com.beichen.polaris.core.agent.TodoStore
 import com.beichen.polaris.core.job.JobRunner
 import com.beichen.polaris.core.job.JobStore
 import com.beichen.polaris.core.terminal.TerminalSessionPool
+import com.beichen.polaris.core.undo.WriteTicket
 import com.beichen.polaris.core.workspace.FileBackupStore
 import com.beichen.polaris.core.workspace.WorkspaceStore
 import com.beichen.polaris.memory.MemoryForgetTool
@@ -89,8 +90,11 @@ class ToolDeps(
     val jobStore: JobStore,
     val jobRunner: JobRunner,
     /**
-     * §11.21.3：写工具留完副本后把（工具名、相对路径、备份 id）送出去，
+     * §11.21.3：写工具**写成功之后**把（工具名、相对路径、备份 id）送出去，
      * 供对话页的撤销气泡开窗。默认空实现——桌宠等不显示气泡的宿主不用关心。
+     *
+     * 注意是「写成功之后」而不是「留完副本之后」：备份在写之前，写可能失败，
+     * 失败时送出去就会出现一个按下去撤错对象的气泡（见 `core/undo/WriteCommit.kt`）。
      */
     val onWriteBackup: (tool: String, path: String, backupId: String?) -> Unit = { _, _, _ -> },
 )
@@ -119,9 +123,16 @@ object ToolAssembler {
      * 备份 id 以前只留在磁盘上，界面上唯一能拿到它的地方是编辑器的「保存」——
      * agent 写完文件后，用户没有任何可见入口知道「刚才那一下能撤」。这里把 id
      * 顺路送出去（不改变写入行为，备份失败也不阻断写入），对话页据此开气泡。
+     *
+     * §11.21.3 ⑤：这里只**备好份并造凭证**，不送。送发生在工具的 `ticket.commit()`，
+     * 也就是 `atomicWriteText` 成功之后。旧写法 `backupBeforeWrite(path).also { onWriteBackup(...) }`
+     * 在写之前就把气泡画出来了——写失败时工具卡说「失败」，旁边却挂着「可撤」，
+     * 点下去撤的是上一次真正生效的写入。
      */
     private fun writeHook(deps: ToolDeps, tool: String) = WriteBackupHook { path ->
-        deps.fileBackupStore.backupBeforeWrite(path).also { deps.onWriteBackup(tool, path, it) }
+        WriteTicket(tool, path, deps.fileBackupStore.backupBeforeWrite(path)) { t, p, b ->
+            deps.onWriteBackup(t, p, b)
+        }
     }
 
     /**

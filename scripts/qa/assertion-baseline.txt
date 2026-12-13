@@ -172,7 +172,14 @@ text scripts/qa/run-skill-controller-verification.sh 19
 #   能力重算留在宿主 setter 里把撤销这条路漏掉。没有可调用的行为函数——被断言的代码
 #   根本编译不进来，和 run-memory-export / run-skill-controller 同一个理由。
 text scripts/qa/SettingUndoVerification.kt 14
-text __TOTAL__ 1792
+# 2026-12-13 系统角色（§11.21.4 ①）：新增 run-systemrole harness，12 条静态断言。
+#   6 条行为断言走 SystemRole 真调用（解析三种真实输出、前缀不误匹配、空集合不说话）；
+#   12 条静态断言全在「接线」：ChatViewModel 决定何时查（只 in app_uninstall）、
+#   预览怎么拼（非空才加一行）、Probe 走哪条通道（UserService + 整体超时）。
+#   这三处都依赖 Android，编不进 kotlinc——与 run-settingundo 同一个理由，
+#   它们各守一个「写了但用户看不见 / 每次都卡三秒」的坏法。
+text scripts/qa/SystemRoleVerification.kt 12
+text __TOTAL__ 1804
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

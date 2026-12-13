@@ -105,6 +105,9 @@ import com.beichen.polaris.core.container.RootfsManager
 import com.beichen.polaris.core.capability.Capability
 import com.beichen.polaris.core.capability.CapabilityResolution
 import com.beichen.polaris.automation.shizuku.ShizukuShell
+import com.beichen.polaris.automation.SystemRoleProbe
+import com.beichen.polaris.core.llm.primOrNull
+import kotlinx.serialization.json.contentOrNull
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.ApprovalTurn
 import com.beichen.polaris.core.agent.AgentRunService
@@ -316,11 +319,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                 enabled = settingsFacade.autoResume.value,
                 hasModel = modelReady.value,
                 isRunning = isRunning.value,
-                // 输入框非空 = 用户正在打字。自动续跑要往输入框写「继续」，
-                // 那会把敲了一半的字清掉——宁可这一轮不跑。
+                // 输入框非空 = 用户正在打字。自动续跑要往输入框写「继续」，那会把敲了一半的字清掉——宁可这一轮不跑。
                 inputBlank = composer.text.isBlank(),
-                // 结局未知的写操作数。不传这个字段，判定表就看不见「可能已经写过」，
-                // 自动续跑会把同一件事做第二遍——不报错，但用户的文件被改了两次。
+                // 结局未知的写操作数。不传这个字段，判定表就看不见「可能已经写过」，自动续跑会把同一件事做第二遍。
                 unknownWrites = recovery.unknownWrites,
             )
         )
@@ -399,8 +400,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     /** 重新探测调试通道状态（进入权限页 / 授权回调后调用）。 */
     override fun refreshShizukuStatus() {
-        // 探测在 IO 上跑（binder IPC 不占主线程）；能力链必须在探测**完成之后**重算——
-        // 跟着 facade 一起同步调的话，读到的还是上一轮的 shizukuReady。
+        // 探测在 IO 上跑（binder IPC 不占主线程）；能力链必须在探测**完成之后**重算——同步调读到的是上一轮的 shizukuReady。
         permissionFacade.refreshShizukuStatus { capabilityReadiness.refresh() }
     }
 
@@ -628,11 +628,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         createTerminalBackendFactory(
             context = app,
             distroProvider = { RootfsManager.listAvailable(app).firstOrNull() },
-            // W-53：无线调试作为第三级（proot → adb → user）。provider 在 automation 包，
-            // 由这里注入，避免 core 反向依赖 automation。W-56：Shizuku 也做成池后端
-            // （uid 2000 + 持久 shell），所以默认会话链是 proot → shizuku → adb → user
-            // W-RT5：SSH 也不进这条降级链（远端机器不能顶替本机 shell），
-            // 只注册 provider 供会话池 obtainByKey(KEY_SSH) 显式路由。
+            // W-53/W-56/W-RT5：会话链 proot → shizuku → adb → user；SSH 不进降级链，只供 obtainByKey(KEY_SSH) 显式路由。
             // ssh 命令的定位：Android 不预装，实际来源是容器 rootfs 的 /usr/bin（装了 openssh）。
             extraProviders = listOf(
                 ShizukuBackendProvider(),
@@ -788,8 +784,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     init {
         // L8：日志目录就绪后才能记录后续任何一行；R3 起已挪到 Application.onCreate，此处幂等兜底。
         runCatching { AgentLogger.init(logDir) }
-        // 【1.595】启动对账下沉到 IO：三件事都是磁盘扫描（残留任务 / 运行态 / 回合日志），
-        // 结果只用于一条中断提示。原来同步跑在构造线程上，冷启动首帧要等这几份 JSON 读完。
+        // 【1.595】启动对账下沉到 IO：三件事都是磁盘扫描，结果只用于一条中断提示；同步跑会让冷启动首帧等 JSON。
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { jobStore.reconcile(System.currentTimeMillis()) }
             // 两份证据（运行态 + 回合日志）在 recoveryFor 里串行取，全部到手才 complete。
@@ -1411,11 +1406,15 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         }
         val deferred = CompletableDeferred<Boolean>()
         val preview = ApprovalDangerStep.preview(dangerWord, toolName, args)
+        // §11.21.4 ①：卸载前查系统角色（默认输入法/桌面/无障碍）——这三样卸完用户可能救不回来。
+        val roles = if (toolName == "app_uninstall") {
+            args["package"]?.primOrNull()?.contentOrNull?.let { SystemRoleProbe.warningFor(app, it) }.orEmpty()
+        } else ""
         _pendingApproval.value = ApprovalRequest(
             toolName = toolName,
             // P0-2：预览与判定同源。原来 take(500) 会砍掉命令尾部，
             // 用户看到「构建一下」、实际执行「构建 + rm -rf」，而审批判定用的是全量参数。
-            argsPreview = preview,
+            argsPreview = if (roles.isEmpty()) preview else "$roles\n$preview",
             deferred = deferred,
             grant = grant
         )
