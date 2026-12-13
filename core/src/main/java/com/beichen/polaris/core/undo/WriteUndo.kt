@@ -71,6 +71,20 @@ object WriteUndo {
         else "本回合还改了 ${total - 1} 个文件，这里只撤这一份；其余在「编辑器 → 自动备份」"
 
     /**
+     * 跨会话恢复之后又发生了新写入时的补充说明（§11.21.3 未做项 ③）。
+     *
+     * [note] 说的是「本回合」；而恢复出来的那一份**不是本回合的**（它来自上次进程、
+     * 或是另一个对话切回来）。把两者混成一句「本回合还改了 1 个」是假话——用户会去
+     * 本回合的历史里找一个不存在的文件。所以历史单独一句，且不提「本回合」。
+     */
+    fun noteWithHistory(total: Int, history: Int): String? {
+        if (history <= 0) return note(total)
+        val h = "另有之前的 ${history} 次改动未撤"
+        val base = note(total)
+        return if (base == null) "$h；可在「编辑器 → 自动备份」里回滚" else "$base；$h"
+    }
+
+    /**
      * 撤销没成功时的一句话。
      *
      * 必须回答「现在是什么状态」，不能只说「撤销失败」——那句话说了等于没说，

@@ -184,7 +184,15 @@ text scripts/qa/SettingUndoVerification.kt 17
 #   这三处都依赖 Android，编不进 kotlinc——与 run-settingundo 同一个理由，
 #   它们各守一个「写了但用户看不见 / 每次都卡三秒」的坏法。
 text scripts/qa/SystemRoleVerification.kt 12
-text __TOTAL__ 1806
+# 2026-12-13 新增 15 条（1806 → 1821）：跨会话撤销的「线接没接」断言。
+# 六项接线都不在纯 JVM 门禁的编译闭包里——ChatViewModel 的构造、ChatUndoHost 的
+# LaunchedEffect、ChatUndoFacade 的 record/take/dismiss（依赖 coroutines StateFlow）、
+# UndoWindow.restore 的写法、FileBackupStore.has 的两道校验。它们的坏法全是
+# 「代码在、线不在」：判定再准，没装存根就重启失忆；没常驻 sync 就切回来是空的；
+# take 漏清盘就让已撤的窗口复活。行为断言另有 9 条 ChatUndoResumeTest 与 34 条
+# core 单测，这 15 条只钉接线本身。
+text scripts/qa/UndoResumeVerification.kt 15
+text __TOTAL__ 1821
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

@@ -156,6 +156,25 @@ class UndoWindowTest {
         assertEquals(UndoTake.Nothing, w.take(t0) { true })
     }
 
+    @Test
+    fun `恢复出来的窗口用原来的截止时刻，不重开十五秒`() {
+        // 跨会话撤销的命门：重启等于续命的话，几天前那一版会在某次启动后重新变成按钮。
+        val w = UndoWindow()
+        val old = UndoOffer("b1", "写入 a.txt", openedAtMs = t0, expiresAtMs = t0 + 15_000L)
+        val back = w.restore(old)
+        assertNotNull(back)
+        assertEquals(t0 + 15_000L, back!!.expiresAtMs)
+        assertEquals(5_000L, back.remainingMs(t0 + 10_000L))
+        assertNull("过了原截止时刻就该消失", w.peek(t0 + 15_000L))
+    }
+
+    @Test
+    fun `恢复一条截止不晚于开始的坏记录会被拒绝`() {
+        val w = UndoWindow()
+        assertNull(w.restore(UndoOffer("b1", "写入 a.txt", t0, t0)))
+        assertNull(w.restore(UndoOffer("", "写入 a.txt", t0, t0 + 1)))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `窗口时长必须为正`() {
         UndoWindow(0)

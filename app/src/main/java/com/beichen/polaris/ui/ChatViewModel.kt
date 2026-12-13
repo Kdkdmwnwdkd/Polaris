@@ -131,6 +131,7 @@ import com.beichen.polaris.core.agent.journal.RunJournal
 import com.beichen.polaris.core.agent.journal.TurnJournal
 import com.beichen.polaris.core.text.MentionLogic
 import com.beichen.polaris.core.text.TranslateLogic
+import com.beichen.polaris.core.undo.PendingUndoBooks
 import com.beichen.polaris.core.workspace.FileBackupStoreFactory
 import com.beichen.polaris.core.workspace.WorkspacePaths
 import com.beichen.polaris.core.workspace.WorkspaceStore
@@ -205,8 +206,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      */
     private val fileBackupStore = FileBackupStoreFactory.default(app)
 
-    /** §11.21.3：对话页的撤销气泡（窗口与五档结果在 [ChatUndoFacade]，备份 id 由写钩子送回）。 */
-    override val chatUndo = ChatUndoFacade({ fileBackupStore.restoreDetailed(it).ok })
+    /** §11.21.3：对话页撤销气泡；③ 起窗口带磁盘存根，进程被杀/切会话后仍能按，会话归属由存根判。 */
+    override val chatUndo = ChatUndoFacade({ fileBackupStore.restoreDetailed(it).ok }, book = PendingUndoBooks.file(File(app.filesDir, "undo/pending.tab"), { fileBackupStore.has(it) }) { _activeConversationId.value })
 
     /**
      * B 批：Agent 长任务的运行态存储（用于进程被杀后的恢复提示）。

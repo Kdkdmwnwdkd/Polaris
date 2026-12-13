@@ -203,4 +203,28 @@ class RestoreHonestyTest {
         assertEquals(FileBackupStore.RestoreResult.OK, s.restoreDetailed(id))
         assertEquals("老记录照样能回滚", "old", f.readText())
     }
+
+    @Test
+    fun `备份只剩 meta、内容目录没了时不算存在`() {
+        // 跨会话撤销靠 has() 决定「按钮还画不画」。只判 meta 会把一条
+        // restoreDetailed 必然 COPY_FAILED 的备份说成「可撤」。
+        val dir = tmp()
+        val ws = workspace(dir)
+        val s = store(dir)
+        File(ws, "a.txt").writeText("v1")
+        val id = s.backupBeforeWrite("a.txt")!!
+        assertTrue(s.has(id))
+
+        File(File(dir, "bak"), id).deleteRecursively()
+        assertFalse("内容没了，按钮就不该在", s.has(id))
+    }
+
+    @Test
+    fun `带路径分隔符的备份 id 一律不认`() {
+        val dir = tmp()
+        val s = store(dir)
+        assertFalse("不能让 ../ 逃出备份目录还被当成存在", s.has("../etc/passwd"))
+        assertFalse(s.has("a/b"))
+        assertFalse(s.has(""))
+    }
 }

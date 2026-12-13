@@ -289,6 +289,22 @@ class FileBackupStore(
         list().firstOrNull { it.relPath == relPath }
 
     /**
+     * 这份备份现在还能不能真的回滚（§11.21.3 ③ 跨会话撤销用）。
+     *
+     * 两个都要在：`<id>.meta` 是记录，`<id>/` 是内容。只判 meta 会在「内容被清、
+     * meta 留下」时报「可撤」，按下去 `restoreDetailed` 返回 `COPY_FAILED`——
+     * 按钮写着能撤、实际不能，比不给更坏（和「没副本不给按钮」同一条口径）。
+     *
+     * id 来自磁盘上的撤销记录：用户改不了应用私有目录，但记录可能被写坏。
+     * 含路径分隔符或 `..` 的 id 一律不认——`File(root, "../x.meta")` 会逃出备份目录，
+     * 那是另一类问题（[restoreDetailed] 已有同类防护，这里只是不让它成为「存在」的假证据）。
+     */
+    fun has(id: String): Boolean {
+        if (id.isBlank() || id.contains("..") || id.any { it == '/' || it == '\\' }) return false
+        return File(root, "$id.meta").isFile && File(root, id).isDirectory
+    }
+
+    /**
      * 同一文件的多个备份归为一组（C 批）。
      *
      * Agent 改一个文件常常连改好几轮，备份就是好几条。用户视角关心的是

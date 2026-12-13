@@ -101,6 +101,17 @@ fun ChatUndoHost(facade: ChatUndoFacade) {
     val notice by facade.notice.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    // §11.21.3 ③：常驻对齐。切会话、从别的页面回来、进程重启后第一次进对话页，
+    // 都靠这一次次 sync 把「磁盘上的记录」变成「屏幕上的按钮」。
+    // 250ms 是延迟与空转的折中；sync 在没有窗口时只读内存（磁盘只在启动后读一次），
+    // 所以这里的循环不会带来持续 IO。
+    LaunchedEffect(Unit) {
+        while (true) {
+            facade.sync()
+            delay(250)
+        }
+    }
+
     // 结果只弹一次：弹完立刻清，避免重组时重复弹（撤销成功本身已经让气泡消失）。
     LaunchedEffect(notice) {
         notice?.let {

@@ -378,6 +378,28 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.undo.WriteCommitTest"],
     },
+    # 跨会话撤销（§11.21.3 未做项 ③，2026-12-13）。编译闭包 = 记录编码/判定 + 记录簿 + 窗口 + 原子写。
+    # 这一组的坏法全是「记录还在、按钮画错了」：重启后续 15 秒、过期照给、备份被清照给、
+    # 改系统时间能复活旧窗口、已撤的窗口下次启动复活。都不崩，只是让用户在一个错误的时刻
+    # 按下一个「撤销」，而按下去撤的是他早就接受过的版本。
+    "resume": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/undo/UndoWindow.kt",
+            "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+            "core/src/main/java/com/beichen/polaris/core/undo/PendingUndoBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/UndoWindowTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/PendingUndoTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/PendingUndoBookTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/undo/FileUndoPersistenceTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.undo.UndoWindowTest",
+            "com.beichen.polaris.core.undo.PendingUndoTest",
+            "com.beichen.polaris.core.undo.PendingUndoBookTest",
+            "com.beichen.polaris.core.undo.FileUndoPersistenceTest",
+        ],
+    },
     # 「永远别忘」（§11.21.6，2026-12-10）。编译闭包 = 记忆仓 + 原子写 + 自动抽取。
     # 组的坏法全是「钉了等于没钉」：只改内存不落盘、冲突时照样被顶掉、
     # 钉住顺手把失效条目复活、不存在的 id 也报成功。它们都不崩，只是用户
@@ -3016,6 +3038,119 @@ MUTATIONS = [
         deliver(tool, path, backupId)
     }""",
         "expect": ["abort 幂等"],
+    },
+    # -------- ±±±±± 跨会话撤销（§11.21.3 ③，2026-12-13） --------
+    {
+        # 恢复时按 now + span 重开：每次重启白送一个完整窗口，三天前那一版会在某次启动后
+        # 重新变成按钮。这是这一格最贵的错，因为按下去会把用户后来的改动整个写回。
+        "id": "UR1 恢复时续十五秒",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": """                expiresAtMs = expires""",
+        "new": """                expiresAtMs = nowMs + spanMs""",
+        "expect": ["恢复出来的 offer 用原来的时刻"],
+    },
+    {
+        # 过期不判：窗口过了还能按，责任不清。用户以为已经认可，代码里还留着一颗按钮。
+        "id": "UR2 过期照样可撤",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": """        if (nowMs >= expires) return UndoResume.Expired""",
+        "new": """        if (false) return UndoResume.Expired""",
+        "expect": ["正好到截止时刻就算过期"],
+    },
+    {
+        # 不校验窗口长度：手改一行记录就能把 15 秒变 1 小时。
+        "id": "UR3 记录能把窗口改长",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": """        if (opened <= 0L || span <= 0L || span > spanMs) return UndoResume.Invalid""",
+        "new": """        if (opened <= 0L || span <= 0L) return UndoResume.Invalid""",
+        "expect": ["记录不能把窗口改长"],
+    },
+    {
+        # 时钟回拨照给：把系统时间往回拨几分钟，已经接受过的窗口就复活了。
+        "id": "UR4 时钟回拨也信",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": """        if (nowMs < opened - MAX_SKEW_MS) return UndoResume.Untrusted""",
+        "new": """        if (false) return UndoResume.Untrusted""",
+        "expect": ["时钟回拨超过抖动就不信任"],
+    },
+    {
+        # 不查备份：备份被保留策略清掉之后，按钮还在、按下去必然失败。
+        "id": "UR5 备份没了也给按钮",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": """        if (!backupExists(r.backupId)) return UndoResume.MissingBackup""",
+        "new": """        if (false) return UndoResume.MissingBackup""",
+        "expect": ["备份被清理就不显示"],
+    },
+    {
+        # 别的会话也显示：在 A 对话里改的文件，去 B 对话里按「撤销」——撤的对象看不见。
+        "id": "UR6 别的会话也显示",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": """        if ((conversationId ?: "") != r.conversationId) return UndoResume.OtherConversation""",
+        "new": """        if (false) return UndoResume.OtherConversation""",
+        "expect": ["别的会话只收起 不清记录"],
+    },
+    {
+        # 记录不落盘：判定再准也白搭，重启即失忆，且用户不会知道「刚才那次本来能撤」。
+        "id": "UR7 记录不落盘",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndoBook.kt",
+        "old": """        store?.save(r)
+        return r""",
+        "new": """        return r""",
+        "expect": ["open 落盘"],
+    },
+    {
+        # 清窗口不清盘：已经撤过的那一版会在下次启动复活成按钮，再撤一次把用户后来的改动写回。
+        "id": "UR8 清窗口不清盘",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndoBook.kt",
+        "old": """        record = null
+        loaded = true
+        store?.clear()
+    }""",
+        "new": """        record = null
+        loaded = true
+    }""",
+        "expect": ["clear 之后记录与磁盘一起清"],
+    },
+    {
+        # 文件 clear 空实现：删除/写空都省掉，磁盘上那条记录永远在。
+        "id": "UR9 文件不清",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndoBook.kt",
+        "old": """        runCatching { AtomicJsonFile.write(file, "", keepBackup = false) }
+        runCatching { if (file.length() > 0L) file.delete() }""",
+        "new": """        // 不清""",
+        "expect": ["clear 之后读不到"],
+    },
+    {
+        # 版本号不认：换了格式还去读旧记录，字段含义对不上时读出来的东西是编的。
+        "id": "UR10 不认版本号",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": """        if (props["v"] != VERSION) return null""",
+        "new": """        if (false) return null""",
+        "expect": ["空文本与坏版本都当没有"],
+    },
+    {
+        # 每次 resume 都读盘：切会话每 250ms 一次 stat，低端机上表现为「切会话卡一下」。
+        "id": "UR11 每次 resume 都读盘",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndoBook.kt",
+        "old": """        if (!loaded) {
+            loaded = true
+            record = store?.load()
+        }""",
+        "new": """        run {
+            record = store?.load() ?: record
+        }""",
+        "expect": ["进程启动只读一次盘"],
     },
     # -------- ±±±±± 坑图按页面分小节（§11.21.2 未做项，2026-12-13） --------
     {

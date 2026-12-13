@@ -131,6 +131,23 @@ class UndoWindow(private val spanMs: Long = DEFAULT_SPAN_MS) {
     }
 
     /**
+     * 把一条从磁盘恢复出来的窗口装回来（§11.21.3 未做项 ③）。
+     *
+     * 与 [offer] 的差别只有一条，但它是这一格的全部：**过期时刻用原值，不重算**。
+     * 若恢复也走 `offer(id, label, now)`，每次重启都会白送 15 秒——三天前写坏的那一版
+     * 会在某次启动后重新变成一颗能按的按钮，按下去把用户后来的改动整个写回。
+     * 所以恢复这条路径**只能**从记录里带时间进来；这里再挡一次「截止不晚于开始」的坏记录。
+     */
+    fun restore(restored: UndoOffer): UndoOffer? {
+        // 与 offer 同一个口径：恢复也要顶掉旧窗口，否则两条各自活着，按哪个都不确定。
+        current?.let { if (it.open) current = it.copy(phase = UndoPhase.DISCARDED) }
+        if (restored.backupId.isBlank() || restored.label.isBlank()) return null
+        if (restored.expiresAtMs <= restored.openedAtMs) return null
+        current = restored.copy(phase = UndoPhase.OFFERED)
+        return current
+    }
+
+    /**
      * 推进时钟：到点即过期。
      *
      * 用 `>=` 而不是 `>`：正好第 15.000 秒时窗口已经结束。差这一毫秒不影响体验，
