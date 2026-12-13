@@ -192,7 +192,14 @@ text scripts/qa/SystemRoleVerification.kt 12
 # take 漏清盘就让已撤的窗口复活。行为断言另有 9 条 ChatUndoResumeTest 与 34 条
 # core 单测，这 15 条只钉接线本身。
 text scripts/qa/UndoResumeVerification.kt 15
-text __TOTAL__ 1821
+# 2026-12-13 新增 13 条（1821 → 1834）：背景图撤销的接线断言。
+# 判定与文案那 5 条已有行为断言（SettingBackgroundTest 10 条 + 本文件前 5 条端到端），
+# 这 13 条只钉「线接没接」：背景必须走 SettingsFacade 的唯一写通道而非直写 ConfigStore、
+# 端口必须**先验可读再落盘**（顺序反了就是先白屏再报失败）、可读性探测必须真的接
+# ContentResolver（默认恒真只留给单测）、外观页必须仍挂气泡。这些坏法都不在纯 JVM
+# 编译闭包里——代码在、线不在，撤销按钮按下去是白板或干脆没有。
+text scripts/qa/BackgroundUndoVerification.kt 13
+text __TOTAL__ 1834
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

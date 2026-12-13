@@ -74,10 +74,14 @@ class SettingUndoFacade(
     /** 用户按下「撤销」。返回逐档结果，界面负责把失败原因说出来。 */
     @Synchronized
     fun take(): SettingUndoBook.Take {
+        // 先记下撤的是哪一项的哪个值：成功提示要按「变成了什么」说。
+        // book.take 返回的 label 是「把背景图调回原来那张」这类动作句，
+        // 直接拼「已恢复：…」会读成「恢复了『调回』这个动作」。
+        val pending = book.peek(now())
         val r = book.take(now(), read = read, apply = write)
         _offer.value = null
         _notice.value = when (r) {
-            is SettingUndoBook.Take.Undone -> "已恢复：${r.label}"
+            is SettingUndoBook.Take.Undone -> SettingUndo.undoneText(r.label, pending?.value)
             is SettingUndoBook.Take.Failed -> r.reason
             SettingUndoBook.Take.TooLate -> "已超过 15 秒，按新设置生效"
             SettingUndoBook.Take.Nothing -> null

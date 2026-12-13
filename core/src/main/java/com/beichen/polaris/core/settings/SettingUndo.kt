@@ -22,6 +22,17 @@ import com.beichen.polaris.core.agent.ApprovalTier
  * 3. **撤不回来要说清现状**。写盘失败 / 档案已删时只说「撤销失败」等于没说——
  *    用户要知道现在这一项是什么值。
  *
+ * ## 为什么背景图单独一类
+ *
+ * 别的设置项旧值是**值**，背景的旧值是**指针**（SAF URI）。写回 `#FF8800` 一定成功；
+ * 写回 `content://.../1234` 可能指向一个已被删除的照片、或一个权限已被收回的 URI。
+ * 不验证就写，用户看到的是「撤销成功」，屏幕上是白板——比不给按钮更坏。
+ * 所以这一类在写入之前必须由调用方验「还读得到吗」，读不到就写失败，文案专门说
+ * 「原来那张可能已被删除或权限被收回，要换回去请重新选一次」（见 [failure]）。
+ *
+ * **浓度（alpha）刻意不登记**：连续滑杆每一格都写盘，撤销撤的是上一格（差 1%），
+ * 看不见变化却顶掉了真正需要的机会。
+ *
  * ## 为什么密钥不在 [SettingId] 里
  *
  * API Key、媒体 Key、GitHub PAT 都不登记。撤销会把旧 Key 写回去，而旧 Key 可能
@@ -49,7 +60,17 @@ enum class SettingKind {
      * 这三项不在 `ConfigStore` 里，写回要经注入的外观端口。混进 [FLAG] 会让
      * `applyRaw` 按类型分派时把它们当成普通开关，写进一个根本不存在的配置键。
      */
-    LOOK
+    LOOK,
+
+    /**
+     * 背景图（一个 SAF URI，null = 无背景）。
+     *
+     * 单列一类，因为它和前面所有项有一处本质不同：**旧值是一个「指针」，不是一个值**。
+     * 写回 `#FF8800` 一定成功，写回 `content://.../1234` 却可能指向一个已被删除的文件、
+     * 或一个权限已被收回的 URI——写进去不报错，只是背景变成白板。
+     * 所以这一类在写入前必须验一次「还读得到吗」，见 [SettingUndo.failure] 的专用文案。
+     */
+    BACKGROUND
 }
 
 /**
@@ -71,7 +92,17 @@ enum class SettingId(val title: String, val kind: SettingKind) {
     // 不在 ConfigStore。可用户不关心存储在哪：在设置页点错了颜色，一样想撤。
     THEME_MODE("明暗模式", SettingKind.LOOK),
     ACCENT("强调色", SettingKind.LOOK),
-    DYNAMIC_COLOR("动态取色", SettingKind.LOOK)
+    DYNAMIC_COLOR("动态取色", SettingKind.LOOK),
+
+    /**
+     * 背景图（2026-12-13）。
+     *
+     * **浓度刻意不登记**：它是一个连续滑杆，用户拖动时每一格都会写盘。若也开窗，
+     * 撤销撤的是「上一格」——差 1%，按下去没有任何可见变化，却顶掉了真正需要的
+     * 那次撤销机会（「刚换的图不想要了」）。连续调节没有「改错了一个值」这回事，
+     * 用户是调到满意为止，不是选了一个再后悔。
+     */
+    CHAT_BACKGROUND("背景图", SettingKind.BACKGROUND)
 }
 
 /** 一项设置的取值。null 不出现——「未设置」由具体类型自己表达（如 [Profile] 的空 id）。 */
@@ -100,6 +131,14 @@ sealed interface SettingValue {
      * `label`/`describe` 分不清「调回默认色」与「值坏了」。
      */
     data class Accent(val hex: String?) : SettingValue
+
+    /**
+     * 背景图；[uri] 为 null = 无背景。
+     *
+     * 与 [Accent] 一样允许字段为 null：这里的「没有背景」是一个**有意义的取值**
+     * （用户主动清除过），而撤销它就是把旧图放回来——恰好是这一项最常被按的按钮。
+     */
+    data class Background(val uri: String?) : SettingValue
 }
 
 /** 一次撤销的判定结果。 */
@@ -166,8 +205,15 @@ object SettingUndo {
             themeMode(a.mode) == themeMode(b.mode)
         a is SettingValue.Accent && b is SettingValue.Accent ->
             accentHex(a.hex) == accentHex(b.hex)
+        // 空串与 null 是同一个状态（ConfigStore 写入时 `isNullOrBlank` 走 remove）。
+        // 不归一的话，用户清两次背景会被当成一次「真实改动」并弹一个没意义的撤销。
+        a is SettingValue.Background && b is SettingValue.Background ->
+            bgUri(a.uri) == bgUri(b.uri)
         else -> false
     }
+
+    /** 背景 URI 的规范形态：去空白，空串 = 无背景。 */
+    fun bgUri(raw: String?): String? = raw?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * 明暗模式的规范值：只认 SYSTEM / LIGHT / DARK，其余（含空串、大小写混写）→ SYSTEM。
@@ -220,6 +266,10 @@ object SettingUndo {
             val hex = accentHex(before.hex)
             if (hex == null) "把「${id.title}」调回默认色" else "把「${id.title}」调回 $hex"
         }
+        // 背景的两种「撤销」方向完全不同：撤「清除」是**放回一张图**，撤「换图」
+        // 才是把旧图找回来。都写成「撤销背景图」，用户按下去才知道会发生什么。
+        is SettingValue.Background ->
+            if (bgUri(before.uri) == null) "清除背景图" else "把背景图调回原来那张"
     }
 
     /** 明暗模式的中文名（气泡与失败文案用）。 */
@@ -230,12 +280,35 @@ object SettingUndo {
     }
 
     /**
+     * 撤销成功后的那句提示。
+     *
+     * 不能一律「已恢复：${label}」——背景的 label 是「把背景图调回原来那张」，
+     * 拼出来是「已恢复：把背景图调回原来那张」，像在说「恢复了『调回』这个动作」。
+     * 背景按**结果**说（换回 / 清除），其余项按「哪一项回到什么值」说。
+     *
+     * @param value 撤销之后生效的值（null = 调用方拿不到，退回通用句式）
+     */
+    fun undoneText(label: String, value: SettingValue?): String = when (value) {
+        is SettingValue.Background ->
+            if (bgUri(value.uri) == null) "背景已清除" else "背景已换回"
+        else -> "已恢复：$label"
+    }
+
+    /**
      * 撤销没成功时的一句话。
      *
      * 必须回答「现在是什么值」，不能只说「撤销失败」——那句话用户还得自己去设置页翻。
      */
-    fun failure(id: SettingId, nowText: String): String =
-        "没撤回来：「${id.title}」现在仍是${nowText.trim().ifEmpty { "改过之后的值" }}"
+    fun failure(id: SettingId, nowText: String): String = when (id.kind) {
+        // 背景的失败几乎只有一种：旧图读不到了（文件被删 / 权限被收回 / SD 卡拔了）。
+        // 这时不能只说「没撤回来」——用户要的是「那我现在怎么办」，答案是重选一张。
+        // 也不能把旧 URI 硬写回去充数：背景会变成白板，而用户以为撤回来了。
+        SettingKind.BACKGROUND ->
+            "没撤回来：背景仍是现在这张。原来那张图可能已被删除或访问权限被收回，" +
+                "要换回去请重新选一次"
+        else ->
+            "没撤回来：「${id.title}」现在仍是${nowText.trim().ifEmpty { "改过之后的值" }}"
+    }
 
     /**
      * 撤销之前这一项又被改过：不覆盖，并说清楚。
@@ -406,6 +479,8 @@ class SettingUndoBook(private val spanMs: Long = DEFAULT_SPAN_MS) {
         // 否则用户还得自己回外观页看一眼。
         is SettingValue.Theme -> SettingUndo.themeName(v.mode)
         is SettingValue.Accent -> SettingUndo.accentHex(v.hex) ?: "默认色"
+        is SettingValue.Background ->
+            if (SettingUndo.bgUri(v.uri) == null) "无背景" else "原来那张图"
     }
 
     companion object {

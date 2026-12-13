@@ -955,11 +955,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     // —— 3.1 第三批：设置开关 / 聊天外观 —— 实现见 SettingsFacade / AppearanceFacade ——
     // configStore 已上移到字段区前部（W-RT5：后端工厂的 SSH 探测依赖它，声明顺序有约束）。
 
-    // 四个设置开关 + 外观三项：必须晚于 configStore/automationPrefs（facade 构造时读）。
-    private val settingsFacade = SettingsFacade(configStore, automationPrefs, appearanceLookPort(app)) { refreshCapabilityPlans() }
-
-    /** 聊天背景图（SAF URI + 浓度），见 [AppearanceFacade]。 */
-    private val appearanceFacade = AppearanceFacade(configStore)
+    // 四个设置开关 + 外观四项：必须晚于 configStore/automationPrefs（facade 构造时读）。
+    /** 聊天背景图（SAF URI + 浓度）。背景撤销要验「那张图还读得到吗」，探测只能在这里做。 */
+    private val appearanceFacade = AppearanceFacade(configStore) { u -> runCatching { app.contentResolver.openInputStream(Uri.parse(u))?.use { it.read() } != null }.getOrDefault(false) }
+    private val settingsFacade = SettingsFacade(configStore, automationPrefs, appearanceLookPort(app), appearanceFacade) { refreshCapabilityPlans() }
 
     /** 回答完成提醒开关（用户显式 opt-in，跨启动保持）。 */
     override val completionNotifyEnabled: StateFlow<Boolean> get() = settingsFacade.completionNotifyEnabled
@@ -978,8 +977,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     override val chatBackgroundAlpha: StateFlow<Float> get() = appearanceFacade.chatBackgroundAlpha
 
-    /** 设置/清除背景图（uri = SAF content:// 字符串；null = 清除）。 */
-    override fun setChatBackground(uri: String?) = appearanceFacade.setChatBackground(uri)
+    /** 设置/清除背景图（uri = SAF content:// 字符串；null = 清除）。走设置撤销的唯一写通道。 */
+    override fun setChatBackground(uri: String?) = settingsFacade.setChatBackground(uri)
 
     /** 调背景图浓度（clamp 在 ConfigStore 内，这里只透传）。 */
     override fun setChatBackgroundAlpha(alpha: Float) = appearanceFacade.setChatBackgroundAlpha(alpha)

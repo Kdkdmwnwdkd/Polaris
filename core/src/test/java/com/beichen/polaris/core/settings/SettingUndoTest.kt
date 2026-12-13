@@ -188,6 +188,7 @@ class SettingUndoTest {
                     SettingId.ACCENT -> SettingUndo.label(it, SettingValue.Accent("#1A73E8"))
                     else -> SettingUndo.label(it, SettingValue.Flag(true))
                 }
+                SettingKind.BACKGROUND -> SettingUndo.label(it, SettingValue.Background("content://x"))
             }
             assertTrue("${it.name} 的气泡文案是空的", label.isNotBlank())
             assertTrue("${it.name} 的文案没点名是哪一项：$label", it.title in label)

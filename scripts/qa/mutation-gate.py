@@ -224,6 +224,19 @@ GROUPS = {
             "com.beichen.polaris.core.settings.SettingLookTest",
         ],
     },
+    # 背景图撤销（§11.21.3 未做项 ⑤，2026-12-13）。与 setundo 同一条依赖链，
+    # 单列一组是因为它守的东西不同：不是「能不能撤」，是**撤不了时说不说实话**。
+    # 旧值是指针而不是值——写回一个读不到的 URI，屏幕上就是白板。
+    "bgundo": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalGrouping.kt",
+            "core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt",
+            "core/src/test/java/com/beichen/polaris/core/settings/SettingBackgroundTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.settings.SettingBackgroundTest"],
+    },
     # 页面段（§11.21.2 未做项「页面特征」，2026-12-12）。零依赖组：PitPage 只用 stdlib，
     # 编译闭包 = 一个源文件 + 一个测试。它守的是「分组分得对不对」——坏法全是
     # 「不报错、只是分错组」：把 MainActivity 当页面（用户以为分了其实没分）、
@@ -2225,6 +2238,57 @@ MUTATIONS = [
         "old": "            if (hex == null) \"把「${id.title}」调回默认色\" else \"把「${id.title}」调回 $hex\"",
         "new": "            \"把「${id.title}」调回 $hex\"",
         "expect": ["调回默认色的文案不许出现 null"],
+    },
+    # ---------------- 背景图撤销（§11.21.3 未做项 ⑤，2026-12-13） ----------------
+    {
+        # 两个方向的文案混了：撤「清除」被说成「调回原来那张」，用户不知道
+        # 按下去是把图放回来还是找回旧图。两种方向发生的事情完全不同。
+        "id": "BG1 清除与换图文案混用",
+        "group": "bgundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "            if (bgUri(before.uri) == null) \"清除背景图\" else \"把背景图调回原来那张\"",
+        "new": "            if (bgUri(before.uri) != null) \"清除背景图\" else \"把背景图调回原来那张\"",
+        "expect": ["换了一张图", "清除背景之后"],
+    },
+    {
+        # 空串与 null 当成两个值：用户清两次背景，界面弹一个没意义的撤销；
+        # 而且 ConfigStore 写入时空串走 remove，读回来是 null——up 永远对不上。
+        "id": "BG2 空串与无背景当两个值",
+        "group": "bgundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "            bgUri(a.uri) == bgUri(b.uri)",
+        "new": "            a.uri == b.uri",
+        "expect": ["空串与 null 是同一个状态"],
+    },
+    {
+        # 失败文案退回通用句式：用户只被告知「没撤回来」，不知道旧图已经没了，
+        # 于是反复点同一个按钮——而每点一次都不可能成功。
+        "id": "BG3 旧图读不到时说通用文案",
+        "group": "bgundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "        SettingKind.BACKGROUND ->",
+        "new": "        SettingKind.LOOK ->",
+        "expect": ["失败文案告诉用户旧图可能没了"],
+    },
+    {
+        # URI 不归一空白：`"  content://..."` 与 `content://...` 成了两个值，
+        # 撤销后界面提示成功，实际写的是一条读不到的地址。
+        "id": "BG4 URI 不归一空白",
+        "group": "bgundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "    fun bgUri(raw: String?): String? = raw?.trim()?.takeIf { it.isNotEmpty() }",
+        "new": "    fun bgUri(raw: String?): String? = raw?.takeIf { it.isNotEmpty() }",
+        "expect": ["空串与 null 是同一个状态"],
+    },
+    {
+        # 背景被当成外观三项：applyRaw 会把它交给外观端口，写进一个不存在的
+        # 主题键——读回来还是旧值，表现为「撤了没反应」。
+        "id": "BG5 背景混进外观三项",
+        "group": "bgundo",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/SettingUndo.kt",
+        "old": "    CHAT_BACKGROUND(\"背景图\", SettingKind.BACKGROUND)",
+        "new": "    CHAT_BACKGROUND(\"背景图\", SettingKind.LOOK)",
+        "expect": ["背景项不是外观三项"],
     },
     # ---------------- 页面段（§11.21.2 未做项，2026-12-12；id 用 PG 前缀避开 pitport 的 PP） ----------------
     {

@@ -51,6 +51,32 @@ internal interface LookPort {
     }
 }
 
+/**
+ * 背景图的读写端口（§11.21.3 未做项 ⑤）。
+ *
+ * 与 [LookPort] 分开：背景的写有一个别处没有的前提——**旧 URI 可能已经读不到**。
+ * 写失败不是「没保存」，是「那张照片没了」；界面必须据此说一句不同的话。
+ * 校验放在端口的 [write] 里，而不是让判定层去碰 `ContentResolver`：
+ * `SettingUndo` 是纯 Kotlin，core 不能依赖 Android。未接线时写恒失败——
+ * 症状是「背景改完没有撤销气泡」，而不是「撤销后白屏」。
+ */
+internal interface BackgroundPort {
+    /** 当前背景 URI；null = 无背景。 */
+    fun read(): String?
+
+    /**
+     * 写入背景；返回 false = 没写成功（null 清除永远成功；非 null 时先验可读）。
+     *
+     * 实现方必须**先验证再落盘**：先写后验没有意义——写进去的那一刻背景就已经是白的了。
+     */
+    fun write(uri: String?): Boolean
+
+    object None : BackgroundPort {
+        override fun read(): String? = null
+        override fun write(uri: String?): Boolean = false
+    }
+}
+
 internal class SettingsFacade(
     private val configStore: ConfigStore,
     private val automationPrefs: AutomationPrefs,
@@ -64,6 +90,13 @@ internal class SettingsFacade(
      * 撤销气泡」，而不是「撤销了别的东西」。
      */
     private val look: LookPort = LookPort.None,
+    /**
+     * 背景图端口（§11.21.3 未做项 ⑤）。
+     *
+     * 背景的写要去 `ContentResolver` 探一次「这张图还读得到吗」，所以不能像前六项
+     * 那样直接落 `ConfigStore`。端口把 Android 依赖关在实现里，本类仍可在 JVM 里测。
+     */
+    private val background: BackgroundPort = BackgroundPort.None,
     /**
      * 自动化总开关变过之后的重算钩子。
      *
@@ -140,6 +173,8 @@ internal class SettingsFacade(
         // `SettingUndoBook.take` 会把它收成「读不到当前值」——不写（不覆盖未知现状）。
         SettingId.THEME_MODE, SettingId.ACCENT, SettingId.DYNAMIC_COLOR ->
             look.read(id) ?: error("外观端口未接线：${id.name}")
+        // 背景：读的是 StateFlow 里那一刻的值（与写入同源），不是再读一次盘。
+        SettingId.CHAT_BACKGROUND -> SettingValue.Background(background.read())
     }
 
     /**
@@ -198,6 +233,9 @@ internal class SettingsFacade(
                 true
             }
         }
+        // 背景：端口内部**先验可读再落盘**。写失败 = 旧图读不到，不是「没保存」，
+        // 撤销层会据此给出「原来那张可能已被删除，请重新选」而不是一句「撤销失败」。
+        id == SettingId.CHAT_BACKGROUND && v is SettingValue.Background -> background.write(v.uri)
         // 外观三项走端口：它们不在 ConfigStore 里，硬塞进上面的分支会把颜色写进
         // 一个不存在的配置键（读回来还是旧值，表现为「改完立刻弹回去」）。
         id.kind == SettingKind.LOOK -> look.write(v)
@@ -283,6 +321,25 @@ internal class SettingsFacade(
         val after = SettingValue.Flag(on)
         if (applyRaw(SettingId.DYNAMIC_COLOR, after)) {
             settingUndo.record(SettingId.DYNAMIC_COLOR, before, after)
+        }
+    }
+
+    // —— 背景图（§11.21.3 未做项 ⑤）——
+    // 背景以前绕开 SettingsFacade 直写 ConfigStore，于是它是设置里唯一没有撤销的一项。
+    // 收进来之后走同一条「读旧值 → 唯一写通道 → 记录」，撤销才记得到。
+
+    /**
+     * 设置/清除背景图；null = 清除。
+     *
+     * 主动设图与撤销写回走的是同一个 `applyRaw` 分支，区别只在旧值来源：
+     * 这里是 StateFlow 里的现值，撤销那边是 15 秒前的快照。
+     */
+    fun setChatBackground(uri: String?) {
+        val before = runCatching { readRaw(SettingId.CHAT_BACKGROUND) }.getOrNull() ?: return
+        val after = SettingValue.Background(uri)
+        // 写不进去（选中的图立即不可读）就不给撤销：没生效的事没有「撤」可言。
+        if (applyRaw(SettingId.CHAT_BACKGROUND, after)) {
+            settingUndo.record(SettingId.CHAT_BACKGROUND, before, after)
         }
     }
 }

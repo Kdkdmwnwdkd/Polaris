@@ -204,7 +204,10 @@ fun main() {
         listOf(
             "SettingId.AUTOMATION", "SettingId.COMPLETION_NOTIFY", "SettingId.PLAN_MODE",
             "SettingId.AUTO_RESUME", "SettingId.APPROVAL_TIER", "SettingId.TASK_PROFILE",
-            "SettingId.THEME_MODE", "SettingId.ACCENT", "SettingId.DYNAMIC_COLOR"
+            "SettingId.THEME_MODE", "SettingId.ACCENT", "SettingId.DYNAMIC_COLOR",
+            // 背景也在这条通道上（§11.21.3 ⑤）：它以前绕开 facade 直写 ConfigStore，
+            // 于是成了设置里唯一没有撤销的一项。
+            "SettingId.CHAT_BACKGROUND"
         ).forEach { id ->
             assertContains("$id 没有 record，改完不会有撤销气泡", facade, "record($id,")
         }
@@ -230,9 +233,9 @@ fun main() {
     check("能力重算挂在 facade 上：宿主 setter 里漏掉撤销这条路") {
         val vm = File("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt").readText()
         assertContains(
-            "构造 SettingsFacade 时必须传 onAutomationApplied（外观端口插在它前面）",
+            "构造 SettingsFacade 时必须传 onAutomationApplied（外观与背景端口插在它前面）",
             vm,
-            "SettingsFacade(configStore, automationPrefs, appearanceLookPort(app)) { refreshCapabilityPlans() }"
+            "SettingsFacade(configStore, automationPrefs, appearanceLookPort(app), appearanceFacade) { refreshCapabilityPlans() }"
         )
         assertContains(
             "宿主 setter 不能自己再调一次 refresh（那说明重算没进 facade）",
