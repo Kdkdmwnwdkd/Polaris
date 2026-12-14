@@ -30,7 +30,14 @@ object PlanBroker {
     data class Plan(
         val id: String,
         val summary: String,
-        val steps: List<String>
+        val steps: List<String>,
+        /**
+         * 做完的标准（§11.21.8 ①）：用户批准前就该看到「凭什么说做完了」。
+         *
+         * `null` = 这次没写。不用空串表示——空串会渲染成一行空的「做完的标准：」，
+         * 看着像系统故障，也让人以为「标准就是空」。
+         */
+        val expect: String? = null
     )
 
     sealed interface Decision {
@@ -80,13 +87,15 @@ object PlanBroker {
     suspend fun propose(
         summary: String,
         steps: List<String>,
+        expect: String? = null,
         timeoutSec: Int = 300
     ): Decision {
         val deferred: CompletableDeferred<Decision>
         val plan = Plan(
             id = "p" + System.currentTimeMillis().toString(36),
             summary = summary,
-            steps = steps
+            steps = steps,
+            expect = expect?.trim()?.ifBlank { null }
         )
         synchronized(lock) {
             if (current != null) return Decision.Busy

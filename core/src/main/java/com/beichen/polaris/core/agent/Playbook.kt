@@ -116,10 +116,25 @@ object ActivePlaybook {
     @Volatile
     private var current: Playbook? = null
 
-    /** 用户批准一份计划时调用。覆盖旧剧本（新计划取代旧的，不做合并）。 */
+    /**
+     * 与剧本同生命周期的一份**完成判据**（§11.21.8 ①）。
+     *
+     * 为什么挂在剧本上而不是另开一个单例：判据是「这份计划做完了长什么样」，
+     * 计划被新计划覆盖、过期、被 reset 清掉时，判据必须一起失效——否则会出现
+     * 「上一件事的判据在判这一件事」，那种错不报错，只是结论全错。
+     */
+    @Volatile
+    private var criteria: List<DoneCriteria.Criterion> = emptyList()
+
+    /**
+     * 用户批准一份计划时调用。覆盖旧剧本（新计划取代旧的，不做合并）。
+     *
+     * @param done 该计划的完成判据；空列表 = 这次没写（或写了但一句都解析不了）
+     */
     @Synchronized
-    fun start(steps: List<String>) {
+    fun start(steps: List<String>, done: List<DoneCriteria.Criterion> = emptyList()) {
         current = if (steps.isEmpty()) null else Playbook(steps, System.currentTimeMillis())
+        criteria = if (current == null) emptyList() else done
     }
 
     /**
@@ -136,11 +151,26 @@ object ActivePlaybook {
      */
     fun reset() {
         current = null
+        criteria = emptyList()
     }
 
     /** 当前剧本步骤（给「计划执行中」的提示用）；没有则为空。 */
     @Synchronized
     fun steps(): List<String> = current?.steps.orEmpty()
+
+    /**
+     * 当前计划的完成判据；没有计划、或计划已过期时为空（过期即失效，与 [gate] 同一口径）。
+     */
+    @Synchronized
+    fun doneCriteria(): List<DoneCriteria.Criterion> {
+        val p = current ?: return emptyList()
+        if (p.expired()) {
+            current = null
+            criteria = emptyList()
+            return emptyList()
+        }
+        return criteria
+    }
 
     /**
      * 守门。
@@ -160,7 +190,12 @@ object ActivePlaybook {
         return p.refusal(word) to p.refusalHint
     }
 
-    /** 仅供测试：把剧本时间拨到过去，验证过期分支。 */
+    /**
+     * 仅供测试：把剧本时间拨到过去，验证过期分支。
+     *
+     * 刻意**不动 criteria**：过期必须由 [doneCriteria] 自己拦，否则这条测试就变成
+     * 「自己清空、自己断言空」，永远绿——而真机上那条路是「计划过期了，判据还留着」。
+     */
     @Synchronized
     internal fun startExpired(steps: List<String>, ageMs: Long) {
         current = Playbook(steps, System.currentTimeMillis() - ageMs)

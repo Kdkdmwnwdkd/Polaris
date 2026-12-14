@@ -5,6 +5,8 @@ import com.beichen.polaris.core.ChatMessage
 import com.beichen.polaris.core.TokenUsage
 import com.beichen.polaris.core.ToolMessage
 import com.beichen.polaris.core.UiItem
+import com.beichen.polaris.core.agent.ActivePlaybook
+import com.beichen.polaris.core.agent.DoneCriteria
 import com.beichen.polaris.core.agent.RunReceipt
 import com.beichen.polaris.core.llm.ModelPricing
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,7 +74,7 @@ class ReceiptFacade(
             },
             turnIds
         )
-        _notice.value = RunReceipt.of(
+        val receipt = RunReceipt.of(
             steps = steps,
             elapsedMs = if (startedAt > 0) System.currentTimeMillis() - startedAt else 0,
             promptTokens = usage.promptTokens,
@@ -80,6 +82,14 @@ class ReceiptFacade(
             modelId = modelId,
             trafficBytes = traffic
         )
+        // §11.21.8 ①：模型说「已完成」不算完成，判据才算了。
+        // 判据来自本回合批准的计划（ActivePlaybook 与计划同生命周期，过期/清空即无）。
+        // 没写判据时 line() 返回 null——普通问答不因为这个功能多出一句废话。
+        val verdict = DoneCriteria.judge(
+            ActivePlaybook.doneCriteria(),
+            DoneCriteria.evidence(history)
+        ).line()
+        _notice.value = listOfNotNull(receipt, verdict).joinToString("　").ifBlank { null }
     }
 
     /**

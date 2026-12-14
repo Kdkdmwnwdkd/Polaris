@@ -226,7 +226,15 @@ text scripts/qa/run-receipt-verification.sh 6
 #   导出文案要带「哪些属于这台设备」那句。
 #   判决规则本身有 PreferencePortabilityTest 14 条行为断言，这里不重复。
 text scripts/qa/PreferencePortabilityVerification.kt 12
-text __TOTAL__ 1867
+# 2026-12-14：1867 → 1885，新增 DoneCriteriaVerification.kt 18 条（§11.21.8 ①）。
+#   6 条端到端绑「判据能走完整条路」：批准后的屏 → 见到、批准前的屏不算、
+#   读屏失败不算空屏、没证据只说「没法核」、计划过期判据一起失效、没写判据不说话。
+#   另外 6 条读源码钉接线（PlanTool / ReceiptFacade / ChatScreen 依赖 Android 与 Compose，
+#   编不进 kotlinc 门禁）：expect 原样交给用户批准、风险计划没判据要退回且必须在挂起之前、
+#   批准时判据跟着剧本生效、收尾拼进同一行且空时归 null、卡片显示标准、证据按最后一条
+#   plan_propose 切。
+text scripts/qa/DoneCriteriaVerification.kt 18
+text __TOTAL__ 1885
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

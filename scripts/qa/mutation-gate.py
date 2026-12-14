@@ -320,6 +320,21 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.settings.PreferencePortabilityTest"],
     },
+    # 完成判据（§11.21.8 ①，2026-12-14）。零 Android 组：DoneCriteria 只吃 ChatMessage，
+    # 连同 Playbook（判据与剧本同生命周期）一起编，四个源文件。
+    # 这一组守的是「没核到不许说成核过了」——坏法全是「结论看着正常、只是反了」。
+    "donecriteria": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/DoneCriteriaTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.DoneCriteriaTest"],
+    },
     # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
     # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
     # 与审批/存储无关，单独成组每条变异不到两秒。
@@ -335,7 +350,12 @@ GROUPS = {
     # 它守的是「批准之后有没有真的被约束住」：这一层坏了没有异常、没有日志，
     # 只是「用户批了查订单、模型顺手付了款」在代码层面完全合法。
     "playbook": {
+        # 2026-12-14：Playbook 现在持有完成判据（与剧本同生命周期），编译闭包补
+        # AgentContract + ToolResult + DoneCriteria——三个都是零 Android 的纯数据 / 纯函数。
         "sources": [
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
@@ -2822,6 +2842,80 @@ MUTATIONS = [
         "old": "            if (applied > 0) parts += \"偏好 $applied 项已按备份设置\"",
         "new": "            if (applied >= 0) parts += \"偏好 $applied 项已按备份设置\"",
         "expect": ["成员在但一项没记，也是什么都不动", "老备份件没有偏好成员时一项都不动"],
+    },
+
+    # ---- 完成判据（§11.21.8 ①）------------------------------------------------------
+    {
+        # 「不出现」的方向丢了：所有否定判据变成肯定判据，结论正好反了还不报错。
+        "id": "DC1 不出现被当成出现（判定方向反了）",
+        "group": "donecriteria",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+        "old": "            val negate = prefix.contains(\"不出现\")",
+        "new": "            val negate = false",
+        "expect": ["不出现：最后一屏还有，算没过"],
+    },
+    {
+        # 只看最后一屏：成功提示一闪而过之后翻页，就变成「明明显示过，却说没过」。
+        "id": "DC2 出现只认最后一屏（闪过的不算）",
+        "group": "donecriteria",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+        "old": "                screens.any { it.contains(c.value) } -> Verdict.Met",
+        "new": "                last.contains(c.value) -> Verdict.Met",
+        "expect": ["出现：中途闪过、后面翻页没了，仍算见到"],
+    },
+    {
+        # 读屏失败当成空屏：一次无障碍没开，所有「不出现」都变成「核过了」。
+        "id": "DC3 读屏失败当成空屏",
+        "group": "donecriteria",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+        "old": "            if (m.name == \"ui_tree\" && !m.isError && m.content.isNotBlank()) screens += m.content",
+        "new": "            if (m.name == \"ui_tree\" && m.content.isNotBlank()) screens += m.content",
+        "expect": ["读屏失败不算空屏"],
+    },
+    {
+        # 证据窗口取反：批准前那一屏也算，于是「不出现：验证码」凭空通过。
+        "id": "DC4 证据从第一条计划算起（批准前的屏也算）",
+        "group": "donecriteria",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+        "old": "        val start = history.indexOfLast { it is ToolMessage && it.name == planTool }",
+        "new": "        val start = history.indexOfFirst { it is ToolMessage && it.name == planTool }",
+        "expect": ["计划被重提时，只认最后一次批准之后的观察"],
+    },
+    {
+        # 失败也算成功：写文件失败了，判据说「见到」——用户不再核对。
+        "id": "DC5 工具失败也算成功",
+        "group": "donecriteria",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+        "old": "                runs.any { it.ok } -> Verdict.Met",
+        "new": "                runs.isNotEmpty() -> Verdict.Met",
+        "expect": ["工具成功：成功过算见到，只失败算没过，没调用算没法核"],
+    },
+    {
+        # 「没法核」被说成「0 条见到」：用户以为不合格，实际是没看屏。
+        "id": "DC6 没法核时不解释理由",
+        "group": "donecriteria",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+        "old": "                firstUnchecked != null -> (firstUnchecked.verdict as Verdict.Unchecked).why",
+        "new": "                firstUnchecked != null -> null",
+        "expect": ["没法核时回执要说清为什么，不能只说见到几条"],
+    },
+    {
+        # 判据与剧本脱钩：上一件事的判据在判这一件事，结论全错。
+        "id": "DC7 批准计划时不带判据",
+        "group": "donecriteria",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt",
+        "old": "        criteria = if (current == null) emptyList() else done",
+        "new": "        criteria = emptyList()",
+        "expect": ["计划被清空或过期后，判据一起失效"],
+    },
+    {
+        # 认不出的判据被丢掉：用户以为没要求，实际写了一句「核不了」的话。
+        "id": "DC8 认不出的判据被静默丢弃",
+        "group": "donecriteria",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+        "old": "        return Criterion(line = line, kind = null, value = line)",
+        "new": "        return null",
+        "expect": ["认不出的人话不丢，记成核不了"],
     },
     # ---- 永远别忘（§11.21.6）------------------------------------------------------
     {

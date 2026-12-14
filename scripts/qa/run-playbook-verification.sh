@@ -43,9 +43,12 @@ java -cp "$KOTLINC:$STDLIB:$TROVE:$JB_ANNOTATIONS" org.jetbrains.kotlin.cli.jvm.
   -no-stdlib -no-reflect \
   -classpath "$DEPS" \
   -d "$OUT" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/Rehearsal.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/Playbook.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt" \
   "$ROOT/scripts/qa/PlaybookVerification.kt"
 
 echo "[2/2] running ..."

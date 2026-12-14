@@ -219,6 +219,7 @@ java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   "$CORE/effects/CommandEffects.kt" \
   "$CORE/agent/ShellCommandRules.kt" \
   "$CORE/agent/Playbook.kt" \
+  "$CORE/agent/DoneCriteria.kt" \
   "$CORE/agent/Rehearsal.kt" \
   "$CORE/agent/UiDangerWords.kt" \
   scripts/qa/AgentSeamsVerification.kt \
