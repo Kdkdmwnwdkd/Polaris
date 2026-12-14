@@ -27,8 +27,10 @@ import com.beichen.polaris.core.runtime.AgentRuntime
 import com.beichen.polaris.core.runtime.RunSource
 import com.beichen.polaris.core.runtime.RuntimeSessions
 import com.beichen.polaris.pit.PitStore
+import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.agent.TurnObservers
+import com.beichen.polaris.core.agent.DoneLibrary
 import com.beichen.polaris.core.agent.HistoryCompactor
 import com.beichen.polaris.core.agent.toPriorTurn
 import com.beichen.polaris.core.capability.CapabilityAuditReporter
@@ -988,9 +990,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun setAccent(hex: String?) = settingsFacade.setAccent(hex)
     override fun setDynamicColor(on: Boolean) = settingsFacade.setDynamicColor(on)
 
-    // —— 功能二：多模型配置（用户真机录屏反馈：「别人的模型可以搞好几个，你就只能搞一个」）——
-    // 档案表 / 当前生效配置 / 造客户端整块在 ModelConfigController；这里只转发。
-    // 依赖全部走 lambda：providerManager 与 keyPool 声明在本段之后，构造期求值会拿到 null。
+    // —— 功能二：多模型配置（真机反馈「别人能搞好几个，你就只能搞一个」）；档案表/造客户端在
+    // ModelConfigController，这里只转发。依赖走 lambda：providerManager 与 keyPool 声明在本段之后。
     private val modelCtl = ModelConfigController(
         loadProfiles = { configStore.loadProfiles() },
         loadActiveId = { configStore.loadActiveId() },
@@ -1104,8 +1105,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 待回答的用户提问（W-14）：非空时聊天页显示选择卡片。 */
     override val askUserPending: StateFlow<AskUserBroker.Question?> = AskUserBroker.pending
 
-    // —— W-25：任务模式（PLAN / AUTO）与待批计划 ——
-    // 开关状态见 [SettingsFacade]；待批计划仍在 PlanBroker。
+    // —— W-25：任务模式（PLAN / AUTO）与待批计划（开关状态见 [SettingsFacade]，计划在 PlanBroker）——
     override val planMode: StateFlow<Boolean> get() = settingsFacade.planMode
 
     /** UI 观察：有可批准的计划时显示计划卡片。 */
@@ -1639,8 +1639,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 「知道了」→ 收起截断提示（下一条消息发出前不再打扰）。 */
     override fun dismissTruncationNotice() { _truncationNotice.value = null }
 
-    /** §11.21.5：回合小票与会话总账，逻辑见 [ReceiptFacade]。 */
-    private val receipt = ReceiptFacade { isOwnerActive() }
+    /** §11.21.5 小票与会话总账；§11.21.8 ① 顺带把全核过的判据记进库，见 [ReceiptFacade]。 */
+    private val receipt = ReceiptFacade(ownerActive = { isOwnerActive() }, rememberDone = { p, l ->
+        DoneLibraryStore.of(app.filesDir).remember(DoneLibrary.tasks(p), l)
+    })
     override val receiptNotice: StateFlow<String?> get() = receipt.notice
     override fun dismissReceiptNotice() = receipt.dismiss()
 

@@ -16,9 +16,11 @@ import com.beichen.polaris.memory.MemoryStore
 import com.beichen.polaris.core.PromptItem
 import com.beichen.polaris.core.PromptStore
 import com.beichen.polaris.core.llm.KeyPoolStore
+import com.beichen.polaris.core.agent.DoneNote
 import com.beichen.polaris.core.pit.Pit
 import com.beichen.polaris.core.pit.PitPortability
 import com.beichen.polaris.core.settings.PreferencePortability
+import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.net.BoundedBody
 import kotlinx.coroutines.CoroutineScope
@@ -126,6 +128,9 @@ internal class BackupUseCase(
                 // SSH 是「这台机器怎么连」，换台机器都不成立（见 PreferencePortability 类注释）。
                 // 档位读**原始字符串**，空串（从没设过）必须落成 null：写空串进包，
                 // 恢复侧 normalize("") 会退成 STANDARD，等于替用户「明确选了一次智能审核」。
+                // §11.21.8 ①：判据库跟着走。它存的是一句句「做完的样子」，没有坐标、
+                // 没有路径，跨设备天然成立；入库前已经抹掉订单号一类的变量（见 DoneLibrary）。
+                val doneNotes = DoneLibraryStore.of(app.filesDir).snapshot()
                 val prefs = PreferencePortability.Carried(
                     planMode = config.isPlanModeEnabled(),
                     completionNotify = config.isCompletionNotifyEnabled(),
@@ -145,7 +150,10 @@ internal class BackupUseCase(
                     pitCount = carried.items.size,
                     hasPits = true,
                     // §11.21.8 ①：偏好（成员里可能一项都没记，那也是合法的「从没设过」）
-                    hasPreferences = true
+                    hasPreferences = true,
+                    // §11.21.8 ①：判据库（恢复侧是合并，不是覆盖）
+                    criteriaCount = doneNotes.size,
+                    hasCriteria = true
                 )
                 val bytes = BackupArchive.create(
                     manifest,
@@ -158,7 +166,9 @@ internal class BackupUseCase(
                     // §11.21.8：坑图（已剔除坐标类；恢复侧是合并，不是覆盖）
                     json.encodeToString(carried.items),
                     // §11.21.8 ①：偏好（逐项恢复，包里没记的项不动）
-                    json.encodeToString(prefs)
+                    json.encodeToString(prefs),
+                    // §11.21.8 ①：判据库（合并：同任务类次数相加，判据跟新的一边）
+                    json.encodeToString(doneNotes)
                 )
                 val out = app.contentResolver.openOutputStream(uri)
                     ?: error("无法写入所选位置（可能已被移除）")
@@ -174,6 +184,8 @@ internal class BackupUseCase(
                     // §11.21.8 ①：把**不带的东西**也说出来。用户换机恢复后找不到背景图、
                     // SSH 连不上，第一反应是「备份坏了」；一句「属于这台设备」把「坏了」
                     // 变成「本来就不带」。反面教材是 W-47 之前那句与实现相反的文案。
+                    // §11.21.8 ①：一条判据都没有时不提这一项（与坑图同一条：0 条看着像出错）。
+                    (if (doneNotes.isNotEmpty()) "、${doneNotes.size} 类任务的判据" else "") +
                     "（API Key 不随备份导出，恢复后需重新填写；${PreferencePortability.EXCLUDED_NOTE}）"
             }
             _state.value = result.fold(
@@ -250,6 +262,15 @@ internal class BackupUseCase(
                                     )
                                 }
                         }
+                        // §11.21.8 ①：判据库**合并**。与坑图同一条语义——两台机器各自学会的
+                        // 「这类事做完长什么样」是经验，覆盖会把本机这份抹掉。
+                        read.criteriaJson?.let { noteText ->
+                            runCatching { json.decodeFromString<List<DoneNote>>(noteText) }
+                                .getOrNull()?.let { incoming ->
+                                    val n = DoneLibraryStore.of(app.filesDir).mergeAll(incoming).size
+                                    AgentLogger.i("Backup", "判据库合并：现在 ${n} 类任务")
+                                }
+                        }
                         // §11.21.8 ①：偏好逐项落。包里没记的项保持本机（null 不是 false）；
                         // 审批档位只往严的方向——把「完全放权」从别的机器带过来，等于在新机上
                         // 少问很多次，而用户此刻的注意力在「把数据搬回来」。放宽不报错、不弹窗，
@@ -283,6 +304,9 @@ internal class BackupUseCase(
                             // 会当成「恢复没生效」。
                             (if (read.manifest.hasPits && read.manifest.pitCount > 0)
                                 "、${read.manifest.pitCount} 条踩坑记录（已合并）" else "") +
+                            // 「已合并」同样不能省：用户以为覆盖，看到本机原有的记录还在会当成没生效。
+                            (if (read.manifest.hasCriteria && read.manifest.criteriaCount > 0)
+                                "、${read.manifest.criteriaCount} 类任务的判据（已合并）" else "") +
                             // §11.21.8 ①：「没做什么、为什么」也要说——少这一句，用户在新机上
                             // 看到档位没变，会以为恢复失败。
                             (if (prefNote != null) "、$prefNote" else "")

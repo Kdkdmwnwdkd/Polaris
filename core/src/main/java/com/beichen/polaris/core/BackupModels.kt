@@ -67,7 +67,17 @@ data class BackupManifest(
      * 简单：声明带了就必须有该成员，成员在就不管它记了几项（可能一项都没记，那也是合法的
      * 「这台机器从没设过」，恢复时整节跳过）。
      */
-    val hasPreferences: Boolean = false
+    val hasPreferences: Boolean = false,
+    /**
+     * 判据条数（§11.21.8 ①）。默认 0 = 老备份件没带判据库，恢复时**合并**而不是清空。
+     *
+     * 与 [pitCount] 同一条理由：两台机器各自学会的「这类事做完长什么样」是经验，
+     * 不是同一份文档的两个副本。条数只做一致性校验（成员存在但条数对不上 → 拒收），
+     * 它与「有几类任务」无关——库里一个任务类只有一条。
+     */
+    val criteriaCount: Int = 0,
+    /** 是否携带判据库（false = 老备份件）。 */
+    val hasCriteria: Boolean = false
 )
 
 /**

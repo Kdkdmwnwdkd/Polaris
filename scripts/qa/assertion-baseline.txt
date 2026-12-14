@@ -234,7 +234,17 @@ text scripts/qa/PreferencePortabilityVerification.kt 12
 #   批准时判据跟着剧本生效、收尾拼进同一行且空时归 null、卡片显示标准、证据按最后一条
 #   plan_propose 切。
 text scripts/qa/DoneCriteriaVerification.kt 18
-text __TOTAL__ 1885
+# 2026-12-14：1885 → 1905，新增 DoneLibraryVerification.kt 20 条（§11.21.8 ① 的「可携带」）。
+#   5 条端到端已走被测函数（记 → 落盘 → 新实例读回、换 App 同类仍认、不串类、合并、过期不提），
+#   4 条覆盖备份包往返与拒收（缺成员、条数不符）；这 20 条只钉 Android/Compose 层看不见的线：
+#   只有「全核过」才记（`total > 0 && met == total`，少任一条就会把「这次没做成」记成
+#   「做完的样子」）、记录失败不能把回合打挂、提示要交给卡片**但不许进 ToolResult**
+#   （模型照抄就等于拿上一次的证据宣布这一次完成）、提示与判据必须是卡片上分开的两块、
+#   备份导出要打标、恢复必须 mergeAll（覆盖会把本机这份抹掉）。
+#   ReceiptFacade / PlanTool / PlanCard / BackupUseCase 依赖 Android 与 Compose，
+#   编不进 kotlinc 门禁——与 DoneCriteriaVerification 同一个理由，不是拿文本冒充行为。
+text scripts/qa/DoneLibraryVerification.kt 20
+text __TOTAL__ 1905
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

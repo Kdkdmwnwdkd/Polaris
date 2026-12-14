@@ -335,6 +335,21 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.DoneCriteriaTest"],
     },
+    # 判据可携带（§11.21.8 ①，2026-12-14）。零 Android 组：DoneLibrary 只拿 PitSite 的
+    # 「抹变量」与 PitPage 的页面段，编译闭包 = 六个源文件。
+    # 这一组守的坏法全是「提示看着有、其实是错的」：串类（拿退款的标准去判卸载）、
+    # 过期还说、把上一次的成功当成这一次的依据。
+    "donelib": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/DoneBook.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/DoneLibraryTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.DoneLibraryTest"],
+    },
     # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
     # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
     # 与审批/存储无关，单独成组每条变异不到两秒。
@@ -2778,6 +2793,97 @@ MUTATIONS = [
         "old": "        cards.sumOf { (id, bytes) -> if (id in turnToolIds) bytes else 0L }",
         "new": "        cards.sumOf { (id, bytes) -> if (id !in turnToolIds) bytes else 0L }",
         "expect": ["本回合没有工具调用时流量为零"],
+    },
+    # ---- 判据可携带（§11.21.8 ①）------------------------------------------------------
+    {
+        # 不抹变量：订单号、尾号随备份搬到另一台机器——库跟着包走，等于把用户数据一起寄出去。
+        "id": "DL1 入库前不抹变量",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "            val scrubbed = PitSite.scrub(raw, Int.MAX_VALUE).trim()",
+        "new": "            val scrubbed = raw.trim()",
+        "expect": ["入库前抹掉订单号"],
+    },
+    {
+        # 少了这半句，用户会把库里的句子当成「这次要核的标准」，而系统根本不会核它。
+        "id": "DL2 提示不说「不是本次判据」",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "        return \"上次做${label}这类事，做完时是这样的（$day）：$shown$more。\" +\n            \"仅供参考——换一个 App 提示语可能不一样，这不是本次判据。\"",
+        "new": "        return \"上次做${label}这类事，做完时是这样的（$day）：$shown$more。\"",
+        "expect": ["提示里必须说清不是本次判据"],
+    },
+    {
+        # 半年前的「退款成功」现在可能叫「退款已到账」：拿旧句子当依据，用户按它去等一个不会出现的提示。
+        "id": "DL3 过期了还提示",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "        if (now - last > KEEP_DAYS * DAY_MS) return null",
+        "new": "        if (false) return null",
+        "expect": ["太久以前的记录不再提示"],
+    },
+    {
+        # 不夹未来：另一台机器时钟快三天，提示里就写「上次做退款是明天」。
+        "id": "DL4 未来时间不夹到现在",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "        val last = n.lastAt.coerceAtMost(now)",
+        "new": "        val last = n.lastAt",
+        "expect": ["未来时间不显示成明天"],
+    },
+    {
+        # 取最旧的一条：用户看到的「上次做完是这样」其实是很久以前那次，App 早改版了。
+        "id": "DL5 同类多条时取了最旧的",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "            .maxWithOrNull(compareBy({ it.lastAt }, { it.hits }))",
+        "new": "            .minWithOrNull(compareBy({ it.lastAt }, { it.hits }))",
+        "expect": ["同类多条时取最近的那条"],
+    },
+    {
+        # 跨类回退：拿着退款的标准去提示卸载——提示指错门牌，用户一旦发现就不再看提示。
+        "id": "DL6 查询跨了任务类",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "        return notes.filter { it.task in tasks }",
+        "new": "        return notes.filter { true }",
+        "expect": ["查的是命中的那一类，不跨类"],
+    },
+    {
+        # 次数取较大值：两台各错一次，合起来还是一次，永远差一口气到「反复核过」。
+        "id": "DL7 合并次数取最大值而不是相加",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "                    hits = (cur.hits.toLong() + inc.hits).coerceAtMost(MAX_HITS.toLong()).toInt(),",
+        "new": "                    hits = maxOf(cur.hits, inc.hits),",
+        "expect": ["合并：次数相加，判据跟时间新的一边"],
+    },
+    {
+        # 时钟回拨就把记录改旧：用户刚在这台机器核过，提示里却说「上次是三天前」。
+        "id": "DL8 时钟回拨把记录改旧",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "                    lastAt = maxOf(old.lastAt, now)",
+        "new": "                    lastAt = now",
+        "expect": ["时钟回拨不把记录改旧"],
+    },
+    {
+        # 不截断：一句正文被整段塞进卡片，用户看到的是几行挤在一起的长文字。
+        "id": "DL9 判据不截断",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "            val line = if (scrubbed.length > MAX_LINE) scrubbed.take(MAX_LINE - 1) + \"…\" else scrubbed",
+        "new": "            val line = scrubbed",
+        "expect": ["条数与单条长度都有上限"],
+    },
+    {
+        # 不去重：同一条判据写两遍（一份折行、一份没折）会占掉两条位置，把真有用的挤出去。
+        "id": "DL10 判据不去重",
+        "group": "donelib",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+        "old": "            if (seen.add(line)) out += line",
+        "new": "            out += line",
+        "expect": ["重复的判据只留一条"],
     },
     # ---- 偏好跨设备（§11.21.8 ①）---------------------------------------------------
     {

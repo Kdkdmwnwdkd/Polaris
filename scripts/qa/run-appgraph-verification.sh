@@ -89,7 +89,9 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 #   跨应用审批浮层把状态放进了两个进程级 object，而清单没跟上。
 #   **这条漏登记是 CI 的 B4 判据抓出来的**，本地编译与行为 harness 都没看见：
 #   前者只证明代码能跑，后者只证明这两个对象各自对；「有没有登记」只能静态查。
-check("A1 清单条数为 36", len(entries) == 36, f"实际 {len(entries)}")
+# 2026-12-14：36 → 37。新增 DoneLibraryStore（判据库单例）——它的写点有两个
+# （回合收尾、备份恢复），与 PitStore 同一个「不收敛到一个入口就会互相覆盖」的理由。
+check("A1 清单条数为 37", len(entries) == 37, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

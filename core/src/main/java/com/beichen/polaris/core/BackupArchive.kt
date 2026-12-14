@@ -46,6 +46,11 @@ object BackupArchive {
      * 老备份件没有该成员；恢复时是**逐项落**（包里没记的项不动），见 `PreferencePortability`。
      */
     internal const val ENTRY_PREFERENCES = "preferences.json"
+    /**
+     * §11.21.8 ①：判据库（「这类事做完长什么样」）。老备份件没有该成员；
+     * 恢复时是**合并**不是覆盖，理由见 [BackupManifest.criteriaCount]。
+     */
+    internal const val ENTRY_CRITERIA = "criteria.json"
 
     /** 解压累计上限（zip 炸弹防护）。 */
     private const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
@@ -74,7 +79,9 @@ object BackupArchive {
             /** §11.21.8：坑图快照（null = 老备份件没带，恢复时不动现有记录）。 */
             val pitsJson: String? = null,
             /** §11.21.8 ①：偏好快照（null = 老备份件没带，恢复时一项不动）。 */
-            val preferencesJson: String? = null
+            val preferencesJson: String? = null,
+            /** §11.21.8 ①：判据库快照（null = 老备份件没带，恢复时不动现有记录）。 */
+            val criteriaJson: String? = null
         ) : ReadResult()
 
         /** 拒收：不是 ZIP / 缺 manifest / manifest 解析失败 / 版本不认识 / 条数不一致。 */
@@ -93,7 +100,8 @@ object BackupArchive {
         promptsJson: String? = null,
         keyPoolJson: String? = null,
         pitsJson: String? = null,
-        preferencesJson: String? = null
+        preferencesJson: String? = null,
+        criteriaJson: String? = null
     ): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zip ->
@@ -105,6 +113,7 @@ object BackupArchive {
             if (keyPoolJson != null) zip.putText(ENTRY_KEYPOOL, keyPoolJson)
             if (pitsJson != null) zip.putText(ENTRY_PITS, pitsJson)
             if (preferencesJson != null) zip.putText(ENTRY_PREFERENCES, preferencesJson)
+            if (criteriaJson != null) zip.putText(ENTRY_CRITERIA, criteriaJson)
         }
         return bos.toByteArray()
     }
@@ -186,9 +195,19 @@ object BackupArchive {
         if (manifest.hasPreferences && preferencesJson == null) {
             return ReadResult.Invalid("缺少偏好数据")
         }
+        // §11.21.8 ①：判据库与坑图同一套契约——声明带了就必须有该成员且条数相符。
+        val criteriaJson = texts[ENTRY_CRITERIA]
+        if (manifest.hasCriteria) {
+            if (criteriaJson == null) return ReadResult.Invalid("缺少完成判据")
+            val noteCount = runCatching { json.parseToJsonElement(criteriaJson).jsonArrayCount() }.getOrNull()
+            if (noteCount == null) return ReadResult.Invalid("完成判据不是合法 JSON 数组")
+            if (noteCount != manifest.criteriaCount) {
+                return ReadResult.Invalid("完成判据条数与清单不符（清单 ${manifest.criteriaCount}，实际 $noteCount）")
+            }
+        }
         return ReadResult.Ok(
             manifest, conversationsJson, memoriesJson, texts[ENTRY_CONFIG], promptsJson,
-            texts[ENTRY_KEYPOOL], pitsJson, preferencesJson
+            texts[ENTRY_KEYPOOL], pitsJson, preferencesJson, criteriaJson
         )
     }
 
@@ -220,7 +239,8 @@ object BackupArchive {
         ENTRY_PROMPTS,
         ENTRY_KEYPOOL,
         ENTRY_PITS,
-        ENTRY_PREFERENCES
+        ENTRY_PREFERENCES,
+        ENTRY_CRITERIA
     )
 
     private fun ZipOutputStream.putText(name: String, text: String) {

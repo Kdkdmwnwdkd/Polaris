@@ -32,6 +32,17 @@ class ReceiptFacade(
      * 宁可这次不提流量（流量本来就是可省的第四样），也不能把别人的算进来。
      */
     private val ownerActive: () -> Boolean = { true },
+    /**
+     * §11.21.8 ①：这一回合「全核过」时，把判据记进判据库。
+     *
+     * 参数是（本次计划的原文，判据原文）：第一步由库自己判任务类，第二步由库自己抹变量。
+     * 为什么不在这一层判任务类：词表只有一张，放在 `DoneLibrary` 里；在这里再写一遍
+     * 就是第二张表，迟早走偏。
+     *
+     * 为什么只记「全核过」：[finish] 里先算再判，只有 `met == total` 的回合才算
+     * 「这类事做完的样子」。没过、没法核的回合记的是「这次没做成」。
+     */
+    private val rememberDone: (String, List<String>) -> Unit = { _, _ -> },
 ) {
 
     private val _notice = MutableStateFlow<String?>(null)
@@ -85,11 +96,18 @@ class ReceiptFacade(
         // §11.21.8 ①：模型说「已完成」不算完成，判据才算了。
         // 判据来自本回合批准的计划（ActivePlaybook 与计划同生命周期，过期/清空即无）。
         // 没写判据时 line() 返回 null——普通问答不因为这个功能多出一句废话。
-        val verdict = DoneCriteria.judge(
+        val report = DoneCriteria.judge(
             ActivePlaybook.doneCriteria(),
             DoneCriteria.evidence(history)
-        ).line()
-        _notice.value = listOfNotNull(receipt, verdict).joinToString("　").ifBlank { null }
+        )
+        // 计划原文在判完之后才读：判据与剧本同生命周期，这一步还在同一回合内，
+        // 读到的就是这份计划的步骤（读早了也没有区别，只是没人看得懂为什么）。
+        if (report.total > 0 && report.met == report.total) {
+            runCatching {
+                rememberDone(ActivePlaybook.steps().joinToString("\n"), report.items.map { it.criterion.line })
+            }
+        }
+        _notice.value = listOfNotNull(receipt, report.line()).joinToString("　").ifBlank { null }
     }
 
     /**

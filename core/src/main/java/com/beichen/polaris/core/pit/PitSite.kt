@@ -261,15 +261,20 @@ object PitSite {
      * `2026-12-09` 会先被抹成 `#-#-#`，虽然也能区分，但同一位置在不同日期会得到
      * `#-#-#`（这倒是一致）……真正的问题是 `￥89.00` 会变成 `￥#.#`，
      * 看起来还像个金额，等于白抹。
+     *
+     * @param max 截断长度。默认 [MAX_ANCHOR]（按钮锚点只要认出是哪个按钮）；
+     *   判据库要存整句（[com.beichen.polaris.core.agent.DoneLibrary] 传 60），
+     *   所以这个长度必须是参数而不是常量——按锚点长度截，判据会被剪成半句，
+     *   而「半句判据」比没有更误导。
      */
-    fun scrub(raw: String): String {
+    fun scrub(raw: String, max: Int = MAX_ANCHOR): String {
         val s = raw.trim().replace(Regex("""\s+"""), " ")
         if (s.isEmpty()) return s
         if (MONEY.matches(s) || DATE.matches(s) || CLOCK.matches(s)) return "#"
         val scrubbed = LONG_DIGITS.replace(s, "#")
         // 连着的多个 # 折成一个：`订单 ## 号` 与 `订单 # 号` 是同一件事。
         val collapsed = scrubbed.replace(Regex("#+"), "#").trim()
-        return if (collapsed.length <= MAX_ANCHOR) collapsed else collapsed.take(MAX_ANCHOR)
+        return if (collapsed.length <= max) collapsed else collapsed.take(max)
     }
 
     /** 连续 ≥4 位数字是否被抹成 `#`——判据用，别在业务里调。 */

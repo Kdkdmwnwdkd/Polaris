@@ -6068,11 +6068,53 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 <code>donecriteria</code> 8 条全捕获。写这组时被变异门禁抓到一次<strong>测试空洞</strong>：<code>indexOfLast</code> 改成<br />
 <code>indexOfFirst</code> 时全绿——因为样例里只有一个 <code>plan_propose</code>，两种写法等价；补上「拒一次、<br />
 改一版再提」的例子才把这条钉住。</p>
-<p><strong>仍未做</strong>：① <strong>判据仍不可携带</strong>——数据层有了，但还没有「库」：要带的是「这类任务做完<br />
-长什么样」，键得是任务或 App，而 <code>ui_tree</code> 不返包名，App 维度现在拿不到；硬按文案建库，<br />
-带过去的就是一堆无主的句子，比不带更误导。② 自动同步——现在要用户手动传一个文件，<br />
-这是「能带过去」不是「到处都有」；③ 同一 App 内页面特征（首页的「确认」与支付页的<br />
-「确认」仍是同一个坑），属数据源问题，与坑图那条线是同一个尾巴。</p>
+<p><strong>已做（2026-12-14）：判据库——「上次做这类事，做完时是这样的」。</strong></p>
+<p>上一轮把判据做成了数据对象，但它跟着计划同生共死：计划一清，判据就没了。要「带」，<br />
+缺的不是序列化，是<strong>归属</strong>——一条判据属于哪个任务？任务没有 id，模型每次措辞都不同，<br />
+按摘要哈希跨设备对不上。</p>
+<p>第一版想按<strong>包名 + 页面</strong>归（坑图就是这么归的），查的时候才发现这条路是死的：<br />
+坑图能在「执行那一刻」记、也在「执行那一刻」查，那时前台就是被操作的 App；而判据要在<br />
+<strong>提计划时</strong>给用户看，那一刻用户正看着北辰的对话页——前台永远是北辰自己<br />
+（<code>PitSite.withoutOwner</code> 会把它抹成空串）。硬用 App 键，查到的永远是空表：<br />
+<strong>代码齐全、一条都不响</strong>，正是这个项目最怕的那种坏法。</p>
+<p>所以键换成<strong>任务类</strong>：退款 / 付款 / 卸载 / 删除 / 注销 / 外发 / 安装，由计划的动词判出来。<br />
+它跨 App、跨设备都成立——「退款做完是退款成功」这件事不因为换了个 App 或换了台手机而改。<br />
+这也正是 §11.21.8 那张表的第一列：能共享的是「判据的写法」，要重学的是「具体路径」。</p>
+<p>代价跟着来：任务类比「这件事」粗，同一类下不同 App 的提示语未必一样（微信说「退款成功」，<br />
+某个商城说「退款申请已提交」）。所以库里的话<strong>只当提示，绝不当判据</strong>，而且这条边界<br />
+落在代码结构上，不是一句承诺：</p>
+<div><table>
+<thead><tr><th>位置</th><th>允许</th><th>不许</th></tr></thead>
+<tbody>
+<tr><td><code>PlanBroker.Plan.hint</code></td><td>卡片上一行灰字</td><td>拼进 <code>expect</code></td></tr>
+<tr><td><code>ToolResult</code></td><td>不出现</td><td>写进 <code>data</code>——模型看见就会照抄，那就是拿上一次的证据宣布这一次完成</td></tr>
+<tr><td><code>DoneCriteria.judge</code></td><td>完全不参与</td><td>作为判据列表的一项</td></tr>
+</tbody>
+</table></div>
+<p>三条口径，每条都对着一种「不报错、只是结论错了」的坏法：</p>
+<div><table>
+<thead><tr><th>口径</th><th>写歪了会怎样</th></tr></thead>
+<tbody>
+<tr><td><strong>只有全部核过才记</strong>（<code>total &gt; 0 &amp;&amp; met == total</code>）</td><td>把「这次没做成」记成「做完的样子」，下次拿一个错的模板去提醒人</td></tr>
+<tr><td><strong>入库前抹变量</strong>（复用坑图那套规则）</td><td>判据里带订单号 / 尾号，库跟着备份搬到另一台机器，等于把单号一起寄过去</td></tr>
+<tr><td><strong>提示必须带「不是本次判据」</strong></td><td>用户把库里的句子当成这次要核的标准，而系统根本不会核它</td></tr>
+</tbody>
+</table></div>
+<p>写的时候踩到一个真接口冲突：<code>PitSite.scrub</code> 把结果硬截到 24 字（按钮锚点够认就行），<br />
+拿它处理判据会把整句剪成半句——<strong>半句判据比没有更误导</strong>（它看起来像一条完整的要求）。<br />
+所以把长度改成参数：锚点仍用 24，判据用 60。</p>
+<p>提示是三样缺一不可：归<strong>哪一类</strong>事、<strong>什么时候</strong>（App 改版后旧句子会失真）、<br />
+<strong>不是本次判据</strong>。少中间那个，用户没法判断这句话还准不准；少最后那个，就是伪造完成。</p>
+<p>携带走备份包新成员 <code>criteria.json</code>，恢复是<strong>合并</strong>（同任务类次数相加、判据跟时间新的一边、<br />
+对方时钟快时把未来时间夹到现在）——与坑图同一条语义：两台机器各自攒的经验，不是同一份<br />
+文档的两个副本。</p>
+<p>判据：27 条 <code>DoneLibraryTest</code> + 14 条 harness（7 条端到端：记 → 落盘 → 新实例读回 / 跨 App<br />
+同类仍认 / 不串类 / 合并 / 过期不提 / 包往返 / 缺成员拒收；7 条读源码钉接线）、变异组<br />
+<code>donelib</code> 10 条全捕获。文本断言 1885 → 1905，单测 1237 → 1264，harness 基线 199 → 200。</p>
+<p><strong>仍未做</strong>：① 自动同步——现在要用户手动传一个文件，这是「能带过去」不是「到处都有」；<br />
+② 同一 App 内页面特征（首页的「确认」与支付页的「确认」仍是同一个坑），属数据源问题，<br />
+与坑图那条线是同一个尾巴；③ 判据库的界面——攒下来的提示用户看不到全貌、也清不掉<br />
+（「忘掉这些提示」与坑图页是同一类需求，下一轮补）。</p>
 <h4>11.21.9 明确不做的：拟人化人格</h4>
 <p>市面上有一类做法：给小模型"上课"、加遗忘、加惩罚，养成一个有性格的陪伴体。机制骨架可以借（衰减、试用、退役，§11.5 和 §11.17 已经借了），但<strong>人格包装不做</strong>。</p>
 <p>原因不是审美，是责任：<strong>一旦它像人，用户就会用对人的标准要求它，而它承担不了那个责任。</strong> 我们要的是"它老实"，不是"它可爱"。老实靠账本和判据，可爱靠人设和文案——后者一旦被识破，前面积累的信任会一起塌。</p>
@@ -6417,7 +6459,7 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>200 个 runner 全跑到，PASS=199 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1885 条 / 80 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-14 复跑）+ JVM 单测 <strong>98 个文件 / 1237 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>201 个 runner 全跑到，PASS=200 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1905 条 / 81 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-14 复跑）+ JVM 单测 <strong>99 个文件 / 1264 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -6906,6 +6948,7 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 | 2026-12-14 | <strong>§11.21.5 未做项 ②：重来这一条路也在花钱，小票却没挂上</strong>。小票从 12-10 起只挂在 <code>send</code> 上。<code>regenerate</code> 走同一个开场（<code>onStarted</code> 里 <code>receipt.begin()</code> 会清掉上一张），却没有任何收尾——点「重来」、又花一遍钱，全程无言；因为开场是共用的，连「上一张过期小票」都不会残留，所以这条缺陷唯一的症状就是<strong>沉默</strong>。补的时候冒出两个只在重来时出现的坑：<strong>流量必须按本回合工具 id 对齐</strong>（上一版尝试的工具卡还挂在同一轮里，直接求和的表现是「刚点重来流量翻倍」——数字看着合理，只是不是这次花的）；<strong>人已切到别的对话就整段不算</strong>（后台跑完时传进来的 tail 是当前显示的那段对话，它的截图与这一回合无关，算进去就是「这轮 12 MB」，别人的）。还有一处顺序不能动：收尾必须在 <code>reloadActiveMessages()</code> 之前——reload 之后屏幕只剩选中变体，本轮工具卡已不在 tail 里，那时再算流量恒为 0（不报错，只是「2.1 MB」再也不出现）。判据：<code>RunReceiptTest</code> +2 条、<code>ReceiptVerification</code> R-15/R-16、harness 6 条静态、变异 <code>RC7</code>/<code>RC8</code> 全 CAUGHT；文本断言 1849 → 1855；单测 1196 → 1198。<strong>未做</strong>：失败与被用户停止的回合仍沉默、两档报价（无策略层）、电量归因 |
 | 2026-12-14 | <strong>§11.21.8 未做项 ①：偏好跟着备份走，但审批档位只往严的方向</strong>。坑图能带过去之后，剩下这张表的第一行是「用户偏好」。查下来它根本没有独立的数据层：「带」的形态是整份模型档案（<code>ConfigBackup.profilesJson</code>），而档案里最要紧的是 Key——F6 之后 Key 不进包，「带过去」实际是「带过去一个要重填 Key 的空壳」；真正与设备无关的取向（计划模式 / 完成提醒 / 自动续跑 / 审批档位）一项都没带。所以新开 <code>preferences.json</code> 成员，与 <code>config.json</code> 分开：<code>ConfigBackup</code> 的语义是「模型配置」、与凭据纠缠（脱敏逻辑盯着「像 Key 的字段」），偏好回答的是「这个人喜欢怎么被服务」；混在一起的坏处是 <code>hasConfig=false</code> 的包连偏好都搬不动，且将来某次脱敏正则收紧会把它一起抹空。带什么按「换个地方还成不成立」判：取向带，背景图 URI（SAF 授权是本机的，换台机器读不到——§11.21.3 ⑤ 同一个坑）、背景浓度、SSH、各类 Key 一律不带。<strong>档位是单向棘轮</strong>：恢复备份是主动动作，但档位是权限，把「完全放权」从别的机器带过来等于在新机上少问很多次，而用户此刻的注意力在「把数据搬回来」；放宽不报错、不弹窗，只是以后少问一句，所以拦在代码里——更严就采纳，更宽就按住并在回执里说清是哪一档、为什么没带。三个坑都长得像「算对了」：<strong>null 不是 false</strong>（老包把开关全关掉）、<strong>空串档位不进包</strong>（<code>approvalTier()</code> 读不到是空串，进包后 normalize 退成智能审核，等于凭空造出一次明确选择）、<strong>同值算采纳但不写</strong>（写一遍同值让「改了什么」看不出来）。判据：14 条 <code>PreferencePortabilityTest</code> + 12 条 harness（6 端到端 + 6 读源码钉接线）+ 变异组 <code>prefport</code> 7 条全捕获；文本断言 1855 → 1867（新增 9 条 Android 接线断言，已登记理由）、单测 1198 → 1212、harness 基线 197 → 198。写这组时变异门禁抓到一次<strong>真事故</strong>：漏掉一条「包里只记一项时其余三项保持本机」，前六条变异全绿，直到 PF4 才露馅——门禁发现的不是代码错，是测试自身的空洞。<strong>未做</strong>：完成判据仍不可携带（它还不是数据对象，只是任务描述里的一句话，要能存能判能带得先让它成为独立数据层）、自动同步、页面特征 |
 | 2026-12-14 | <strong>§11.21.8 未做项 ① 的前提：完成判据成了数据对象（能写、能判；「能带」还差一个库）</strong>。总表把「能带」的三样列成偏好、负知识、完成判据；前两样都带过去了，第三样一直没动，因为它<strong>根本不是一个对象</strong>——所谓「判据」就是计划摘要里的一句话，既存不下也判不了。所以这一轮先做前提 <code>core/agent/DoneCriteria.kt</code>：三种写法（<code>出现：X</code> / <code>不出现：X</code> / <code>工具成功：T</code>），只认本回合的观察，不认模型自报；三态（见到 / 没过 / 没法核），<strong>「没核到」既不是「没过」也不是「见到」</strong>——并进没过会冤枉一次真的成功，并进见到就是伪造完成。四个坑都长得像「判对了」：① <strong>只认最后一次 <code>plan_propose</code> 之后的观察</strong>（批准前那几屏属于探查阶段，拿它当证据会让「不出现：请输入支付密码」凭空通过）；② <strong>读屏失败不算空屏</strong>（失败是「我不知道」，不是「屏幕上什么都没有」，当成空屏则一次无障碍没开就让所有否定判据通过）；③ <strong>「出现」闪现过就算见到</strong>（只认最后一屏会报「明明显示过退款成功，却说没过」）；④ <strong>「不出现」看最后一屏</strong>（早先有、最后没有 = 已消失）。接线：<code>plan_propose</code> 增 <code>expect</code>，<strong>有出界/不可撤步骤的计划没写判据就不提交批准</strong>（退回补齐，且必须在挂起之前）；计划卡片批准前就摊开「做完的标准」；回合收尾把结论拼进同一行小票，没写判据时那一行不出现。判据：25 条 <code>DoneCriteriaTest</code> + 12 条 harness（6 端到端 + 6 读源码）+ 变异组 <code>donecriteria</code> 8 条全捕获；文本断言 1867 → 1885、单测 1212 → 1237、harness 基线 198 → 199。写这组时变异门禁抓到一次<strong>测试空洞</strong>：<code>indexOfLast</code> 改 <code>indexOfFirst</code> 全绿——样例里只有一个 <code>plan_propose</code>，两种写法等价；补上「拒一次、改一版再提」才钉住。<strong>未做</strong>：判据仍不可携带（数据层有了，但没有库；键得是任务或 App，而 <code>ui_tree</code> 不返包名，硬按文案建库带过去是一堆无主的句子）、自动同步、页面特征 |
+| 2026-12-14 | <strong>§11.21.8 未做项 ① 兑现：判据库——键不是 App，是任务类</strong>。上一轮把判据做成数据对象，但它跟着计划同生共死。要「带」缺的不是序列化，是<strong>归属</strong>。第一版按「包名 + 页面」归（坑图就这么归），查的时候才发现这条路是死的：坑图在<strong>执行那一刻</strong>记、也在那一刻查，前台就是被操作的 App；判据要<strong>在提计划时</strong>给用户看，那一刻用户正看着北辰的对话页，前台永远是北辰自己（<code>withoutOwner</code> 抹成空串）。硬用 App 键，查到的永远是空表——<strong>代码齐全、一条都不响</strong>，本项目最怕的那种坏法。所以键换成<strong>任务类</strong>（退款 / 付款 / 卸载 / 删除 / 注销 / 外发 / 安装），由计划的动词判出来：跨 App、跨设备都成立，「退款做完是退款成功」不因为换了 App 或换了手机而改。代价是类比「这件事」粗，同类的提示语未必一样，所以库里的话<strong>只当提示、绝不当判据</strong>，边界落在代码结构上——只进 <code>PlanBroker.Plan.hint</code>，不进 <code>expect</code>、不进 <code>ToolResult.data</code>（模型看见会照抄 = 拿上一次的证据宣布这一次完成）、不进 <code>DoneCriteria.judge</code>。三条口径都对着「不报错、结论却错」：<strong>只有全部核过才记</strong>（<code>total &gt; 0 &amp;&amp; met == total</code>，否则把「这次没做成」记成「做完的样子」）、<strong>入库前抹变量</strong>（复用坑图的规则；库跟着备份走，判据里的单号等于一起寄出去）、<strong>提示必须带「不是本次判据」</strong>（否则用户把库里那句当成这次要核的标准，而系统不会核它）。写的时候踩到一个真接口冲突：<code>PitSite.scrub</code> 硬截 24 字（锚点够用），处理判据会把整句剪成半句——<strong>半句判据比没有更误导</strong>，所以长度改成参数（锚点 24 / 判据 60）。携带走备份成员 <code>criteria.json</code>，恢复是合并（次数相加、判据跟新的一边、未来时间夹到现在），与坑图同一条语义。判据：27 条 <code>DoneLibraryTest</code> + 14 条 harness（7 端到端 + 7 读源码）+ 变异组 <code>donelib</code> 10 条全捕获；文本断言 1885 → 1905、单测 1237 → 1264、harness 基线 199 → 200。<strong>未做</strong>：自动同步（仍要手动传文件）、同一 App 内页面特征（要根节点结构指纹）、判据库的界面（攒下的提示看不到全貌、也清不掉） |
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
 | 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />

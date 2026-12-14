@@ -23,6 +23,7 @@ import com.beichen.polaris.core.LLMClient
 import com.beichen.polaris.core.StartupMark
 import com.beichen.polaris.core.ToolApproval
 import com.beichen.polaris.core.ToolRegistry
+import com.beichen.polaris.core.agent.DoneLibrary
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.agent.SubAgentRunner
 import com.beichen.polaris.core.agent.TodoStore
@@ -32,6 +33,7 @@ import com.beichen.polaris.core.terminal.TerminalSessionPool
 import com.beichen.polaris.core.undo.WriteTicket
 import com.beichen.polaris.core.workspace.FileBackupStore
 import com.beichen.polaris.core.workspace.WorkspaceStore
+import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.memory.MemoryForgetTool
 import com.beichen.polaris.memory.MemoryListTool
 import com.beichen.polaris.memory.MemorySearchTool
@@ -233,7 +235,10 @@ object ToolAssembler {
                     val svc = AutomationBridge.service
                     if (!AutomationBridge.isReady() || svc == null) null
                     else withContext(Dispatchers.Main) { svc.getUiTreeSnapshot().json }
-                }
+                },
+                // §11.21.8 ①：上次做这类事，做完时是这样的（按任务类查判据库）。
+                // 查不到返回 null，卡片上就不出现那块——不为了「有这个功能」硬凑一句。
+                suggest = { plan -> DoneLibraryStore.of(deps.app.filesDir).hint(DoneLibrary.tasks(plan)) }
             )
         )
         register(TodoWriteTool(deps.todoStore) { deps.activeConversationId() })

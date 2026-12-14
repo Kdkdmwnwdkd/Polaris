@@ -59,6 +59,7 @@ internal fun PlanCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             PlanExpectBlock(plan.expect) // §11.21.8 ①：批准前就摊开「做完的标准」
+            PlanHistoryBlock(plan.hint) // §11.21.8 ①：上次做这类事的样子（只供参考）
             Spacer(Modifier.height(AgentSpacing.space2))
             Column(
                 Modifier
@@ -97,6 +98,28 @@ internal fun PlanCard(
             }
         }
     }
+}
+
+/**
+ * 「上次做这类事，做完时是这样的」——一行灰字（§11.21.8 ① 的跨设备那一半）。
+ *
+ * 为什么不和「做完的标准」并成一块：两者**性质相反**。上面那块是**本次**的判据，
+ * 回合结束时会拿它逐条核；这一块是**上一次**的记录，只供参考。并在一起，用户会把
+ * 库里那句也当成「这次要核的标准」，而系统根本不会核它——那种落差比不显示更坏。
+ *
+ * 所以：位置在下面、字号更小、颜色更淡，文案里自带「不是本次判据」（文案在
+ * `DoneLibrary.hint` 里拼好，这里不再加工——两处各写一遍，改文案时必有一处漏）。
+ */
+@Composable
+internal fun PlanHistoryBlock(hint: String?) {
+    val text = hint?.trim().orEmpty()
+    if (text.isEmpty()) return
+    Spacer(Modifier.height(AgentSpacing.space2))
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+    )
 }
 
 /**

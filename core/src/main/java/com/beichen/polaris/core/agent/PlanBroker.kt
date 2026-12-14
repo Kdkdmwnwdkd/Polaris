@@ -37,7 +37,17 @@ object PlanBroker {
          * `null` = 这次没写。不用空串表示——空串会渲染成一行空的「做完的标准：」，
          * 看着像系统故障，也让人以为「标准就是空」。
          */
-        val expect: String? = null
+        val expect: String? = null,
+        /**
+         * 「上次做这类事，做完时是这样的」（§11.21.8 ① 的跨设备那一半）。
+         *
+         * **只提示，不参与判定**：它来自 `DoneLibrary`，按任务类归堆，同一类下不同 App
+         * 的提示语未必一样。拿它当判据就是用上一次的证据宣布这一次完成——所以这里的
+         * 字段只往卡片上渲染，绝不回流进 `DoneCriteria`。文案里必须带「不是本次判据」。
+         *
+         * `null` = 没有可提示的（没记过、记的太久、这次判不出任务类）。
+         */
+        val hint: String? = null
     )
 
     sealed interface Decision {
@@ -83,19 +93,22 @@ object PlanBroker {
      *
      * @param summary 一句话说明要做什么（用户扫一眼就知道）
      * @param steps 步骤列表（按执行顺序，动词开头）
+     * @param hint 上次做这类事的样子（只提示，不参与判定，见 [Plan.hint]）
      */
     suspend fun propose(
         summary: String,
         steps: List<String>,
         expect: String? = null,
-        timeoutSec: Int = 300
+        timeoutSec: Int = 300,
+        hint: String? = null
     ): Decision {
         val deferred: CompletableDeferred<Decision>
         val plan = Plan(
             id = "p" + System.currentTimeMillis().toString(36),
             summary = summary,
             steps = steps,
-            expect = expect?.trim()?.ifBlank { null }
+            expect = expect?.trim()?.ifBlank { null },
+            hint = hint?.trim()?.ifBlank { null }
         )
         synchronized(lock) {
             if (current != null) return Decision.Busy

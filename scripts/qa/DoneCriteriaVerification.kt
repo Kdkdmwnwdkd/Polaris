@@ -126,7 +126,9 @@ fun main() {
     // ---- 接线：Android / Compose 层只能读源码 ----
 
     check("D-07 计划工具把 expect 原样交给用户批准（卡片上看得见）") {
-        assertTrue("propose 必须带 expect", planToolSrc.contains("broker.propose(shown, lines, expectRaw"))
+        // 2026-12-14：propose 多了 hint 参数，调用被拆成多行。断言改成「参数按序都在」——
+        // 钉的是「expect 原样交给用户批准」，不是调用写在一行里。
+        assertTrue("propose 必须带 expect", planToolSrc.contains("expectRaw.trim().ifBlank { null }, timeoutSec"))
         assertTrue("解析要用 DoneCriteria", planToolSrc.contains("DoneCriteria.parse(expectRaw)"))
     }
 
@@ -150,7 +152,9 @@ fun main() {
         assertTrue("要读本回合判据", receiptSrc.contains("ActivePlaybook.doneCriteria()"))
         assertTrue("证据取本回合历史", receiptSrc.contains("DoneCriteria.evidence(history)"))
         assertTrue("空时要归 null", receiptSrc.contains(".ifBlank { null }"))
-        assertTrue("不能拼出空段", receiptSrc.contains("listOfNotNull(receipt, verdict)"))
+        // 2026-12-14：judge 的结果从一句变成 Report（要读 met/total 决定记不记），
+        // 但「空的时候不拼」这条没变——钉住那个 joinToString + ifBlank 的组合。
+        assertTrue("不能拼出空段", receiptSrc.contains("listOfNotNull(receipt, report.line())"))
     }
 
     check("D-11 计划卡片在批准前就显示「做完的标准」") {

@@ -95,7 +95,10 @@ has "重来只取本轮：tail 从最后一条用户气泡之后开始" "$VM" "m
 has "流量按本回合工具 id 过滤" "$FACADE" "history.filterIsInstance<ToolMessage>().mapTo(HashSet()) { it.id }"
 has "过滤规则在 RunReceipt（纯函数可测）" "$FACADE" "RunReceipt.traffic("
 has "人已切走时整段 tail 不算（别人的卡与这一回合无关）" "$FACADE" "if (ownerActive()) {"
-has "切走判定接到真实运行态（不是写死的 true）" "$VM" "private val receipt = ReceiptFacade { isOwnerActive() }"
+# 2026-12-14：§11.21.8 ① 给 ReceiptFacade 加了第二个入口（rememberDone），
+# 构造从尾随 lambda 改成了具名参数。断言跟着改成「具名传 ownerActive」——
+# 它要钉的是「人切走时整段 tail 不算」，而不是构造写法长什么样。
+has "切走判定接到真实运行态（不是写死的 true）" "$VM" "ownerActive = { isOwnerActive() }"
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 

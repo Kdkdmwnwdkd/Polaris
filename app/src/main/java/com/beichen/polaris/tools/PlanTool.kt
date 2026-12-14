@@ -46,7 +46,16 @@ class PlanTool(
      * 拿不到（无障碍没开）时退回自报，不因为读不到屏就不让提计划。
      */
     private val screenText: suspend () -> String? = { null },
-    private val timeoutSec: Int = 300
+    private val timeoutSec: Int = 300,
+    /**
+     * 「上次做这类事，做完时是这样的」（§11.21.8 ① 的跨设备那一半）。
+     *
+     * 参数是 `summary + steps` 的原文：由判据库自己判任务类，这里不判断——
+     * 判类词表只有一张，分两处维护迟早走偏（`Effects` / `Rehearsal` 都吃过这个亏）。
+     *
+     * 返回值只进计划卡片，**不进任何判定**：它是提示，不是判据。
+     */
+    private val suggest: (String) -> String? = { null }
 ) : AgentTool {
 
     override val name = "plan_propose"
@@ -145,6 +154,13 @@ class PlanTool(
         }
 
         val shown = listOfNotNull(summary, result.headline()).joinToString("　")
+        // §11.21.8 ①：上次做这类事的样子。放在**批准之前**——用户是拿这一行判断
+        // 「这次要的标准合不合理」的。算不出来就不显示，卡片上不出现空块。
+        // 刻意不写进 ToolResult 的 data：模型看见就会照抄，而那正是「拿上一次的
+        // 证据宣布这一次完成」的入口。
+        val hint = runCatching {
+            suggest(listOf(summary, steps.joinToString("\n") { it.text }).joinToString("\n"))
+        }.getOrNull()
         // §11.21.4：后果预演写进对应步骤行。只查「」里的目标，不查整句——
         // 计划是给人看的人话，「告诉用户退款会扣积分」这种句子提到退款，但不会做退款。
         // 没标「」的步骤不查：没有明确界面目标，后果无从谈起；宁可漏，不可把解释报成动作。
@@ -152,7 +168,9 @@ class PlanTool(
             val note = result.steps.getOrNull(i)?.anchor?.let { Effects.note(Effects.of(it)) }
             if (note == null) line else "$line　$note"
         }
-        val decision = broker.propose(shown, lines, expectRaw.trim().ifBlank { null }, timeoutSec)
+        val decision = broker.propose(
+            shown, lines, expectRaw.trim().ifBlank { null }, timeoutSec, hint
+        )
         return when (decision) {
             is PlanBroker.Decision.Approved -> {
                 // §11.21.1 第二段：批准即上锁。之后计划外的出界动作会被

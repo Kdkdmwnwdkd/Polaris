@@ -15,6 +15,7 @@ import com.beichen.polaris.browser.BrowserHost
 import com.beichen.polaris.mcp.McpHostRuntime
 import com.beichen.polaris.pet.PetConversation
 import com.beichen.polaris.pet.PetState
+import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.CompletionNotifier
@@ -336,6 +337,16 @@ object AppGraph {
                     "PitBook 是「整表读入 + 整表写回」，两个实例时用户点了「忘掉」，下一次记坑" +
                     "会把旧表整份写回——清了没用，且不报错",
                 reset = { PitStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "DoneLibraryStore",
+                packageName = "com.beichen.polaris.pit",
+                link = "判据库（回合收尾记「全核过」的判据，提计划时查提示、备份恢复时合并）。" +
+                    "与 PitStore 同一条：整表读入 + 整表写回，两个实例会互相覆盖——" +
+                    "写点有两个（收尾、恢复），不收敛到一个入口就会丢记录",
+                reset = { DoneLibraryStore.reset() }
             )
         )
         add(
