@@ -1381,10 +1381,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // P1-②：本回合读过私有内容后，外发不再是「同类操作」——三档一律回到「每次问」且不可记忆，
         // 连 AUTO 的会话白名单也不放行（沿革与组集合见 ApprovalScope）。
         val egressNow = ApprovalScope.isEgressTurn(toolName, egressGuard.taintedNow)
-        // 高危判定与 egress 判定必须同源：`of()` 拿到同一个 dangerWord，才返回不可记忆的 grant。
+        // 高危/egress 同源；再按当前 App 绑定界面授权——「在购物 App 点过允许」不该让银行 App 免问（§11.17.3）。
         val grant = ApprovalScope.effectiveGrant(toolName, args, egressGuard.taintedNow, dangerousUi = dangerWord != null)
-        // W-RT3：档位判定统一走 ApprovalTier（逐步确认连白名单也失效；完全放权只留不可记忆的）。
-        // 传**归组键**而非 grant.key——shell 的 key 带命令前缀，拿 key 比永远不等；egressNow 时绕过全部免打扰。
+            .let { g -> ApprovalScope.scopeToApp(g, PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName), DeviceContextStore.foregroundLabelFresh()) }
+        // W-RT3：档位判定统一走 ApprovalTier；传归组键而非 grant.key（shell 的 key 带前缀，比永远不等）。
         // §11.21.3 ④：上次撤销没成功、且这次改的就是那个文件——哪怕本档静默放行，也退回「事前问」一次。
         val undoNote = chatUndo.askNote(toolName, args["path"]?.primOrNull()?.contentOrNull)
         if (!egressNow && undoNote == null &&

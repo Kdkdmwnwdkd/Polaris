@@ -19,6 +19,7 @@
  * 运行：scripts/qa/run-r08-verification.sh
  */
 
+import com.beichen.polaris.core.agent.ApprovalGrant
 import com.beichen.polaris.core.agent.ApprovalGrouping
 import com.beichen.polaris.core.agent.ApprovalScope
 import com.beichen.polaris.core.agent.ShellCommandRules
@@ -370,6 +371,67 @@ fun testMcpNeverMemorized() {
     }
 }
 
+/* --------------------- H. 界面授权绑定当前 App（2026-12-14） --------------------- */
+
+fun testUiScopedToApp() {
+    println("[H] 界面授权按当前 App 绑定")
+
+    val tap = ApprovalScope.of("ui_tap", JsonObject(emptyMap()))
+
+    check("H1 微信里勾过「不再询问界面点击」，淘宝仍要问") {
+        val wechat = ApprovalScope.scopeToApp(tap, "com.tencent.mm", "微信")
+        val taobao = ApprovalScope.scopeToApp(tap, "com.taobao.taobao", "淘宝")
+        expect(wechat.key == "ui_action@com.tencent.mm") { "键没有带上应用：${wechat.key}" }
+        expect(!ApprovalScope.allows(taobao, setOf(wechat.key))) { "跨 App 沿用了授权" }
+        expect(ApprovalScope.allows(wechat, setOf(wechat.key))) { "同一个 App 内不该重问" }
+    }
+
+    check("H2 弹窗文案写明清的是哪个应用") {
+        val g = ApprovalScope.scopeToApp(tap, "com.tencent.mm", "微信")
+        expect(g.memoLabel.startsWith("本次会话不再询问「微信」里的")) { "文案没写应用：${g.memoLabel}" }
+        expect(g.label.startsWith("「微信」里的")) { "label 没写应用：${g.label}" }
+    }
+
+    check("H3 读屏与截图同样按 App 分开") {
+        val a = ApprovalScope.scopeToApp(ApprovalScope.of("ui_tree", JsonObject(emptyMap())), "com.a.app", "A")
+        val b = ApprovalScope.scopeToApp(ApprovalScope.of("ui_tree", JsonObject(emptyMap())), "com.b.app", "B")
+        expect(a.key != b.key) { "读屏授权跨 App 共用：${a.key} / ${b.key}" }
+        val sa = ApprovalScope.scopeToApp(ApprovalScope.of("ui_screenshot", JsonObject(emptyMap())), "com.a.app", "A")
+        val sb = ApprovalScope.scopeToApp(ApprovalScope.of("ui_screenshot", JsonObject(emptyMap())), "com.b.app", "B")
+        expect(sa.key != sb.key) { "截图授权跨 App 共用：${sa.key} / ${sb.key}" }
+    }
+
+    check("H4 包名为空或脏值退回旧键，不把脏串拼进白名单") {
+        expect(ApprovalScope.scopeToApp(tap, "", "微信").key == ApprovalGrouping.GROUP_UI_ACTION) { "空包名应退回" }
+        expect(ApprovalScope.scopeToApp(tap, "com/x", "微信").key == ApprovalGrouping.GROUP_UI_ACTION) { "斜杠应退回" }
+        expect(ApprovalScope.scopeToApp(tap, "android", "微信").key == ApprovalGrouping.GROUP_UI_ACTION) { "无点应退回" }
+    }
+
+    check("H5 非界面组不受当前 App 影响") {
+        val shell = ApprovalScope.of("shell_run", argsOf("npm install"))
+        val scoped = ApprovalScope.scopeToApp(shell, "com.tencent.mm", "微信")
+        eq(scoped.key, shell.key, "shell 的键")
+        val write = ApprovalScope.of("write_file", JsonObject(emptyMap()))
+        eq(ApprovalScope.scopeToApp(write, "com.tencent.mm", "微信").key, write.key, "写文件的键")
+    }
+
+    check("H6 不可记忆档与高危档不因绑定变成可记忆") {
+        val unmem = ApprovalGrant(ApprovalGrouping.GROUP_UI_ACTION, "界面点击与输入", memorizable = false)
+        expect(ApprovalScope.scopeToApp(unmem, "com.tencent.mm", "微信") == unmem) { "不可记忆档被改动了" }
+        val danger = ApprovalScope.of("ui_tap", JsonObject(emptyMap()), dangerousUi = true)
+        val out = ApprovalScope.scopeToApp(danger, "com.tencent.mm", "微信")
+        expect(!out.memorizable) { "高危档被绑定成了可记忆" }
+        eq(out.key, ApprovalGrouping.GROUP_UI_DESTRUCTIVE, "高危档键")
+    }
+
+    check("H7 已绑定的键不会二次拼接，应用名缺省用包名") {
+        val once = ApprovalScope.scopeToApp(tap, "com.tencent.mm", "微信")
+        eq(ApprovalScope.scopeToApp(once, "com.other.app", "另一个").key, once.key, "二次绑定")
+        val noLabel = ApprovalScope.scopeToApp(tap, "com.tencent.mm", "")
+        expect(noLabel.label.startsWith("「com.tencent.mm」里的")) { "缺省应用名没用包名：${noLabel.label}" }
+    }
+}
+
 /* --------------------------------- 主流程 --------------------------------- */
 
 fun main() {
@@ -380,6 +442,7 @@ fun main() {
     testWrappedBypass()
     testElevatedAndNetwork()
     testMcpNeverMemorized()
+    testUiScopedToApp()
     println()
     println("$passed 通过 / ${failures.size} 失败")
     if (failures.isNotEmpty()) {

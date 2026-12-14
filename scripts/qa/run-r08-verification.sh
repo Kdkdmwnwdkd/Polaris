@@ -148,6 +148,14 @@ else
   g_bad "G5 勾选框没有跟随 memorizable"
 fi
 
+# G6：界面授权必须绑到当前 App（2026-12-14）。只算键不绑 App，购物 App 里点过允许
+# 会让银行 App 的点击也免问；只改文案不换键同样无效。三道都在同一处调用里。
+if grep -q 'ApprovalScope.scopeToApp' "$VM" && grep -q 'DeviceContextStore.foregroundPackageFresh()' "$VM" && grep -q 'DeviceContextStore.foregroundLabelFresh()' "$VM"; then
+  g_good "G6 界面授权按当前 App 绑定（带应用名）"
+else
+  g_bad "G6 ChatViewModel 没有把界面授权绑到当前 App"
+fi
+
 # ── 反向验证（可选，会改源码） ─────────────────────────────────────────────
 if [ "${AK_ALLOW_SOURCE_MUTATION:-}" = "1" ]; then
   echo ""

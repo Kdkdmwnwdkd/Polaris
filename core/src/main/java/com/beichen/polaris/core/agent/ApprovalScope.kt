@@ -286,6 +286,59 @@ object ApprovalScope {
         )
     }
 
+    /**
+     * 勾「本次会话不再询问」时，哪些组必须**绑到当前 App**上。
+     *
+     * ## 修的是什么
+     *
+     * 「界面点击与输入」按组记时，用户在某购物 App 里为了继续任务勾过一次，切到银行/支付
+     * App 后同一组仍然免问——而弹窗承诺的只是「不再询问同类操作」。同类不等于同一个 App：
+     * 在 A 里同意点「确认」不等于同意在 B 里点「确认」。DSH-Go 的做法是「同一 App × 同类
+     * 动作」（§11.17.3），我们的键只差这一个维度。
+     *
+     * 读屏与截图同理：同意读某个 App 的屏幕文字，不代表允许读另一个 App 的屏幕文字。
+     * 高危档（转账/付款）本来就不可记忆，不在表里也不需要表。
+     */
+    private val UI_SCOPED_GROUPS = setOf(
+        ApprovalGrouping.GROUP_UI_ACTION,
+        ApprovalGrouping.GROUP_UI_READ,
+        ApprovalGrouping.GROUP_UI_SCREENSHOT,
+    )
+
+    /**
+     * 包名形状（与 `PitSite.isPackage` 同一口径，但不依赖 pit 包）。
+     * 包名来自窗口事件，脏值是可能的（类名、空白、换行）；不合法就退回不带 App 的旧键。
+     */
+    private const val MAX_PACKAGE = 128
+    private val PACKAGE = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$""")
+
+    /**
+     * 给界面类授权**绑上当前 App**：键变 `ui_action@com.tencent.mm`，文案写明是哪个应用。
+     *
+     * 三条边界各对一种「不报错、只是授权范围悄悄变大」：
+     *  - 只绑界面类三组：shell / 文件 / 网络等键的描述里本来就没有 App 维度（文件路径、
+     *    域名、命令本身才是范围），硬绑当前前台反而会让同一个 `npm install` 换个 App 就重问；
+     *  - 不可记忆档原样返回：它本来就不会进白名单，改键只让日志难读；
+     *  - 包名不合法/为空就退回旧键：宁可没有 App 维度，也不要把脏串拼进白名单键。
+     *
+     * 调用方负责先把自家包名抹掉（`PitSite.withoutOwner`）——前台是北辰自己时
+     * 「北辰里的界面点击」与用户的 App 无关。
+     */
+    fun scopeToApp(grant: ApprovalGrant, pkg: String, appLabel: String = ""): ApprovalGrant {
+        if (!grant.memorizable) return grant
+        if (grant.key !in UI_SCOPED_GROUPS) return grant
+        val p = pkg.trim()
+        if (p.isEmpty() || p.length > MAX_PACKAGE || !PACKAGE.matches(p)) return grant
+        val name = appLabel.trim().ifEmpty { p }
+        val body = if (grant.key == ApprovalGrouping.GROUP_UI_READ) "屏幕文字读取"
+            else ApprovalGrouping.labelOf(grant.key)
+        return grant.copy(
+            key = "${grant.key}@$p",
+            label = "「$name」里的$body",
+            memorizable = true
+        )
+    }
+
     /** 一次 granting 是否命中已有的会话白名单。不可记忆的档**永远不命中**（防御旧数据/别处写入）。 */
     fun allows(grant: ApprovalGrant, sessionAllowed: Set<String>): Boolean =
         grant.memorizable && grant.key in sessionAllowed

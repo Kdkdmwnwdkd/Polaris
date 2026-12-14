@@ -72,6 +72,7 @@ GROUPS = {
             "core/src/test/java/com/beichen/polaris/core/agent/ShellCommandRulesTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/ApprovalTierTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/EgressDowngradeTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/ApprovalAppScopeTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/EgressGuardTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/ToolGuardChainTest.kt",
             "core/src/test/java/com/beichen/polaris/core/tool/ToolCatalogTest.kt",
@@ -79,6 +80,7 @@ GROUPS = {
         "classes": [
             "com.beichen.polaris.core.agent.ShellCommandRulesTest",
             "com.beichen.polaris.core.agent.ApprovalTierTest",
+            "com.beichen.polaris.core.agent.ApprovalAppScopeTest",
             "com.beichen.polaris.core.agent.EgressDowngradeTest",
             "com.beichen.polaris.core.agent.EgressGuardTest",
             "com.beichen.polaris.core.agent.ToolGuardChainTest",
@@ -4198,6 +4200,63 @@ MUTATIONS = [
         persist()""",
         "new": """        synchronized(lock) { notes.clear() }""",
         "expect": ["清空之后文件里也空"],
+    },
+    {
+        # 只改文案不改键：弹窗写着「微信里的界面点击」，白名单里存的仍是全局组键——
+        # 用户以为只放了这个 App，实际换到银行 App 也免问。
+        "id": "AS1 界面授权只改文案不换键",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
+        "old": '            key = "${grant.key}@$p",',
+        "new": "            key = grant.key,",
+        "expect": ["换一个应用不命中"],
+    },
+    {
+        # 所有组都绑当前 App：同一个 npm install 换个 App 就要重问，审批被无谓拆碎。
+        "id": "AS2 所有审批组都绑当前 App",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
+        "old": "        if (grant.key !in UI_SCOPED_GROUPS) return grant",
+        "new": "        if (false) return grant",
+        "expect": ["非界面组不受应用影响"],
+    },
+    {
+        # 脏包名也往白名单键里拼：窗口事件给类名时键被撑坏，授权记录读不懂也对不上。
+        "id": "AS3 脏包名也绑定",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
+        "old": "        if (p.isEmpty() || p.length > MAX_PACKAGE || !PACKAGE.matches(p)) return grant",
+        "new": "        if (false) return grant",
+        "expect": ["脏包名不绑定"],
+    },
+    {
+        # 不可记忆档也被改写：本来不该进白名单的授权被改了文案/键，日志里看不出它其实每次都问。
+        "id": "AS4 不可记忆档也被绑定",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
+        "old": "        if (!grant.memorizable) return grant\n        if (grant.key !in UI_SCOPED_GROUPS) return grant",
+        "new": "        if (false) return grant\n        if (grant.key !in UI_SCOPED_GROUPS) return grant",
+        "expect": ["不可记忆档原样返回"],
+    },
+    {
+        # 弹窗文案不写应用名：用户只能勾一个看起来全局的「不再询问」，不知道同意的是哪个 App。
+        "id": "AS5 文案不写应用名",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
+        "old": '            label = "「$name」里的$body",',
+        "new": "            label = body,",
+        "expect": ["界面点击按当前应用绑定键"],
+    },
+    {
+        # 没有应用名时回退成空串：文案变成「「」里的界面点击」，看起来像坏了。
+        "id": "AS6 应用名缺省不回退包名",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
+        "old": "        val name = appLabel.trim().ifEmpty { p }",
+        "new": "        val name = appLabel.trim()",
+        "expect": ["应用名缺省时用包名"],
+    },
+    {
+        # 绑上 App 之后反而不可记忆：勾选框永远禁用，功能等于没做。
+        "id": "AS7 绑定后忘了保持可记忆",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
+        "old": "            label = \"「$name」里的$body\",\n            memorizable = true",
+        "new": "            label = \"「$name」里的$body\",\n            memorizable = false",
+        "expect": ["界面点击按当前应用绑定键"],
     },
 ]
 
