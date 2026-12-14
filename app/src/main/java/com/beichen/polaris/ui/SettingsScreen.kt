@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Mic
@@ -700,6 +701,14 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Folder,
                     title = "恢复备份",
                     onClick = { confirmRestore = true }
+                )
+                // 自动备份（§11.21.8 ①）：与上面两项并排——三行回答同一个问题「数据怎么不丢」，
+                // 只是这一行不需要用户记得。开关与目录在这一页里，状态也在（见 AutoBackupScreen）。
+                AkListItem(
+                    icon = Icons.Outlined.CloudUpload,
+                    title = "自动备份",
+                    description = "选一个目录，退后台时自动留一份",
+                    onClick = { onNavigate(AppDest.AUTO_BACKUP) }
                 )
             }
 

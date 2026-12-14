@@ -371,6 +371,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.DoneDigestTest"],
     },
+    # 自动备份（§11.21.8 ① 的最后一格，2026-12-14）。零 Android 组：AutoBackup 只依赖
+    # java.time 与序列化注解，编译闭包就两个文件——谁把 Context 塞进规则层，这里先编译失败。
+    # 这一组守的坏法全是「备份看着一直在跑，换机那天才发现没有」。
+    "autobackup": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+            "core/src/test/java/com/beichen/polaris/core/backup/AutoBackupTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.backup.AutoBackupTest"],
+    },
     # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
     # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
     # 与审批/存储无关，单独成组每条变异不到两秒。
@@ -3006,6 +3016,106 @@ MUTATIONS = [
         "old": "    fun staleText(age: String): String = \"$age，太旧了不再提示\"",
         "new": "    fun staleText(age: String): String = \"$age，太旧了\"",
         "expect": ["过期说明要带多久以前"],
+    },
+    # ---- 自动备份（§11.21.8 ①）--------------------------------------------------------
+    {
+        # 没选目录也写：decide 放行后 Runner 才去解析 URI，崩在别的层，而这一层看不出。
+        "id": "AB1 没选目录也放行",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "        if (state.treeUri.isNullOrBlank()) return Decision.Skip(\"没选目录\")",
+        "new": "        if (false) return Decision.Skip(\"没选目录\")",
+        "expect": ["没选目录就不写"],
+    },
+    {
+        # 关掉也写：用户点了关，云盘里还在每天多一份——他会以为开关是坏的。
+        "id": "AB2 关掉也写",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "        if (!state.enabled && !force) return Decision.Skip(\"没开\")",
+        "new": "        if (false) return Decision.Skip(\"没开\")",
+        "expect": ["关着就不写"],
+    },
+    {
+        # 数据没变也写：切十次后台，目录里多十份一模一样的 25MB。
+        "id": "AB3 没新数据也写",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "            if (unchanged) return Decision.Skip(\"没有新数据\")",
+        "new": "            if (false) return Decision.Skip(\"没有新数据\")",
+        "expect": ["没有新数据不写"],
+    },
+    {
+        # 关键回归：把「上次失败」也当成「没新数据」，一次失败之后永不重试。
+        "id": "AB4 失败后不再重试",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "            val unchanged = stamp == state.lastStamp && state.lastError == null",
+        "new": "            val unchanged = stamp == state.lastStamp",
+        "expect": ["上次失败时数据没变也要重试"],
+    },
+    {
+        # 失败后沿用 6 小时间隔：用户修好目录，半天看不到恢复，只会认为功能坏了。
+        "id": "AB5 失败后用成功间隔",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "            val interval = if (state.lastError != null) RETRY_INTERVAL_MS else MIN_INTERVAL_MS",
+        "new": "            val interval = MIN_INTERVAL_MS",
+        "expect": ["失败后重试窗口是三十分钟不是六小时"],
+    },
+    {
+        # 保留份数下界写错：max = 0 时删光全部备份，且当下不报错。
+        "id": "AB6 可能删光",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "        val keep = mine.sortedByDescending { it.second }.take(max.coerceAtLeast(1))",
+        "new": "        val keep = mine.sortedByDescending { it.second }.take(max)",
+        "expect": ["清理至少留一份"],
+    },
+    {
+        # 不认识的文件也当自己的：清理会把用户放进目录的发票、手动备份一起删掉。
+        "id": "AB7 认别人为自己的",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "        val m = NAME.matchEntire(name) ?: return null",
+        "new": "        val m = NAME.matchEntire(name) ?: return 0L",
+        "expect": ["不认别人的文件名"],
+    },
+    {
+        # 排序反了：删掉刚写的那份，留下更早的——用户恢复出来是旧数据。
+        "id": "AB8 清理删错方向",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "        val keep = mine.sortedByDescending { it.second }.take(max.coerceAtLeast(1))",
+        "new": "        val keep = mine.sortedBy { it.second }.take(max.coerceAtLeast(1))",
+        "expect": ["按文件名里的时间排而不是修改时间"],
+    },
+    {
+        # 固定文件名：某次写到一半被杀，唯一一份就是坏的；换机那天才发现。
+        "id": "AB9 固定文件名会覆盖",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "        PREFIX + Instant.ofEpochMilli(at).atZone(zone).format(STAMP) + \".zip\"",
+        "new": "        PREFIX + \"latest.zip\"",
+        "expect": ["文件名带时间戳且能解析回来"],
+    },
+    {
+        # 太久没成功不提：用户看到「上次备份：20 天前」以为只是没到时间。
+        "id": "AB10 太久没成功不提醒",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "        val prefix = if (stale(state, now)) \"上次自动备份：$age（太久了，检查目录还在不在）\"",
+        "new": "        val prefix = if (false) \"上次自动备份：$age（太久了，检查目录还在不在）\"",
+        "expect": ["太久没成功要说重话"],
+    },
+    {
+        # 失败全归「未知」：权限丢了和空间不足的下一步完全不同，都说成一句等于没说。
+        "id": "AB11 失败不分类",
+        "group": "autobackup",
+        "file": "core/src/main/java/com/beichen/polaris/core/backup/AutoBackup.kt",
+        "old": "            \"enospc\" in text || \"no space\" in text || \"空间\" in text -> Failure.NO_SPACE",
+        "new": "            false -> Failure.NO_SPACE",
+        "expect": ["失败原因分类给的是下一步"],
     },
     # ---- 偏好跨设备（§11.21.8 ①）---------------------------------------------------
     {

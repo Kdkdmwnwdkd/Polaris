@@ -2,6 +2,7 @@ package com.beichen.polaris.ui
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdsClick
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Build
@@ -78,6 +79,13 @@ enum class AppDest(
      * 内部词，用户不知道什么叫判据。
      */
     DONE_LIBRARY("done-library", "做完的样子", "做完的样子", Icons.Outlined.TaskAlt),
+    /**
+     * 自动备份（§11.21.8 ① 的最后一格）：选一个目录，退后台时自动写一份。
+     *
+     * 与「导出备份」是互补关系：那个要用户想起来点一次，这个不需要他记得。
+     * 也正因为不需要他记得，失败必须在这一页看得见——见 AutoBackupScreen 类注释。
+     */
+    AUTO_BACKUP("auto-backup", "自动备份", "自动备份", Icons.Outlined.CloudUpload),
     PROMPTS("prompts", "提示词库", "提示词库", Icons.Outlined.AutoAwesome),
     BOOKMARKS("bookmarks", "收藏", "收藏", Icons.Outlined.Bookmark),
     /** W-69：全部对话——抽屉只留最近 8 条，旧的按标题找不到了，补一个完整列表页。 */

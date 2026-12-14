@@ -64,7 +64,10 @@ echo ""
 echo "[B] 顺序是数据，且关键约束成立"
 
 steps=$(awk '/enum class Step/,/^    }/' "$BOOT" | grep -oE '^        [A-Z_]{3,}' | tr -d ' ')
-expected="CRASH_LOGGER LOGGER NATIVE_CRASH_MEMORY CRASH_REPORT SHIZUKU ADB TRACE RUNTIME LEASE DEVICE_PROBE"
+# 2026-12-14：AUTO_BACKUP 插在 LEASE 之后、DEVICE_PROBE 之前。
+# 它只注册「切后台」钩子，与 runtime 无关；但失败要留痕，所以在 LOGGER 之后。
+# 排在 DEVICE_PROBE 之前是必须的：后者要起 EGL 上下文，是最慢的一步。
+expected="CRASH_LOGGER LOGGER NATIVE_CRASH_MEMORY CRASH_REPORT SHIZUKU ADB TRACE RUNTIME LEASE AUTO_BACKUP DEVICE_PROBE"
 actual=$(echo "$steps" | tr '\n' ' ' | sed 's/ $//')
 if [ "$actual" = "$expected" ]; then
   good "B1 步骤序列与冻结顺序一致（$(echo "$steps" | wc -l | tr -d ' ') 步）"

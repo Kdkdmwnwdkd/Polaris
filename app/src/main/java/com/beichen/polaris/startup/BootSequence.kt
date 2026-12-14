@@ -2,6 +2,7 @@ package com.beichen.polaris.startup
 
 import android.app.Application
 import com.beichen.polaris.automation.adb.AdbSession
+import com.beichen.polaris.backup.AutoBackupRunner
 import com.beichen.polaris.automation.shizuku.ShizukuShell
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.AppScope
@@ -40,6 +41,7 @@ import java.io.File
  * | `TRACE` | 与 logger 同目录，必须在 `LOGGER` 之后 |
  * | `RUNTIME` | 启动即写日志，必须在 `LOGGER` 之后 |
  * | `LEASE` | 回收的是 runtime 注册的资源，必须在 `RUNTIME` 之后 |
+ * | `AUTO_BACKUP` | 只注册「切后台」钩子，但它失败要留痕，所以在 `LOGGER` 之后 |
  * | `DEVICE_PROBE` | 最后，且必须异步——它要起 EGL 上下文，同步会拖慢冷启动 |
  *
  * ## 失败语义
@@ -65,6 +67,7 @@ object BootSequence {
         TRACE("机器可读流水"),
         RUNTIME("运行层"),
         LEASE("租约回收节拍"),
+        AUTO_BACKUP("自动备份钩子"),
         DEVICE_PROBE("设备画像"),
     }
 
@@ -123,6 +126,10 @@ object BootSequence {
             Step.RUNTIME -> LocalLlmRuntime.init(app)
 
             // 显式传 AppScope.app：这个节拍器活到进程结束，不该跟着某个实例走。
+            // §11.21.8 ①：自动备份挂到「切到后台」。这里只注册钩子（判定与写入在
+            // AutoBackupRunner 里，有自己的开关与间隔），失败也不挡启动。
+            Step.AUTO_BACKUP -> AutoBackupRunner.install(app)
+
             Step.LEASE -> LeaseRegistry.start(AppScope.app)
 
             Step.DEVICE_PROBE -> Thread {

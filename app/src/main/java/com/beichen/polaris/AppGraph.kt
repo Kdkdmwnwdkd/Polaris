@@ -15,6 +15,7 @@ import com.beichen.polaris.browser.BrowserHost
 import com.beichen.polaris.mcp.McpHostRuntime
 import com.beichen.polaris.pet.PetConversation
 import com.beichen.polaris.pet.PetState
+import com.beichen.polaris.backup.AutoBackupStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
@@ -337,6 +338,16 @@ object AppGraph {
                     "PitBook 是「整表读入 + 整表写回」，两个实例时用户点了「忘掉」，下一次记坑" +
                     "会把旧表整份写回——清了没用，且不报错",
                 reset = { PitStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "AutoBackupStore",
+                packageName = "com.beichen.polaris.backup",
+                link = "自动备份的策略与结果（开关 / 目录 / 上次成功 / 上次失败）。" +
+                    "缓存按 filesDir 存一份，写回走 AtomicJsonFile——" +
+                    "「上次成功时间」被写坏会让界面说三个月前，而实际刚备份过",
+                reset = { AutoBackupStore.reset() }
             )
         )
         add(

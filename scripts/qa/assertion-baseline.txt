@@ -253,7 +253,16 @@ text scripts/qa/DoneLibraryVerification.kt 20
 #   DoneLibraryScreen / AppDest / SettingsScreen 依赖 Compose，编不进 kotlinc 门禁——
 #   与 DoneCriteriaVerification 同一个理由，不是拿文本冒充行为。
 text scripts/qa/DoneLibraryUiVerification.kt 21
-text __TOTAL__ 1926
+# 2026-12-14：1926 → 1953，新增 AutoBackupVerification.kt 26 条（§11.21.8 ① 的最后一格）。
+#   12 条端到端走被测函数（没目录 / 关掉 / 没新数据 / 失败后重试 / 失败间隔 / force /
+#   文件名 / 只删自己的 / 至少留一份 / 按名排序 / 四态文案 / 太久没成功 / 失败分类），
+#   15 条读源码钉 Android 侧接线：先记尝试再写、失败落盘、写前查持久授权、
+#   备份内容只有一处定义（Runner 不许自己拼包）、启动装钩子、关掉不删文件、
+#   入口与路由、页面说清「不联网 / 不含 API Key / 关掉不等于删」。
+#   AutoBackupRunner / AutoBackupScreen 依赖 Android 与 Compose，编不进 kotlinc 门禁——
+#   与 DoneCriteriaVerification 同一个理由，不是拿文本冒充行为。
+text scripts/qa/AutoBackupVerification.kt 26
+text __TOTAL__ 1952
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

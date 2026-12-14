@@ -16,7 +16,9 @@ import com.beichen.polaris.memory.MemoryStore
 import com.beichen.polaris.core.PromptItem
 import com.beichen.polaris.core.PromptStore
 import com.beichen.polaris.core.llm.KeyPoolStore
+import com.beichen.polaris.backup.AutoBackupSource
 import com.beichen.polaris.core.agent.DoneNote
+import com.beichen.polaris.core.backup.AutoBackup
 import com.beichen.polaris.core.pit.Pit
 import com.beichen.polaris.core.pit.PitPortability
 import com.beichen.polaris.core.settings.PreferencePortability
@@ -87,6 +89,31 @@ internal class BackupUseCase(
     /** 与 store 落盘同配置：ignoreUnknownKeys 容忍跨版本字段增减（老备份件缺新成员）。 */
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * 自动备份（§11.21.8 ①）要的两样东西在这里装上：整包与数据指纹。
+     *
+     * 为什么由这里提供而不是让 Runner 自己拼：**备份内容只能有一处定义**。Runner 再拼一份，
+     * 某天加个新成员只加在一处，就会出现「自动备份恢复出来少东西」——用户不会对比两个包，
+     * 他只在换机那天发现少了一样。指纹也一样：判定「有没有改动」用的尺度必须与
+     * 「打包用的快照」同源，否则会出现「判成改了、打出来却一样」的空转。
+     *
+     * ViewModel 重建会覆盖这两个 lambda，旧实例随之可回收（lambda 是唯一的强引用）。
+     */
+    init {
+        AutoBackupSource.compose = { composeBytes().bytes }
+        AutoBackupSource.stamp = {
+            val convs = conversations.snapshot()
+            AutoBackup.stamp(
+                conversations = convs.size,
+                newestUpdateSum = convs.sumOf { it.updatedAt },
+                memories = memories.snapshot().size,
+                prompts = prompts.list().size,
+                pits = PitStore.of(app.filesDir).snapshot().size,
+                criteria = DoneLibraryStore.of(app.filesDir).snapshot().size,
+            )
+        }
+    }
+
     fun consume() {
         _state.value = BackupUiState.Idle
     }
@@ -101,92 +128,11 @@ internal class BackupUseCase(
         _state.value = BackupUiState.Working(exporting = true)
         scope.launch(Dispatchers.IO) {
             val result = runCatching {
-                val convs = conversations.snapshot()
-                val mems = memories.snapshot()
-                // §11.21.8：坑图跟着走，但只带能跨设备成立的条目——坐标锚点
-                // 换块屏幕就指到别处，带过去比不带更坏（见 PitPortability 类注释）
-                val carried = PitPortability.portable(
-                    PitStore.of(app.filesDir).snapshot(),
-                    System.currentTimeMillis()
-                )
-                // hotfix28：提示词库快照（导出/恢复对称；内置项随 mergeWithBuiltins 补种）
-                val promptItems = prompts.list()
-                val gh = config.loadGithubConfig()
-                val backup = ConfigBackup(
-                    // 审计 F6：密钥不进备份包，与 W-47 的 PAT 同一个理由（见类注释①②）
-                    profilesJson = BackupRedaction.redactProfiles(json.encodeToString(config.loadProfiles())),
-                    activeProfileId = config.loadActiveId(),
-                    favoriteModels = config.loadFavoriteModels(),
-                    mediaKeys = BackupRedaction.redactMediaKeys(config.loadAllMediaKeys()),
-                    githubOwner = gh?.owner,
-                    githubRepo = gh?.repo,
-                    // W-47：**不把 PAT 写进备份包**，理由见类注释①
-                    githubPat = null,
-                    githubWorkflow = gh?.workflow
-                )
-                // §11.21.8 ①：偏好跟着走。只带与设备无关的取向——背景图是 SAF 授权、
-                // SSH 是「这台机器怎么连」，换台机器都不成立（见 PreferencePortability 类注释）。
-                // 档位读**原始字符串**，空串（从没设过）必须落成 null：写空串进包，
-                // 恢复侧 normalize("") 会退成 STANDARD，等于替用户「明确选了一次智能审核」。
-                // §11.21.8 ①：判据库跟着走。它存的是一句句「做完的样子」，没有坐标、
-                // 没有路径，跨设备天然成立；入库前已经抹掉订单号一类的变量（见 DoneLibrary）。
-                val doneNotes = DoneLibraryStore.of(app.filesDir).snapshot()
-                val prefs = PreferencePortability.Carried(
-                    planMode = config.isPlanModeEnabled(),
-                    completionNotify = config.isCompletionNotifyEnabled(),
-                    autoResume = config.isAutoResumeEnabled(),
-                    approvalTier = config.approvalTier().ifBlank { null }
-                )
-                val manifest = BackupManifest(
-                    version = BackupArchive.VERSION,
-                    createdAt = System.currentTimeMillis(),
-                    conversationCount = convs.size,
-                    memoryCount = mems.size,
-                    hasConfig = true,
-                    // hotfix28：提示词库挂挡（真机反馈漏备份项）
-                    promptCount = promptItems.size,
-                    hasPrompts = true,
-                    // §11.21.8：坑图（导出侧已剔除坐标类，条数是剔除后的）
-                    pitCount = carried.items.size,
-                    hasPits = true,
-                    // §11.21.8 ①：偏好（成员里可能一项都没记，那也是合法的「从没设过」）
-                    hasPreferences = true,
-                    // §11.21.8 ①：判据库（恢复侧是合并，不是覆盖）
-                    criteriaCount = doneNotes.size,
-                    hasCriteria = true
-                )
-                val bytes = BackupArchive.create(
-                    manifest,
-                    json.encodeToString(convs),
-                    json.encodeToString(mems),
-                    json.encodeToString(backup),
-                    json.encodeToString(promptItems),
-                    // W-26：备用 Key 池一并备份（槽位与名字保留，Key 脱敏）
-                    BackupRedaction.redactKeyPool(keyPool.exportAll()),
-                    // §11.21.8：坑图（已剔除坐标类；恢复侧是合并，不是覆盖）
-                    json.encodeToString(carried.items),
-                    // §11.21.8 ①：偏好（逐项恢复，包里没记的项不动）
-                    json.encodeToString(prefs),
-                    // §11.21.8 ①：判据库（合并：同任务类次数相加，判据跟新的一边）
-                    json.encodeToString(doneNotes)
-                )
+                val composed = composeBytes()
                 val out = app.contentResolver.openOutputStream(uri)
                     ?: error("无法写入所选位置（可能已被移除）")
-                out.use { it.write(bytes) }
-                "已导出 ${convs.size} 个会话、${mems.size} 条记忆、${promptItems.size} 条提示词" +
-                    // 一条坑都没有时不提这一项：新装用户看到「0 条踩坑记录」只会以为出了错。
-                    (if (carried.items.isNotEmpty() || carried.dropped > 0) {
-                        "、${carried.items.size} 条踩坑记录" +
-                            // 被剔除的条数要说出来：用户看到「23 条」而页面上有 30 条，
-                            // 不解释就成了「导出漏了」。理由（坐标只在本机成立）放在文档里。
-                            (if (carried.dropped > 0) "（${carried.dropped} 条只在本机成立，没带走）" else "")
-                    } else "") +
-                    // §11.21.8 ①：把**不带的东西**也说出来。用户换机恢复后找不到背景图、
-                    // SSH 连不上，第一反应是「备份坏了」；一句「属于这台设备」把「坏了」
-                    // 变成「本来就不带」。反面教材是 W-47 之前那句与实现相反的文案。
-                    // §11.21.8 ①：一条判据都没有时不提这一项（与坑图同一条：0 条看着像出错）。
-                    (if (doneNotes.isNotEmpty()) "、${doneNotes.size} 类任务的判据" else "") +
-                    "（API Key 不随备份导出，恢复后需重新填写；${PreferencePortability.EXCLUDED_NOTE}）"
+                out.use { it.write(composed.bytes) }
+                composed.receipt
             }
             _state.value = result.fold(
                 onSuccess = { BackupUiState.Done(it) },
@@ -194,6 +140,104 @@ internal class BackupUseCase(
             )
         }
     }
+
+    /** 组装结果：字节 + 一句回执。自动备份只用字节，手动导出还要回执。 */
+    internal data class Composed(val bytes: ByteArray, val receipt: String)
+
+    /**
+     * 组装一份完整备份。
+     *
+     * **手动导出与自动备份必须走同一处**。两处各写一遍，某天加了新成员（比如判据库）
+     * 只加在一处，就会出现「自动备份恢复出来的少了东西」——而用户不会同时对比两个包，
+     * 他只会在换机那天发现少了一样，却不知道是哪个环节丢的。所以备份内容只有这一个定义。
+     */
+    internal fun composeBytes(): Composed {
+        val convs = conversations.snapshot()
+        val mems = memories.snapshot()
+        // §11.21.8：坑图跟着走，但只带能跨设备成立的条目——坐标锚点
+        // 换块屏幕就指到别处，带过去比不带更坏（见 PitPortability 类注释）
+        val carried = PitPortability.portable(
+            PitStore.of(app.filesDir).snapshot(),
+            System.currentTimeMillis()
+        )
+        // hotfix28：提示词库快照（导出/恢复对称；内置项随 mergeWithBuiltins 补种）
+        val promptItems = prompts.list()
+        val gh = config.loadGithubConfig()
+        val backup = ConfigBackup(
+            // 审计 F6：密钥不进备份包，与 W-47 的 PAT 同一个理由（见类注释①②）
+            profilesJson = BackupRedaction.redactProfiles(json.encodeToString(config.loadProfiles())),
+            activeProfileId = config.loadActiveId(),
+            favoriteModels = config.loadFavoriteModels(),
+            mediaKeys = BackupRedaction.redactMediaKeys(config.loadAllMediaKeys()),
+            githubOwner = gh?.owner,
+            githubRepo = gh?.repo,
+            // W-47：**不把 PAT 写进备份包**，理由见类注释①
+            githubPat = null,
+            githubWorkflow = gh?.workflow
+        )
+        // §11.21.8 ①：偏好跟着走。只带与设备无关的取向——背景图是 SAF 授权、
+        // SSH 是「这台机器怎么连」，换台机器都不成立（见 PreferencePortability 类注释）。
+        // 档位读**原始字符串**，空串（从没设过）必须落成 null：写空串进包，
+        // 恢复侧 normalize("") 会退成 STANDARD，等于替用户「明确选了一次智能审核」。
+        // §11.21.8 ①：判据库跟着走。它存的是一句句「做完的样子」，没有坐标、
+        // 没有路径，跨设备天然成立；入库前已经抹掉订单号一类的变量（见 DoneLibrary）。
+        val doneNotes = DoneLibraryStore.of(app.filesDir).snapshot()
+        val prefs = PreferencePortability.Carried(
+            planMode = config.isPlanModeEnabled(),
+            completionNotify = config.isCompletionNotifyEnabled(),
+            autoResume = config.isAutoResumeEnabled(),
+            approvalTier = config.approvalTier().ifBlank { null }
+        )
+        val manifest = BackupManifest(
+            version = BackupArchive.VERSION,
+            createdAt = System.currentTimeMillis(),
+            conversationCount = convs.size,
+            memoryCount = mems.size,
+            hasConfig = true,
+            // hotfix28：提示词库挂挡（真机反馈漏备份项）
+            promptCount = promptItems.size,
+            hasPrompts = true,
+            // §11.21.8：坑图（导出侧已剔除坐标类，条数是剔除后的）
+            pitCount = carried.items.size,
+            hasPits = true,
+            // §11.21.8 ①：偏好（成员里可能一项都没记，那也是合法的「从没设过」）
+            hasPreferences = true,
+            // §11.21.8 ①：判据库（恢复侧是合并，不是覆盖）
+            criteriaCount = doneNotes.size,
+            hasCriteria = true
+        )
+        val bytes = BackupArchive.create(
+            manifest,
+            json.encodeToString(convs),
+            json.encodeToString(mems),
+            json.encodeToString(backup),
+            json.encodeToString(promptItems),
+            // W-26：备用 Key 池一并备份（槽位与名字保留，Key 脱敏）
+            BackupRedaction.redactKeyPool(keyPool.exportAll()),
+            // §11.21.8：坑图（已剔除坐标类；恢复侧是合并，不是覆盖）
+            json.encodeToString(carried.items),
+            // §11.21.8 ①：偏好（逐项恢复，包里没记的项不动）
+            json.encodeToString(prefs),
+            // §11.21.8 ①：判据库（合并：同任务类次数相加，判据跟新的一边）
+            json.encodeToString(doneNotes)
+        )
+        val receipt = "已导出 ${convs.size} 个会话、${mems.size} 条记忆、${promptItems.size} 条提示词" +
+            // 一条坑都没有时不提这一项：新装用户看到「0 条踩坑记录」只会以为出了错。
+            (if (carried.items.isNotEmpty() || carried.dropped > 0) {
+                "、${carried.items.size} 条踩坑记录" +
+                    // 被剔除的条数要说出来：用户看到「23 条」而页面上有 30 条，
+                    // 不解释就成了「导出漏了」。理由（坐标只在本机成立）放在文档里。
+                    (if (carried.dropped > 0) "（${carried.dropped} 条只在本机成立，没带走）" else "")
+            } else "") +
+            // §11.21.8 ①：把**不带的东西**也说出来。用户换机恢复后找不到背景图、
+            // SSH 连不上，第一反应是「备份坏了」；一句「属于这台设备」把「坏了」
+            // 变成「本来就不带」。反面教材是 W-47 之前那句与实现相反的文案。
+            // §11.21.8 ①：一条判据都没有时不提这一项（与坑图同一条：0 条看着像出错）。
+            (if (doneNotes.isNotEmpty()) "、${doneNotes.size} 类任务的判据" else "") +
+            "（API Key 不随备份导出，恢复后需重新填写；${PreferencePortability.EXCLUDED_NOTE}）"
+        return Composed(bytes, receipt)
+    }
+
 
     /**
      * 从备份文件恢复（**破坏性**：覆盖全部会话/记忆/模型配置）。
