@@ -23,11 +23,19 @@ package com.beichen.polaris.core.pit
 object PitDigest {
 
     /**
-     * 一个位置键拆出来的四段。键里没有应用时 [pkg] 为空串，没有页面证据时 [page] 为空串。
+     * 一个位置键拆出来的五段。键里没有应用时 [pkg] 为空串，没有页面证据时 [page] 为空串。
      *
      * [page] 不带 `a:` 前缀（那是键里的分隔标记，不该给用户看）。
+     * [stamp] 是结构指纹（不带 `s:` 前缀）；它**只用于证明「这一段被认出来了」**，
+     * 界面上不展示——8 位十六进制对用户没有任何意义，印出来只是内部编码。
      */
-    data class Site(val pkg: String, val tool: String, val anchor: String, val page: String = "")
+    data class Site(
+        val pkg: String,
+        val tool: String,
+        val anchor: String,
+        val page: String = "",
+        val stamp: String = ""
+    )
 
     /** 界面上的一行。 */
     data class PitLine(
@@ -88,12 +96,14 @@ object PitDigest {
     /**
      * 拆分位置键。
      *
-     * 格式由 [PitSite.of] 保证，三种形态都认：
+     * 格式由 [PitSite.of] 保证，四种前缀段都认：
      *
      * ```
-     * pkg/page/tool#anchor     ← 带页面
-     * pkg/tool#anchor          ← 加页面段之前攒的
-     * tool#anchor              ← 没有前台证据
+     * pkg/page/s:stamp/tool#anchor  ← 页面 + 结构指纹
+     * pkg/page/tool#anchor          ← 带页面（或指纹没拿到）
+     * pkg/s:stamp/tool#anchor       ← 只有结构指纹（单 Activity / 窗口事件没给类名）
+     * pkg/tool#anchor               ← 加页面段之前攒的
+     * tool#anchor                   ← 没有前台证据
      * ```
      *
      * **不能只按第一个 `/` 切**：那样页面段会被当成工具名的一部分，界面上显示成
@@ -106,6 +116,7 @@ object PitDigest {
         var rest = key
         var pkg = ""
         var page = ""
+        var stamp = ""
         val first = rest.indexOf('/')
         if (first > 0) {
             val head = rest.substring(0, first)
@@ -124,11 +135,21 @@ object PitDigest {
                 rest = rest.substring(second + 1)
             }
         }
+        // 指纹段必须显式跳过：不跳的话它会被当成工具名的一部分（`s:1a2b3c4d/ui_tap`），
+        // 界面上每一行动作都读不懂——与页面段当初那个坑同构。
+        val third = rest.indexOf('/')
+        if (third > 0) {
+            val head = rest.substring(0, third)
+            if (PitStamp.isStamp(head)) {
+                stamp = head.removePrefix(PitStamp.PREFIX)
+                rest = rest.substring(third + 1)
+            }
+        }
         val hash = rest.indexOf('#')
         return if (hash < 0) {
-            Site(pkg, rest, "", page)
+            Site(pkg, rest, "", page, stamp)
         } else {
-            Site(pkg, rest.substring(0, hash), rest.substring(hash + 1), page)
+            Site(pkg, rest.substring(0, hash), rest.substring(hash + 1), page, stamp)
         }
     }
 
@@ -232,34 +253,67 @@ object PitDigest {
         pits.forEach { groups.getOrPut(site(it.key).pkg) { mutableListOf() }.add(it) }
 
         return groups.map { (pkg, list) ->
-            val lines = list
-                .sortedWith(compareByDescending<Pit> { it.hits }.thenByDescending { it.lastAt })
-                .map { p ->
-                    val s = site(p.key)
-                    val act = action(s.tool.ifEmpty { p.tool }, s.anchor)
-                    // 键损坏时 site.tool 可能为空，退回记录里的 tool 字段（PitBook 一直有存）
-                    PitLine(
-                        // 同一 App 里两页的「确认」现在是两条记录。不标页面的话，
-                        // 用户看到两行一模一样的「点了「确认」」，会以为是重复。
-                        title = if (s.page.isEmpty()) act else "「${s.page}」页 · $act",
-                        action = act,
-                        page = s.page,
-                        reason = reason(p.code),
-                        hits = p.hits,
-                        lastAt = p.lastAt,
-                        age = age(now, p.lastAt),
-                        warns = p.hits >= PitBook.WARN_HITS
-                    )
-                }
+            val rawLines = list.map { p ->
+                val s = site(p.key)
+                val act = action(s.tool.ifEmpty { p.tool }, s.anchor)
+                // 键损坏时 site.tool 可能为空，退回记录里的 tool 字段（PitBook 一直有存）
+                PitLine(
+                    // 同一 App 里两页的「确认」现在是两条记录。不标页面的话，
+                    // 用户看到两行一模一样的「点了「确认」」，会以为是重复。
+                    title = if (s.page.isEmpty()) act else "「${s.page}」页 · $act",
+                    action = act,
+                    page = s.page,
+                    reason = reason(p.code),
+                    hits = p.hits,
+                    lastAt = p.lastAt,
+                    age = age(now, p.lastAt),
+                    warns = p.hits >= PitBook.WARN_HITS
+                )
+            }
             PitGroup(
                 appKey = pkg,
                 appLabel = if (pkg.isEmpty()) GENERIC_LABEL else appName(pkg) ?: pkg,
-                lines = lines,
+                lines = mergeLines(rawLines, now),
                 hits = list.sumOf { it.hits }
             )
         }.sortedWith(
             compareBy<PitGroup> { it.appKey.isEmpty() } // false(0) 在前，通用(true=1) 在后
                 .thenByDescending { it.hits }
+        )
+    }
+
+    /**
+     * 把展示上分不出来的行合并成一行。
+     *
+     * 为什么需要：结构指纹让坑图按「屏」记（同一 App 的首页与支付页分开了），
+     * 但指纹本身没有人类可读的名字。如果逐条展示，单 Activity App 里同一个按钮
+     * 在三屏上各错一次会变成三行一模一样的「点了「确认」」——用户会以为是重复记录，
+     * 真正该看的「这里总共错过 3 次」反而被拆散。所以界面按
+     * **页面 + 动作 + 原因** 合并，次数相加、时间取最近。
+     *
+     * 合并只影响**展示**：坑图存储与预警查询仍按带指纹的完整键各自累积
+     * （`PitBook.warnFor` 不看这一层）。把次数合在一起报，比显示三条重复行诚实。
+     */
+    private fun mergeLines(lines: List<PitLine>, now: Long): List<PitLine> {
+        val merged = LinkedHashMap<String, PitLine>()
+        for (l in lines) {
+            val k = l.page + "\u0000" + l.action + "\u0000" + l.reason
+            val old = merged[k]
+            if (old == null) {
+                merged[k] = l
+            } else {
+                val hits = (old.hits.toLong() + l.hits).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val last = maxOf(old.lastAt, l.lastAt)
+                merged[k] = old.copy(
+                    hits = hits,
+                    lastAt = last,
+                    age = age(now, last),
+                    warns = hits >= PitBook.WARN_HITS
+                )
+            }
+        }
+        return merged.values.sortedWith(
+            compareByDescending<PitLine> { it.hits }.thenByDescending { it.lastAt }
         )
     }
 

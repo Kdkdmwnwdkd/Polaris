@@ -180,6 +180,7 @@ GROUPS = {
     "pit": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
             # PitBook.mergeAll 的类型来自 PitPortability，后者拆键用 PitDigest
@@ -269,6 +270,7 @@ GROUPS = {
             # 少了它们，整组基线连编译都过不去，门禁会以「什么都没验证」退出。
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
@@ -291,6 +293,7 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
@@ -302,6 +305,35 @@ GROUPS = {
         "classes": [
             "com.beichen.polaris.core.pit.PitPortabilityTest",
             "com.beichen.polaris.core.BackupPitsTest",
+        ],
+    },
+    # 坑图结构指纹（§11.21.8 最后一格，2026-12-14）。零 Android 组：PitStamp 只用序列化 JSON
+    # 与 stdlib，PageStamp 也只依赖它。它守的是「单 Activity App 的首页与支付页算不算两屏」——
+    # 坏法全是不报错的：不抹数字→每滚一下换一个坑；门槛太低→两屏并坑；回退链断→升级即失忆；
+    # 界面漏出十六进制指纹；缓存不绑包名→拿微信的屏算淘宝的键。
+    "pitstamp": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+            "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitStampTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitSiteTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitDigestTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitBookSiteTest.kt",
+            "app/src/main/java/com/beichen/polaris/automation/PageStamp.kt",
+            "app/src/test/java/com/beichen/polaris/automation/PageStampTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.pit.PitStampTest",
+            "com.beichen.polaris.core.pit.PitSiteTest",
+            "com.beichen.polaris.core.pit.PitDigestTest",
+            "com.beichen.polaris.core.pit.PitBookSiteTest",
+            "com.beichen.polaris.automation.PageStampTest",
         ],
     },
     # 偏好可携带（§11.21.8 未做项 ①，2026-12-14）。零 Android 组：PreferencePortability 只依赖
@@ -344,6 +376,7 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/DoneBook.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/DoneLibraryTest.kt",
@@ -361,6 +394,7 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
@@ -3879,6 +3913,135 @@ MUTATIONS = [
         "old": '        return "上次撤销没成功：$what 没退回去。这一步会直接改它。"',
         "new": '        return "撤销失败。这一步会直接改它。"',
         "expect": ["提示语说清哪一句没退回去"],
+    },
+    # ---- 坑图结构指纹（§11.21.8 最后一格，2026-12-14）----
+    {
+        # 门槛降到 1：两个只有一两个控件的不同页面被并成一个坑，预警指错地方。
+        "id": "PS1 地标门槛降到 1",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+        "old": "        if (landmarks.size < MIN_LANDMARKS) return \"\"",
+        "new": "        if (landmarks.size < 1) return \"\"",
+        "expect": ["至少三个不同地标才发指纹"],
+    },
+    {
+        # 不抹数字：列表项 msg_item_3 与 msg_item_9 是两个屏，滚一下列表就换一个坑。
+        "id": "PS2 数字不归一",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+        "old": "        val normalized = DIGITS.replace(name, \"*\")",
+        "new": "        val normalized = name",
+        "expect": ["数字归一"],
+    },
+    {
+        # 不排序：无障碍遍历顺序/列表插入顺序一变就换指纹，同一屏攒不到 3 次。
+        "id": "PS3 指纹不排序",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+        "old": "        val landmarks = sortedSetOf<String>()",
+        "new": "        val landmarks = linkedSetOf<String>()",
+        "expect": ["节点顺序不影响指纹"],
+    },
+    {
+        # 全数字 id 当地标：id 1/2/3 这种位置编号被当成真实地标，发假指纹。
+        "id": "PS4 全数字 id 当地标",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+        "old": "        if (normalized.isEmpty() || normalized.all { it == '*' }) return null",
+        "new": "        if (normalized.isEmpty()) return null",
+        "expect": ["全数字的 id 不当地标"],
+    },
+    {
+        # 指纹段不校验形态：畸形/半截值也进键，写得进去但永远查不出来。
+        "id": "PS5 指纹段不校验形态",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        if (!PitStamp.isStamp(s)) return \"\"",
+        "new": "        if (s.isEmpty()) return \"\"",
+        "expect": ["指纹段与页面段一样只拼在碰屏工具上"],
+    },
+    {
+        # 指纹段不依附包名：跨 App 的同布局屏并成一个坑，预警指错门牌。
+        "id": "PS6 指纹段不依附包名",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": """    fun stampPrefix(tool: String, pkg: String, stamp: String): String {
+        if (packagePrefix(tool, pkg).isEmpty()) return """,
+        "new": """    fun stampPrefix(tool: String, pkg: String, stamp: String): String {
+        if (!usesScreen(tool)) return """,
+        "expect": ["指纹段与页面段一样只拼在碰屏工具上"],
+    },
+    {
+        # 回退链少了「去掉指纹」这一级：升级前攒的页面级老记录全部查不到，升级即失忆。
+        "id": "PS7 回退链少页面一级",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": "        if (p.stamp.isNotEmpty()) {",
+        "new": "        if (false) {",
+        "expect": ["查询回退链带指纹"],
+    },
+    {
+        # 少指纹的命中被说成「整个 App」：把同页不同屏的账当成全 App，说错精度。
+        "id": "PS8 粒度说明把少指纹说成不区分页面",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": '            stampDiff && q.page.isNotEmpty() -> "这个页面的记录，不区分具体界面"',
+        "new": '            stampDiff && q.page.isNotEmpty() -> "这个应用里的记录，不区分页面"',
+        "expect": ["粒度说明按少哪一段说准话"],
+    },
+    {
+        # 界面拆键不跳指纹段：工具名变成 s:1a2b3c4d/ui_tap，每行动作都读不懂。
+        "id": "PS9 界面不跳指纹段",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": "            if (PitStamp.isStamp(head)) {",
+        "new": "            if (false) {",
+        "expect": ["带指纹段的键拆出指纹"],
+    },
+    {
+        # 展示不合并多屏记录：同一按钮在多个屏各错一次变成三行一模一样的动作。
+        "id": "PS10 展示不合并多屏记录",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+        "old": r"""            val k = l.page + "\u0000" + l.action + "\u0000" + l.reason""",
+        "new": """            val k = System.identityHashCode(l).toString()""",
+        "expect": ["同一页同一动作同一原因的多屏记录合并展示"],
+    },
+    {
+        # 缓存不绑包名：换 App 后沿用上一个 App 的指纹，拼出不存在的键。
+        "id": "PS11 缓存不绑包名",
+        "group": "pitstamp",
+        "file": "app/src/main/java/com/beichen/polaris/automation/PageStamp.kt",
+        "old": "        if (h.pkg != p || h.stamp.isEmpty()) return \"\"",
+        "new": "        if (h.stamp.isEmpty()) return \"\"",
+        "expect": ["换了 App 旧指纹作废"],
+    },
+    {
+        # 空指纹不清旧值：自绘界面沿用上一屏指纹，两屏并成一个坑。
+        "id": "PS12 空指纹不清旧",
+        "group": "pitstamp",
+        "file": "app/src/main/java/com/beichen/polaris/automation/PageStamp.kt",
+        "old": """        held = Held(p, if (PitStamp.isStamp(s)) s else "", now)""",
+        "new": """        if (s.isNotEmpty()) held = Held(p, if (PitStamp.isStamp(s)) s else "", now)""",
+        "expect": ["拿不到证据要清掉旧指纹"],
+    },
+    {
+        # 过期不判：几分钟前的指纹配上刚才的点击，键指向用户早已离开的页面。
+        "id": "PS13 指纹过期不判",
+        "group": "pitstamp",
+        "file": "app/src/main/java/com/beichen/polaris/automation/PageStamp.kt",
+        "old": r'''        return if (age in 0..maxAgeMs) h.stamp else ""''',
+        "new": r'''        return h.stamp''',
+        "expect": ["超过新鲜期返回空串"],
+    },
+    {
+        # 熔断文案写死旧词：少指纹的命中被说成「不区分页面」，说错是哪一种粗。
+        "id": "PS14 熔断文案写死旧粒度",
+        "group": "pitstamp",
+        "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+        "old": """                if (note.isNotEmpty()) append("（$note）")""",
+        "new": """                append("（这个应用里的记录，不区分页面）")""",
+        "expect": ["指纹级没记录时退回页面级老账并说清不区分具体界面"],
     },
 ]
 

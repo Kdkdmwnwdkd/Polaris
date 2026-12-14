@@ -29,6 +29,7 @@ import com.beichen.polaris.core.runtime.RuntimeSessions
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.core.pit.PitSite
+import com.beichen.polaris.automation.PageStamp
 import com.beichen.polaris.core.agent.TurnObservers
 import com.beichen.polaris.core.agent.DoneLibrary
 import com.beichen.polaris.core.agent.HistoryCompactor
@@ -1567,12 +1568,12 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // 接缝③：第一个真实守卫（此前 `productionSeams` 全仓零调用）。必须走它而不是
         // `AgentSeams(...)`：日志口子只在那里接回 AgentLogger，直接构造会让拒绝记录静默丢失。
         seams = productionSeams(toolGuards = listOf(egressGuard)),
-        // R1：回合日志——崩溃恢复的唯一依据。原来 checkpoint 恒为 null（四个断点全是空调用），
-        // 进程在「工具已执行、结果未落盘」时被杀，重进会重放写操作。
+        // R1：回合日志是崩溃恢复的唯一依据；进程在「工具已执行、结果未落盘」时被杀，重进会重放写操作。
         journal = turnJournal, pits = PitStore.of(app.filesDir),
-        // §11.21.2：位置键用「新鲜」前台包名与页面（旧值会把坑记到别处），自家界面不算坑。
+        // §11.21.2/§11.21.8：位置键用「新鲜」前台包名、页面与结构指纹，自家界面不算坑。
         foregroundPackage = { PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName) },
         foregroundPage = { DeviceContextStore.foregroundClassFresh() },
+        foregroundStamp = { PageStamp.fresh(PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)) },
         // L9：每轮运行都把当前记忆摘要注入系统提示
         memoryProvider = { memoryStore.summaryForPrompt(12, 1200) },
         // Hotfix2：工具调用过程实时上屏（执行中卡 → 终态卡），

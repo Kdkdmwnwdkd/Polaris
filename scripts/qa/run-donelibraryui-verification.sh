@@ -37,6 +37,7 @@ echo "[1/2] compiling donelib-ui harness ..."
   "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt" \

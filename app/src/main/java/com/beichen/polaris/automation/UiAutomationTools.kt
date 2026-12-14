@@ -8,6 +8,7 @@ import com.beichen.polaris.core.agent.OcrPseudoTree
 import com.beichen.polaris.core.agent.SelfWindow
 import com.beichen.polaris.core.hand.HandAction
 import com.beichen.polaris.core.hand.ShellCommand
+import com.beichen.polaris.core.pit.PitStamp
 import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
 import kotlinx.coroutines.CancellationException
@@ -107,13 +108,20 @@ private suspend fun runOnService(
         withContext(Dispatchers.Main) {
             // 指纹与动作必须在同一线程顺序执行：中间被别的协程插进来，
             // 「动作前」的指纹就可能已经包含动作结果，回执永远判定为「没变化」。
-            val before = svc.uiFingerprint()
+            val beforeSnap = svc.getUiTreeSnapshot()
+            val before = beforeSnap.json.hashCode()
+            // 动作前的这一屏：位置键在 ToolExecutor 里已经算过了（早于本函数），
+            // 这里记下是为了「模型没先 ui_tree、直接连点两次」时第二次有指纹可用。
+            PageStamp.remember(beforeSnap.rootPackage.orEmpty(), PitStamp.of(beforeSnap.json))
             ok = block(svc)
             if (ok && expectScreenChange) {
                 changed = awaitFingerprintChange(before) { svc.uiFingerprint() }
             } else if (ok) {
                 changed = true
             }
+            // 动作后的这一屏：页面大概率已变，下一个动作若没重新读屏也要跟着新屏走。
+            val afterSnap = svc.getUiTreeSnapshot()
+            PageStamp.remember(afterSnap.rootPackage.orEmpty(), PitStamp.of(afterSnap.json))
         }
         when {
             !ok -> shizukuFallback(action, okCode, okMsg)
@@ -247,6 +255,9 @@ private suspend fun readPseudoTree(service: AgentAccessibilityService): ToolResu
     // 真机 MEIZU 20 上无障碍树常年 0 节点，全靠 OCR，症状就是「第 2 档和每点必问没区别」。
     // 伪树字段与真树一致（text/desc），extract 抽得出来。
     UiScreenText.remember(pseudo.json)
+    // OCR 伪树没有资源 id（id 恒为空串）：这一屏没有结构证据，必须清掉上一屏的指纹，
+    // 否则点下去会用上一屏的键——把两屏并成一个坑，比不区分更误导。
+    PageStamp.invalidate()
 
     val msg = buildString {
         append("无障碍树里没有有效节点（典型于自绘界面：小程序 / Flutter / 游戏 / RN 页面），")
@@ -327,7 +338,10 @@ class UiTreeTool : AgentTool {
                     (if (tree.filtered > 0) "，已过滤 ${tree.filtered} 个纯容器节点" else "") +
                     "）。该通道基于 uiautomator dump，比无障碍慢 1~2 秒；操作后请重新读取。",
                 data = tree.json()
-            ).also { UiScreenText.remember(tree.json()) }
+            ).also {
+                UiScreenText.remember(tree.json())
+                PageStamp.remember(tree.rootPackage.orEmpty(), PitStamp.of(tree.json()))
+            }
         }
         return try {
             // W-7 P1-1：用带陈旧窗口防护的新版抓取——刚切换窗口时根节点可能没跟上，
@@ -343,6 +357,9 @@ class UiTreeTool : AgentTool {
             // 审批层的高危判定要读这一份文本（ui_tap 只有坐标，看不出点的是什么）。
             // 在这里顺手缓存：模型几乎总是「先 ui_tree 再 ui_tap」，点击时就不用再读一遍。
             UiScreenText.remember(snap.json)
+            // 这一屏的结构指纹（§11.21.8）：先「记住」再判空——kept==0 时 PitStamp.of 会
+            // 返回空串并覆盖旧值，正好把上一屏的指纹清掉。
+            PageStamp.remember(snap.rootPackage.orEmpty(), PitStamp.of(snap.json))
             // P1-2：树里一个有效节点都没有 → 这多半是自绘界面，别再让模型「稍等重试」空转。
             // 走 OCR 兜底；兜不到（过渡态/截图不可用）就照原样返回空树提示。
             if (snap.kept == 0) readPseudoTree(svc)?.let { return it }

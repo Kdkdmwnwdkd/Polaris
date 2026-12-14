@@ -4,6 +4,7 @@ import com.beichen.polaris.automation.ApprovalBridge
 import com.beichen.polaris.automation.ApprovalOverlay
 import com.beichen.polaris.automation.AutomationBridge
 import com.beichen.polaris.automation.DeviceContextStore
+import com.beichen.polaris.automation.PageStamp
 import com.beichen.polaris.automation.UiScreenText
 import com.beichen.polaris.automation.adb.AdbCredentials
 import com.beichen.polaris.automation.adb.AdbSession
@@ -172,6 +173,15 @@ object AppGraph {
                 link = "ui_tree 读到的屏幕文本 → 审批层判「这一次点击是不是转账」。" +
                     "缓存 8 秒：跨用例留着上一屏的字，会让无关用例按别人的屏幕弹高危框",
                 reset = { UiScreenText.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "PageStamp",
+                packageName = "com.beichen.polaris.automation",
+                link = "ui_tree / runOnService 看到的结构指纹 → ToolExecutor 位置键的第四段。" +
+                    "缓存 60 秒且绑定包名：跨用例留着上一屏的指纹，会让下一个用例把坑记到别人的屏上",
+                reset = { PageStamp.reset() }
             )
         )
         add(

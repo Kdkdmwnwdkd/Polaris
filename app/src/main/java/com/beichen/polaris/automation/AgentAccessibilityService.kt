@@ -402,6 +402,11 @@ class AgentAccessibilityService : AccessibilityService() {
                     // 类名一并记下：坑图用它区分「同一个 App 的哪一页」（§11.21.2）。
                     // 拿不到就传空串——`AccessibilityEvent.className` 对 TYPE_WINDOWS_CHANGED
                     // 常常为空，那种情况下保留上一页的类名（见 `DeviceContextStore.pickClass`）。
+                    // 换 App：上一屏的结构指纹必须作废，否则切回同一个 App 时可能沿用
+                    // 别的界面算出的旧指纹。fresh() 的包名比对是主闸，这里是事件侧的第二道。
+                    if (DeviceContextStore.snapshot().foregroundPackage != pkg.trim()) {
+                        PageStamp.invalidate()
+                    }
                     DeviceContextStore.updateForeground(
                         this,
                         pkg,

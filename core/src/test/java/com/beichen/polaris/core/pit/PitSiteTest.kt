@@ -242,4 +242,95 @@ class PitSiteTest {
         assertFalse("斜杠", PitSite.isPackage("com/x"))
         assertFalse("超长", PitSite.isPackage("a." + "b".repeat(PitSite.MAX_PACKAGE)))
     }
+
+    @Test
+    fun `结构指纹段拼在页面之后、工具之前`() {
+        val key = PitSite.of(
+            "ui_tap",
+            args("text" to "确认"),
+            "com.tencent.mm",
+            "com.tencent.mm.plugin.wallet.PayActivity",
+            "s:1a2b3c4d"
+        )
+        assertEquals("com.tencent.mm/a:Pay/s:1a2b3c4d/ui_tap#确认", key)
+    }
+
+    @Test
+    fun `只有指纹没有页面也能拼：单 Activity App 靠这一半`() {
+        assertEquals(
+            "com.x/s:1a2b3c4d/ui_tap#确认",
+            PitSite.of("ui_tap", args("text" to "确认"), "com.x", "", "s:1a2b3c4d")
+        )
+    }
+
+    @Test
+    fun `指纹段与页面段一样只拼在碰屏工具上且必须依附包名`() {
+        val a = args("text" to "确认")
+        assertEquals(
+            "写文件与屏幕结构无关",
+            PitSite.of("write_file", a, "com.x", "", "s:1a2b3c4d"),
+            PitSite.of("write_file", a, "com.x")
+        )
+        assertEquals("没有包名就不拼指纹", "ui_tap#确认", PitSite.of("ui_tap", a, "", "", "s:1a2b3c4d"))
+        assertEquals("脏指纹被忽略", "com.x/ui_tap#确认", PitSite.of("ui_tap", a, "com.x", "", "s:xyz"))
+        assertEquals("空白指纹被忽略", "com.x/ui_tap#确认", PitSite.of("ui_tap", a, "com.x", "", "  "))
+    }
+
+    @Test
+    fun `查询回退链带指纹：页面加指纹到页面再到指纹再到 App 再回退到无 App`() {
+        val key = "com.tencent.mm/a:Pay/s:1a2b3c4d/ui_tap#确认"
+        assertEquals(
+            listOf(
+                key,
+                "com.tencent.mm/a:Pay/ui_tap#确认",
+                "com.tencent.mm/s:1a2b3c4d/ui_tap#确认",
+                "com.tencent.mm/ui_tap#确认",
+                "ui_tap#确认"
+            ),
+            PitSite.ancestors(key)
+        )
+    }
+
+    @Test
+    fun `只有指纹的键回退到 App 级再到无 App`() {
+        assertEquals(
+            listOf(
+                "com.x/s:1a2b3c4d/ui_tap#确认",
+                "com.x/ui_tap#确认",
+                "ui_tap#确认"
+            ),
+            PitSite.ancestors("com.x/s:1a2b3c4d/ui_tap#确认")
+        )
+    }
+
+    @Test
+    fun `回退链不造不存在的中间态：没有包名就没有页面或指纹级候选`() {
+        val key = "ui_tap#确认"
+        assertEquals(listOf(key), PitSite.ancestors(key))
+        val anchorSlash = "com.x/s:1a2b3c4d/ui_tap#转账/收款"
+        assertEquals(
+            listOf(
+                anchorSlash,
+                "com.x/ui_tap#转账/收款",
+                "ui_tap#转账/收款"
+            ),
+            PitSite.ancestors(anchorSlash)
+        )
+    }
+
+    @Test
+    fun `粒度说明按少哪一段说准话`() {
+        val both = "com.x/a:Pay/s:1a2b3c4d/ui_tap#确认"
+        val page = "com.x/a:Pay/ui_tap#确认"
+        val stamp = "com.x/s:1a2b3c4d/ui_tap#确认"
+        val app = "com.x/ui_tap#确认"
+        val bare = "ui_tap#确认"
+        assertEquals("同级不附言", "", PitSite.coarserNote(both, both))
+        assertEquals("少指纹说页面记录", "这个页面的记录，不区分具体界面", PitSite.coarserNote(both, page))
+        assertEquals("少页面说同界面记录", "这个应用里同一界面的记录，不区分页面", PitSite.coarserNote(both, stamp))
+        assertEquals("都少说页面和具体界面", "这个应用里的记录，不区分页面和具体界面", PitSite.coarserNote(both, app))
+        assertTrue("少页面（无指纹）说应用记录", "不区分页面" in PitSite.coarserNote(page, app))
+        assertTrue("少指纹（无页面）说具体界面", "不区分具体界面" in PitSite.coarserNote(stamp, app))
+        assertEquals("掉到无 App 说旧记录", "不区分应用的旧记录", PitSite.coarserNote(app, bare))
+    }
 }

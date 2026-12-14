@@ -292,7 +292,14 @@ class RegistryToolExecutor(
      * 传的是原始类名，归一 / 过滤 / 通用名剔除都在 `PitPage`（纯函数，JVM 可测）。
      * 默认空串 = 不拼页面段，键与上一版逐字相同。
      */
-    private val foregroundPage: () -> String = { "" }
+    private val foregroundPage: () -> String = { "" },
+    /**
+     * 调用发生时的**这一屏结构指纹**（坑图指纹段用，§11.21.8 最后一格）。
+     *
+     * 由 app 层注入 `PageStamp.fresh(前台包名)`——与包名同源同新鲜度；
+     * 拿不到（自绘界面、还没读屏、换了 App）返回空串，键退回 Activity/App 级。
+     */
+    private val foregroundStamp: () -> String = { "" }
 ) : BatchToolExecutor {
 
     /** 基础契约入口：duplicateInBatch 缺省 false（单发调用无同批前驱）。 */
@@ -385,7 +392,8 @@ class RegistryToolExecutor(
             call.name,
             call.arguments,
             foregroundPackage(),
-            foregroundPage()
+            foregroundPage(),
+            foregroundStamp()
         )
         when (val verdict = failureGuard.check(fingerprint, duplicateInBatch, site)) {
             is GuardVerdict.Blocked -> {

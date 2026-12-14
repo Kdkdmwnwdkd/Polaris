@@ -79,6 +79,21 @@ import kotlinx.serialization.json.JsonPrimitive
  * 页面段**必须依附包名**（同名 Activity 跨 App 会重名），且只有碰屏工具才拼。
  * 加这一段会让升级前攒的坑查不到，所以查询走 [ancestors] 的回退链：
  * 由细到粗、**永不跨 App**——少查一层等于升级即失忆，多跨一步等于指错门牌。
+ *
+ * ## 为什么还要带结构指纹（2026-12-14）
+ *
+ * 带上页面段之后，多 Activity 的 App 分开了；但**单 Activity 架构**（Flutter /
+ * ReactNative / Compose / 单 Activity+Fragment）全应用只有一个类名，页面段退化成一个
+ * 固定值，首页与支付页仍是一条记录。`PitStamp` 从无障碍树的资源 id 算出这一屏的
+ * 结构指纹，作为第四段拼进键：
+ *
+ * ```
+ * com.tencent.mm/a:Pay/s:1a2b3c4d/ui_tap#确认
+ * ```
+ *
+ * 指纹段同样**必须依附包名**且只在碰屏工具上拼（与页面段同一条理由），并且只在
+ * 「这一屏至少有 3 个可辨认地标」时才发——拿不到证据就不拼，键退回上一版形态。
+ * 查询回退链相应多一级：页面+指纹 → 页面 → 指纹 → App → 无 App。
  */
 object PitSite {
 
@@ -135,9 +150,19 @@ object PitSite {
      * @param activity 调用发生时的 Activity 类名（窗口事件给的，拿不到传空串）。
      *   归一与过滤在 [PitPage]；**页面必须依附包名**——没有合法包名时不拼，
      *   否则两个 App 的同名 Activity 会并成一个坑。
+     * @param stamp 调用发生时的**这一屏结构指纹**（`PitStamp.of` 的输出，拿不到传空串）。
+     *   只认 `s:` + 8 位十六进制；形态不对一律当没有证据（不抛异常）。
+     *   同样必须依附包名，且只在碰屏工具上拼。
      */
-    fun of(tool: String, args: JsonObject, pkg: String = "", activity: String = ""): String =
-        packagePrefix(tool, pkg) + pagePrefix(tool, pkg, activity) + bareSite(tool, args)
+    fun of(
+        tool: String,
+        args: JsonObject,
+        pkg: String = "",
+        activity: String = "",
+        stamp: String = ""
+    ): String =
+        packagePrefix(tool, pkg) + pagePrefix(tool, pkg, activity) +
+            stampPrefix(tool, pkg, stamp) + bareSite(tool, args)
 
     /**
      * 页面段（`a:ChattingUI/` 或空串）。
@@ -154,46 +179,151 @@ object PitSite {
     }
 
     /**
+     * 结构指纹段（`s:1a2b3c4d/` 或空串）。
+     *
+     * 三条拒绝，任一命中都当「这一屏没有结构证据」，键退回上一版形态：
+     *  - 非碰屏工具（写文件与屏幕长什么样无关）；
+     *  - 没有合法包名（指纹的 id 集合跨 App 完全可能重名）；
+     *  - 不是 [PitStamp.of] 产出的合法形态（空串、脏值、被锚点斜杠切出来的半截）。
+     *
+     * 只校验形态、不重算指纹：指纹由数据源算出，这里只管「能不能进键」。
+     * 校验与拼接共用 [PitStamp.isStamp] 一处——两边口径分叉就会出现
+     * 「写得进去、查不出来」，坑照攒、预警永远不响。
+     */
+    fun stampPrefix(tool: String, pkg: String, stamp: String): String {
+        if (packagePrefix(tool, pkg).isEmpty()) return ""
+        val s = stamp.trim()
+        if (!PitStamp.isStamp(s)) return ""
+        return "$s/"
+    }
+
+    /**
+     * 键的解析结果（包名 / 页面 / 指纹 / 剩余 `tool#anchor`）。
+     *
+     * 解析与回退、粒度说明、界面拆键共用这一处：同一套「什么算一段」的规则
+     * 只写一遍，才不会出现「查得到但拆不开」或「拆得开但查不到」。
+     */
+    internal data class Parts(
+        val pkg: String = "",
+        val page: String = "",
+        val stamp: String = "",
+        val rest: String
+    )
+
+    /**
+     * 按段校验解析键：只有合法包名 / `a:` 页面 / `s:` 指纹才算前缀段。
+     *
+     * **不能按 `/` 全切**：锚点文案里可能出现斜杠（「转账/收款」），
+     * 全切会把 `ui_tap#转账/收款` 切成两段。顺序固定为包名 → 页面 → 指纹；
+     * 缺页面的键（只有包名+指纹）也能解析，因为页面段不是指纹段的前置条件。
+     */
+    internal fun parse(key: String): Parts {
+        var rest = key
+        var pkg = ""
+        var page = ""
+        var stamp = ""
+        fun head(t: String): Pair<String, String>? {
+            val i = t.indexOf('/')
+            if (i <= 0) return null
+            return t.substring(0, i) to t.substring(i + 1)
+        }
+        head(rest)?.let { (h, t) ->
+            if (isPackage(h)) {
+                pkg = h
+                rest = t
+            }
+        }
+        head(rest)?.let { (h, t) ->
+            if (PitPage.isPage(h)) {
+                page = h
+                rest = t
+            }
+        }
+        head(rest)?.let { (h, t) ->
+            if (PitStamp.isStamp(h)) {
+                stamp = h
+                rest = t
+            }
+        }
+        return Parts(pkg, page, stamp, rest)
+    }
+
+    /**
      * 查询回退链：由细到粗，**永不跨 App**。
      *
-     * `com.tencent.mm/a:Pay/ui_tap#确认`
-     * → `com.tencent.mm/ui_tap#确认`
-     * → `ui_tap#确认`
+     * ```
+     * com.tencent.mm/a:Pay/s:1a2b3c4d/ui_tap#确认   ← 页面 + 指纹
+     * com.tencent.mm/a:Pay/ui_tap#确认              ← 同页、但这一屏没有指纹证据（或老记录）
+     * com.tencent.mm/s:1a2b3c4d/ui_tap#确认         ← 同结构指纹、但窗口事件没给类名
+     * com.tencent.mm/ui_tap#确认                    ← App 级（加页面段之前攒的）
+     * ui_tap#确认                                   ← 无 App 的老记录
+     * ```
      *
-     * 为什么需要：加页面段会让**升级前攒的坑全部查不到**（它们只有两段）。
+     * 为什么需要：每加一段都会让**升级前攒的坑查不到**（旧记录少一段）。
      * 没有回退，用户升一次级就失忆一次，而坑是暗的——丢了不会响。
      * 回退只用来看记录（预警文案），不参与任何拦截判定。
      *
      * 为什么不许跨 App（上一轮已钉）：同名按钮在别处错过，不代表这里会错；
      * 指错门牌的提示会让用户学会忽略全部提示。
      *
-     * 实现按段校验而不是按 `/` 全切：锚点文案里可能出现斜杠（「转账/收款」），
-     * 全切会把 `ui_tap#转账/收款` 切成两段。只有「合法包名」或「`a:` 页面段」
-     * 才算前缀，其余一律停下。
+     * 实现按段校验而不是按 `/` 全切：锚点文案里可能出现斜杠（「转账/收款」）。
+     * 候选列表**去重且不造不存在的中间态**：例如页面段必须带包名，
+     * 所以不会出现 `a:Pay/ui_tap#确认` 这种永远不会被写进去的键。
      */
     fun ancestors(key: String): List<String> {
         if (key.isEmpty()) return emptyList()
-        var rest = key
-        var pkg: String? = null
-        var page: String? = null
-        val first = rest.indexOf('/')
-        if (first > 0 && isPackage(rest.substring(0, first))) {
-            pkg = rest.substring(0, first)
-            rest = rest.substring(first + 1)
-        }
-        val second = rest.indexOf('/')
-        if (second > 0 && PitPage.isPage(rest.substring(0, second))) {
-            page = rest.substring(0, second)
-            rest = rest.substring(second + 1)
-        }
-        val out = ArrayList<String>(3)
+        val p = parse(key)
+        val out = LinkedHashSet<String>(5)
         out.add(key)
-        // 中间态不能当候选：`a:Pay/ui_tap#确认` 是一个**不存在**的键形态
-        // （页面段必须带包名）。第一版把它加进链里，于是「页面级查不到就查
-        // App 级」实际查的是一个永远空的位置，升级即失忆且不报错。
-        if (page != null) out.add(if (pkg != null) "$pkg/$rest" else rest)
-        if (pkg != null) out.add(rest)
-        return out
+        // 去掉指纹：保留同页精度（页面级就是比结构指纹粗一级，但仍是这一页的账）
+        if (p.stamp.isNotEmpty()) {
+            out.add(buildParts(p.pkg, p.page, "", p.rest))
+        }
+        // 去掉页面但保留指纹：单 Activity App 常常拿不到有区分力的类名，
+        // 但结构指纹仍然成立。少了这一级，这类 App 会直接掉到 App 级。
+        if (p.page.isNotEmpty() && p.stamp.isNotEmpty()) {
+            out.add(buildParts(p.pkg, "", p.stamp, p.rest))
+        }
+        if (p.pkg.isNotEmpty()) {
+            out.add(buildParts(p.pkg, "", "", p.rest))
+        }
+        out.add(p.rest)
+        return out.toList()
+    }
+
+    /** 按三段拼回键；空段自动略过。 */
+    private fun buildParts(pkg: String, page: String, stamp: String, rest: String): String =
+        buildString {
+            if (pkg.isNotEmpty()) append(pkg).append('/')
+            if (page.isNotEmpty()) append(page).append('/')
+            if (stamp.isNotEmpty()) append(stamp).append('/')
+            append(rest)
+        }
+
+    /**
+     * 命中的回退记录比查询键粗在哪——给熔断文案补的一句「这是多大范围的账」。
+     *
+     * 修前只有一句「不区分页面」：加了指纹段之后，页面级命中与指纹级命中
+     * 是两种不同的粗法，一律说「不区分页面」会让模型把「同一页的不同屏」听成
+     * 「整个 App」——说错精度与不说明同样是误导。
+     *
+     * @return 括号内的人话；两键同级或无法判断时返回空串（调用方不附言）。
+     */
+    fun coarserNote(site: String, hit: String): String {
+        if (site.isEmpty() || hit.isEmpty() || site == hit) return ""
+        val q = parse(site)
+        val h = parse(hit)
+        if (q.pkg.isEmpty() || q.pkg != h.pkg) return "不区分应用的旧记录"
+        val pageDiff = q.page.isNotEmpty() && h.page != q.page
+        val stampDiff = q.stamp.isNotEmpty() && h.stamp != q.stamp
+        return when {
+            pageDiff && stampDiff -> "这个应用里的记录，不区分页面和具体界面"
+            pageDiff && q.stamp.isNotEmpty() -> "这个应用里同一界面的记录，不区分页面"
+            pageDiff -> "这个应用里的记录，不区分页面"
+            stampDiff && q.page.isNotEmpty() -> "这个页面的记录，不区分具体界面"
+            stampDiff -> "这个应用里的记录，不区分具体界面"
+            else -> "这个应用里的记录，不区分页面"
+        }
     }
 
     /**

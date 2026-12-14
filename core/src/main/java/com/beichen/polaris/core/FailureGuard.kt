@@ -169,10 +169,15 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
             ?: return "上次相同参数以失败告终，请改变参数或换一个工具后重试。"
         // 命中的不是最细一级时说明精度：用户（和模型）得知道这句「历史 5 次」
         // 是整个 App 的账，不是这一页的账。不说就会被读成「这一页错过 5 次」。
+        // 加了结构指纹段之后「粗一级」有好几种（少指纹 / 少页面 / 少两者），
+        // 措辞交给 PitSite.coarserNote 一处判断——这里只负责拼进文案。
         val coarser = hitKey != null && hitKey != site
         return buildString {
             append("上次相同参数以失败告终。本轮已失败 $failures 次，这个位置历史累计失败 ${pit.hits} 次")
-            if (coarser) append("（这个应用里的记录，不区分页面）")
+            if (coarser) {
+                val note = PitSite.coarserNote(site, hitKey ?: "")
+                if (note.isNotEmpty()) append("（$note）")
+            }
             if (pit.code.isNotEmpty()) append("，最近一次结果码 ${pit.code}")
             if (pit.sample.isNotEmpty()) {
                 append("，参数为 ${pit.sample.take(PIT_SAMPLE_IN_HINT)}")

@@ -147,4 +147,44 @@ class PitBookSiteTest {
         assertFalse("更不该说 7 次", hint.contains("7 次"))
         dir.deleteRecursively()
     }
+
+    @Test
+    fun `指纹级没记录时退回页面级老账并说清不区分具体界面`() {
+        val dir = tmp()
+        val book = PitBook(File(dir, "pits.json"))
+        val guard = FailureGuard(book)
+        val page = PitSite.of("ui_tap", tap(540), "com.x", "com.x.PayActivity")
+        repeat(5) { book.record("ui_tap", page, "click_not_found", "确认") }
+        repeat(2) {
+            guard.onExecuted(
+                "cur", failed = true, tool = "ui_tap",
+                code = "click_not_found", sample = "确认", site = ""
+            )
+        }
+        val stamped = PitSite.of("ui_tap", tap(540), "com.x", "com.x.PayActivity", "s:1a2b3c4d")
+        val hint = (guard.check("cur", duplicateInBatch = false, site = stamped) as GuardVerdict.Blocked).hint
+        assertTrue("应看到页面级老账 5 次，实际：$hint", "历史累计失败 5 次" in hint)
+        assertTrue("应说清这是页面级、不区分具体界面，实际：$hint", "不区分具体界面" in hint)
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun `指纹级有记录时优先于页面的老账`() {
+        val dir = tmp()
+        val book = PitBook(File(dir, "pits.json"))
+        val guard = FailureGuard(book)
+        val page = PitSite.of("ui_tap", tap(540), "com.x", "com.x.PayActivity")
+        repeat(9) { book.record("ui_tap", page, "click_not_found", "确认") }
+        val stamped = PitSite.of("ui_tap", tap(540), "com.x", "com.x.PayActivity", "s:1a2b3c4d")
+        repeat(2) {
+            guard.onExecuted(
+                "cur", failed = true, tool = "ui_tap",
+                code = "click_not_found", sample = "确认", site = stamped
+            )
+        }
+        val hint = (guard.check("cur", duplicateInBatch = false, site = stamped) as GuardVerdict.Blocked).hint
+        assertTrue("本屏 2 次就说 2 次，实际：$hint", "历史累计失败 2 次" in hint)
+        assertFalse("不拿整页 9 次夸大，实际：$hint", "9 次" in hint)
+        dir.deleteRecursively()
+    }
 }

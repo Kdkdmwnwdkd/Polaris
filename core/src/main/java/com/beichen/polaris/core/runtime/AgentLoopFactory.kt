@@ -140,6 +140,12 @@ object AgentLoopFactory {
          * app 层注入 `DeviceContextStore.foregroundClassFresh()`——与包名同一条新鲜度。
          */
         foregroundPage: () -> String = { "" },
+        /**
+         * 坑图位置键里的结构指纹（§11.21.8 最后一格）。默认空串 = 不拼指纹段。
+         *
+         * app 层注入 `PageStamp.fresh(...)`——与包名同源同新鲜度，换 App 即作废。
+         */
+        foregroundStamp: () -> String = { "" },
     ): AgentLoop {
         // 事件闸门必须先于 loop 存在：RealAgentLoop 的 onEvent 是构造参数，
         // 而闸门要用「send 期间才存在的租约」做判断——所以闸门是共享的可变单元，
@@ -186,6 +192,7 @@ object AgentLoopFactory {
             pits = pits,
             foregroundPackage = foregroundPackage,
             foregroundPage = foregroundPage,
+            foregroundStamp = foregroundStamp,
         )
         return RuntimeBoundAgentLoop(delegate, runtime, gate, session, source)
     }

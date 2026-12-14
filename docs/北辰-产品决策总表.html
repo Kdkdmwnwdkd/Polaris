@@ -64,7 +64,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-13 05:58</p>
+<p class="sub">最后更新 2026-12-14 17:55</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
@@ -4921,7 +4921,8 @@ ui_tap#确认                          ← 老记录 / 拿不到前台
 <ul>
 <li><strong>单 Activity 架构</strong>（大量 Flutter / RN / 单 Activity+Fragment 的 App）全应用一个类名，<br />
   页面段恒定，等价于 App 级——不指错，只是不区分。要再细就得有可靠的页面证据（根节点结构指纹），<br />
-  现在硬做就是编。</li>
+  当天写这句时是「硬做就是编」；<strong>2026-12-14 补上了第四段</strong>（见 §11.21.8「结构指纹」），<br />
+  页面段本身仍只认 Activity 类名。</li>
 <li><strong>页面级一旦有新记录，App 级历史不再显示</strong>。这是有意的：把整个 App 的总数搬到某一页上，<br />
   就是跨页面夸大。升级后第一次查询仍能回退到 App 级老账（那时页面级还没有记录）。</li>
 </ul>
@@ -4978,7 +4979,8 @@ ui_tap#确认                          ← 老记录 / 拿不到前台
 <code>PitLine</code>，只证明「两个字段可以不一样」，没证明「<code>group</code> 真的把纯动作填进去了」。<br />
 补一条走 <code>group</code> 的断言才钉住。这正是「测试自己造数据」的经典漏洞：造出来的对象<br />
 永远符合预期。</p>
-<p><strong>未做</strong>：单 Activity App 的页面区分（等价 App 级，要根节点结构指纹）。</p>
+<p><strong>已做（2026-12-14）</strong>：单 Activity App 的页面区分——根节点结构指纹作为第四段进键<br />
+（<code>pkg/a:Pay/s:1a2b3c4d/ui_tap#确认</code>），见 §11.21.8「结构指纹」段。</p>
 <p><strong>已做（2026-12-11）：补上用户界面——「我常踩哪些坑」终于看得见了。</strong></p>
 <p>坑图从 12-09 起就在记，但一次也没露过脸：记录只落在 <code>files/pits/pits.json</code>，唯一<br />
 出现的地方是熔断时那句预警。<strong>数据攒了却没人看得见，等于学会了但不说</strong>——这跟成本小票<br />
@@ -5233,8 +5235,9 @@ Agent 的 <code>write_file</code> / <code>edit_file</code> 上，用户在编辑
 <code>AppearanceLookPort.kt</code> 把 Android 依赖关在一个函数里，<code>SettingsFacade</code> 继续可 JVM 测；</li>
 <li><code>SettingKind.LOOK</code> 只影响「写入口」，不参与宽严判定：外观没有「撤销会放宽权限」这一说；</li>
 <li>写入与撤销共用 <code>applyRaw</code> 那一条通道（否则撤销会再调一次 setter、再 record 一次，<br />
-窗口把自己顶掉，按钮成了空操作——六项设置那一轮踩过）。</li>
+  窗口把自己顶掉，按钮成了空操作——六项设置那一轮踩过）。</li>
 </ul>
+<p>三条新增口径，各对一种「不报错、只是撤不对」：</p>
 <div class="tblwrap"><table>
 <thead>
 <tr>
@@ -5259,11 +5262,11 @@ Agent 的 <code>write_file</code> / <code>edit_file</code> 上，用户在编辑
 </table></div>
 <p>还有一条是入口纪律：<strong>外观页与 <code>MainActivity</code> 不许再直接调 <code>AppearanceState.setXxx</code></strong>。<br />
 直接调的表现是颜色变了、气泡没有——撤销功能静默失效，用户不会去查代码。<br />
-气泡挂在 <code>AppearanceScreen</code> 的滚动区外：翻到底部调色时气泡跟着滚走，<br />
-用户会以为「这一次没有撤销机会」。</p>
+气泡挂在 <code>AppearanceScreen</code> 的滚动区外：翻到底部调色时气泡跟着滚走，用户会以为<br />
+「这一次没有撤销机会」。</p>
 <p><strong>已做（2026-12-13）：⑤ 撤销气泡不能比事实早半步——写成功才开窗。</strong></p>
 <p>这一格修的是时序，不是口径。旧实现只有一行：</p>
-<pre><code>deps.fileBackupStore.backupBeforeWrite(path).also { deps.onWriteBackup(tool, path, it) }
+<pre><code class="language-kotlin">deps.fileBackupStore.backupBeforeWrite(path).also { deps.onWriteBackup(tool, path, it) }
 </code></pre>
 <p>备份成功、<strong>写还没发生</strong>，气泡已经在界面上写着「12 秒内可撤」。后面那行<br />
 <code>atomicWriteText</code> 一旦抛异常（目录被删、磁盘满、rename 前路径被占），界面同时出现<br />
@@ -5311,36 +5314,68 @@ Agent 的 <code>write_file</code> / <code>edit_file</code> 上，用户在编辑
 放在 <code>atomicWriteText</code> 之后、失败分支必须 abort」+ 3 条凭证行为）；变异组 <code>writecommit</code><br />
 5 条全捕获（写失败照样开窗 / 重复送 / 空备份不送 / 界面异常改写成写入失败 / abort 也送一次）。</p>
 <p><strong>已做（2026-12-13）：③ 跨会话撤销——窗口只在内存里，等于把「撤销」做成一次性的。</strong></p>
-<p>15 秒窗口是 <code>UndoWindow</code> 的一个字段，进程一死就没了。而手机上最常见的中断恰恰是<br />
-「切出去看一眼，回来进程已被杀」：用户回来只看到文件改了，以为 15 秒过了，其实可能还剩几秒。<br />
-第二条断线是会话：窗口不记自己属于哪段对话，切过去按钮还挂着，按下去撤的是另一段上下文里的文件。</p>
-<p>做法不是延长窗口，而是把「还有一次写入可撤」写进 <code>files/undo/pending.tab</code><br />
-（<code>AtomicJsonFile</code> 原子写），恢复时<strong>沿用原截止时刻</strong>。所以这不是「重启还能撤 15 秒」，<br />
-而是「同一分钟内的中断不再吞掉这次机会」；过了原截止时刻照样按接受处理。</p>
+<p>这一格补的原来是一条谁都没注意的断线：15 秒窗口是 <code>UndoWindow</code> 的一个字段，进程一死<br />
+就没了。而手机上最常见的中断恰恰是「切出去看一眼，回来进程已被杀」——低端机上尤其如此。<br />
+用户回来只看到文件已经改了，按钮不知何时消失，以为是 15 秒过了；其实可能还剩几秒。<br />
+第二条断线是会话：窗口不记自己属于哪段对话，切到别的对话，按钮还挂着，按下去撤的是<br />
+另一段上下文里的文件。</p>
+<p>做法不是延长窗口，是把「还有一次写入可撤」写进 <code>files/undo/pending.tab</code>（<code>AtomicJsonFile</code><br />
+原子写），恢复时<strong>沿用原截止时刻</strong>。所以这不是「重启之后还能撤 15 秒」，而是<br />
+<strong>「同一分钟内的中断不再吞掉这次机会」</strong>；过了原截止时刻，照样按接受处理。</p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th>口径</th><th>不这么做会怎样</th></tr>
+<tr>
+<th>口径</th>
+<th>不这么做会怎样</th>
+</tr>
 </thead>
 <tbody>
-<tr><td><strong>恢复不续窗</strong>（用记录里的 <code>expiresAtMs</code>）</td><td>每次重启白送一个完整窗口；三天前那一版重新变成按钮，按下去把后来的改动写回</td></tr>
-<tr><td><strong>记录不能把窗口改长</strong>（<code>0 &lt; expires-opened &lt;= 15 秒</code>）</td><td>手改一行记录就把 15 秒变 1 小时，绕过「超时即接受」</td></tr>
-<tr><td><strong>时钟回拨不信任</strong>（记录时刻比现在晚 2 秒以上就丢）</td><td>往回拨几分钟，已经接受过的窗口复活，而它指向的版本早被覆盖</td></tr>
-<tr><td><strong>备份不在就不画按钮</strong>（<code>has()</code> 同时看 <code>.meta</code> 与内容目录）</td><td>备份被清理后按钮还在，按下去必然失败，比不给更坏</td></tr>
-<tr><td><strong>换会话只收起，不清记录</strong></td><td>切一下对话撤销就没了；切回来还剩几秒就该还能撤几秒</td></tr>
-<tr><td><strong>窗口结束必清盘</strong>（撤销 / 失败 / 不用 / 新回合）</td><td>已经撤过的那一版下次启动复活，再撤一次把后来的改动写回</td></tr>
+<tr>
+<td><strong>恢复不续窗</strong>（用记录里的 <code>expiresAtMs</code>，不是 <code>now + 15 秒</code>）</td>
+<td>每次重启白送一个完整窗口；三天前写坏的那一版会在某次启动后重新变成按钮，按下去把后来的改动整个写回</td>
+</tr>
+<tr>
+<td><strong>记录不能把窗口改长</strong>（必须 <code>0 &lt; expires-opened &lt;= 15 秒</code>）</td>
+<td>手改一行记录就能把 15 秒变 1 小时，绕过「超时即接受」</td>
+</tr>
+<tr>
+<td><strong>时钟回拨不信任</strong>（记录时刻比现在晚 2 秒以上就丢弃）</td>
+<td>把系统时间往回拨几分钟，已经接受过的窗口就复活了——而它指向的版本早已被覆盖</td>
+</tr>
+<tr>
+<td><strong>备份不在就不画按钮</strong>（<code>has()</code> 同时看 <code>.meta</code> 与内容目录）</td>
+<td>备份被保留策略清掉后按钮还在，按下去必然失败，比不给更坏</td>
+</tr>
+<tr>
+<td><strong>换会话只收起，不清记录</strong></td>
+<td>切一下对话撤销就没了；切回来还剩几秒就该还能撤几秒</td>
+</tr>
+<tr>
+<td><strong>窗口一结束必清盘</strong>（撤销成功 / 失败 / 点不用 / 新回合）</td>
+<td>已经撤过的那一版会在下次启动复活成按钮，再撤一次把用户后来的改动写回</td>
+</tr>
 </tbody>
 </table></div>
-<p>结构性一条：<strong>开窗与清盘挂在同一层</strong>。<code>record</code> 先开窗再落盘，两处用同一个时间戳；<br />
-facade 自己再取一次 <code>now()</code>，内存窗口与磁盘记录差 1ms，重启后按钮晚 1ms 消失。</p>
-<p><strong>已知局限</strong>：恢复后在编辑器里手改未保存再按撤销仍会吞掉手改（编辑器原来靠内存里的<br />
-「保存后又改过」判断，跨进程后依据没了）；只留最近一条，不做撤销栈。</p>
+<p>还有一条结构性：<strong>清盘与开窗必须挂在同一层</strong>。<code>record</code> 先开窗再落盘，且两处用同一个<br />
+时间戳——<code>ChatUndoFacade</code> 自己再取一次 <code>now()</code>，内存窗口与磁盘记录就差 1ms，重启后<br />
+按钮晚 1ms 消失；差别小到测不出来，但「两处各自取时间」这个写法每加一个字段就会再错一次。</p>
+<p><strong>已知局限</strong>：① 恢复之后用户在编辑器里手改未保存，再按撤销仍会吞掉手改——编辑器原来<br />
+靠内存里的「保存后又改过」判断，跨进程之后这个判断的依据没了；② 时钟被大幅回拨且<br />
+恰好落在 2 秒容差内的情况无法完全识别（代价是极窄的一次误给）；③ 只留最近一条，<br />
+与窗口同一个口径，不做撤销栈。</p>
 <p>判据：18 条 <code>PendingUndoTest</code> + 11 条 <code>PendingUndoBookTest</code> + 5 条 <code>FileUndoPersistenceTest</code><br />
-+ 10 条 <code>ChatUndoResumeTest</code> + <code>UndoWindowTest</code>/<code>RestoreHonestyTest</code> 各 +2；harness 14 条<br />
-（6 条读源码：VM 必须装存根且传当前会话 / 对话页必须常驻 <code>sync</code> / <code>record</code> 先开窗后落盘<br />
-且同一时刻 / <code>take</code>·<code>dismiss</code>·<code>beginTurn</code> 必须清盘 / <code>restore</code> 不许调 <code>offer()</code> /<br />
-<code>has()</code> 必须同时看记录与内容目录）；变异组 <code>resume</code> 11 条全捕获。</p>
++ 10 条 <code>ChatUndoResumeTest</code>（app 层接线）+ <code>UndoWindowTest</code> / <code>RestoreHonestyTest</code> 各 +2；<br />
+harness 14 条（6 条读源码：VM 必须装存根且传当前会话 / 对话页必须常驻 <code>sync</code> /<br />
+<code>record</code> 先开窗后落盘且同一时刻 / <code>take</code>·<code>dismiss</code>·<code>beginTurn</code> 必须清盘 /<br />
+<code>restore</code> 不许调 <code>offer()</code> / <code>has()</code> 必须同时看记录与内容目录）；<br />
+变异组 <code>resume</code> 11 条全捕获（续窗 / 过期照给 / 窗口改长 / 回拨照信 / 备份没了照给 /<br />
+换会话照显示 / 不落盘 / 清窗口不清盘 / 文件不清 / 不认版本号 / 每次 resume 都读盘）。</p>
 <p><strong>已做（2026-12-13）：⑤ 聊天背景撤销——设置里唯一一项「旧值是指针」的撤销。</strong></p>
-<p>背景图一直是设置里唯一没有撤销的一项，原因不难找：它绕开了 <code>SettingsFacade</code>，由 <code>AppearanceFacade</code> 直写 <code>ConfigStore</code>，撤销窗口根本不知道发生过这次改动。但把它收进同一条通道之后，冒出一个别的设置项都没有的问题——<strong>写回一个颜色一定成功，写回一个 <code>content://</code> URI 却可能指向一张已被删除的照片、或一个权限已被收回的文件</strong>。不验证就写，用户看到的是「撤销成功」，屏幕上是白板；这比不给按钮更坏。</p>
+<p>背景图一直是设置里唯一没有撤销的一项，原因不难找：它绕开了 <code>SettingsFacade</code>，<br />
+由 <code>AppearanceFacade</code> 直写 <code>ConfigStore</code>，撤销窗口根本不知道发生过这次改动。<br />
+但把它收进同一条通道之后，冒出一个别的设置项都没有的问题——<strong>写回一个颜色一定成功，<br />
+写回一个 <code>content://</code> URI 却可能指向一张已被删除的照片、或一个权限已被收回的文件</strong>。<br />
+不验证就写，用户看到的是「撤销成功」，屏幕上是白板；这比不给按钮更坏。</p>
 <p>所以这一格的重点不是「能不能撤」，而是<strong>撤不了的时候说不说实话</strong>：</p>
 <div class="tblwrap"><table>
 <thead>
@@ -5368,7 +5403,7 @@ facade 自己再取一次 <code>now()</code>，内存窗口与磁盘记录差 1m
 </tr>
 <tr>
 <td><strong>浓度不登记为可撤销项</strong></td>
-<td>连续滑杆每一格都写盘，撤销撤的是上一格（差 1%），看不见变化却顶掉真正需要的机会</td>
+<td>连续滑杆每一格都写盘，撤销撤的是上一格（差 1%），看不见变化却顶掉真正需要的机会（刚换的图不想要了）</td>
 </tr>
 <tr>
 <td><strong>背景单列 <code>SettingKind.BACKGROUND</code>，不混进 <code>LOOK</code></strong></td>
@@ -5376,12 +5411,24 @@ facade 自己再取一次 <code>now()</code>，内存窗口与磁盘记录差 1m
 </tr>
 </tbody>
 </table></div>
-<p>结构性一条：背景的写入口必须与其它设置<strong>同一扇门</strong>（<code>SettingsFacade.setChatBackground</code> → <code>readRaw</code> → <code>applyRaw</code> → <code>record</code>）。绕开 facade 直写 <code>ConfigStore</code>，就是它此前一直缺席撤销的原因；再绕一次，气泡又会静默消失。</p>
-<p><strong>已知局限</strong>：① 可读性只探「能不能打开」，不保证能解码成位图——文件损坏时仍会显示空白，这一层判不出来；② 探测与真正渲染之间仍有毫秒级窗口，文件恰好在此刻被删仍可能白屏；③ SD 卡拔出 / 用户卸载存储空间时，URI 失效与本机删除在系统层是同一件事，文案只能把两种可能一起说。</p>
-<p>判据：11 条 <code>SettingBackgroundTest</code> + harness 10 条（5 条端到端 + 5 条读源码：唯一写通道 / 端口不直写 <code>ConfigStore</code> / <strong>先验后写</strong>的顺序 / 探测真接 <code>ContentResolver</code> / 外观页仍挂气泡）；变异组 <code>bgundo</code> 5 条全捕获（文案两向混 / 空串不归一 / 失败说通用话 / URI 不 trim / 混进外观）。</p>
+<p>结构性一条：背景的写入口必须与其它设置<strong>同一扇门</strong>（<code>SettingsFacade.setChatBackground</code><br />
+→ <code>readRaw</code> → <code>applyRaw</code> → <code>record</code>）。绕开 facade 直写 <code>ConfigStore</code>，就是它此前<br />
+一直缺席撤销的原因；再绕一次，气泡又会静默消失。</p>
+<p><strong>已知局限</strong>：① 可读性只探「能不能打开」，不保证能解码成位图——文件损坏时仍会显示空白，<br />
+这一层判不出来（要解码得把整张图读进内存，为一个 15 秒窗口不值得）；② 探测与真正渲染<br />
+之间仍有毫秒级窗口，文件恰好在此刻被删仍可能白屏；③ SD 卡拔出 / 用户卸载存储空间时，<br />
+URI 失效与本机删除在系统层是同一件事，文案只能把两种可能一起说。</p>
+<p>判据：11 条 <code>SettingBackgroundTest</code> + harness 10 条（5 条端到端 + 5 条读源码：唯一写通道 /<br />
+端口不直写 <code>ConfigStore</code> / <strong>先验后写</strong>的顺序 / 探测真接 <code>ContentResolver</code> / 外观页仍挂气泡）；<br />
+变异组 <code>bgundo</code> 5 条全捕获（文案两向混 / 空串不归一 / 失败说通用话 / URI 不 trim / 混进外观）。</p>
 <p><strong>已做（2026-12-14）：④ 撤销失败后的「事前问」——在 agent 那条路上一直是断的。</strong></p>
-<p>原来这一格记的是「等自动批准真放开了再补」，但前提就不准：<code>ApprovalTier.AUTO</code>（完全放权）<strong>现在就能选</strong>，而 <code>FILE_WRITE</code> 在这一档静默放行。于是「撤销失败就退化成事前问」这条承诺只在编辑器里成立——编辑器的 <code>UndoWindow.needsAsk</code> 有落点（下次保存前弹一句），对话页没人读它。用户按了撤销、看到「没撤回来：写入 notes/a.txt 现在仍是改过之后的样子」，下一句 agent 就把它又改了一遍，全程没有一句确认。</p>
-<p>这一格不新增任何状态机，只是把已有的失败事实接到审批链上——<strong>在「会不会被静默放行」之前多问一句</strong>。四条口径各对一种「不报错、只是问错了地方」：</p>
+<p>原来这一格记的是「等自动批准真放开了再补」，但前提就不准：<code>ApprovalTier.AUTO</code><br />
+（完全放权）<strong>现在就能选</strong>，而 <code>FILE_WRITE</code> 在这一档静默放行。于是「撤销失败就退化成<br />
+事前问」这条承诺只在编辑器里成立——编辑器的 <code>UndoWindow.needsAsk</code> 有落点（下次保存前<br />
+弹一句），对话页没人读它。用户按了撤销、看到「没撤回来：写入 notes/a.txt 现在仍是改过<br />
+之后的样子」，下一句 agent 就把它又改了一遍，全程没有一句确认。</p>
+<p>这一格不新增任何状态机，只是把已有的失败事实接到审批链上——<strong>在「会不会被静默放行」<br />
+之前多问一句</strong>。四条口径各对一种「不报错、只是问错了地方」：</p>
 <div class="tblwrap"><table>
 <thead>
 <tr>
@@ -5408,10 +5455,21 @@ facade 自己再取一次 <code>now()</code>，内存窗口与磁盘记录差 1m
 </tr>
 </tbody>
 </table></div>
-<p>结构性一条：判定必须放在<strong>跳过判定之前</strong>，且卡片正文与跨应用浮层必须是<strong>同一份</strong>——只改一处会出现两张不一样的卡（一张说「上次撤销没成功」，一张不说），用户按哪张都合理，但两张说的不是同一件事。这与 P0-2 的教训同源：预演与判定不同源时，用户看到的是被截断的理由。</p>
-<p><strong>已知局限</strong>：① 失败标记只在<strong>本进程内</strong>——跨进程恢复出来的窗口按撤销失败时，磁盘记录里只有一句给人看的话（「写入 a.txt」），拿它反推路径会猜错，所以这种情况不补问（要补得先把路径写进记录，是下一格的活）；② 用户撤销失败后又在编辑器里手改过，提示语不推断「现在是哪一版」，只说「那一次没退回去」——多说一句就会在那种情况下变成假话；③ 同一文件的两个不同写法（<code>a.txt</code> 与 <code>./a.txt</code>）能配对上，但符号链接与大小写不敏感的外部存储不在判定里（Android 内部存储区分大小写，这一条是刻意的）。</p>
-<p>判据：15 条 <code>UndoAskTest</code> + 6 条 <code>ChatUndoAskTest</code> + harness 12 条（6 条整句/配对 + 6 条读源码：审批链真调 <code>askNote</code> 且传 path / 跳过判定带 <code>undoNote == null</code> / 弹卡后 <code>acknowledgeFailed</code> / 卡片与浮层同源 / <code>record</code> 记 <code>offeredPath</code> / <code>take</code> 只失败留待办）；变异组 <code>undoask</code> 6 条全捕获（只判工具不判文件 / 用显示格式判定 / 读工具也算写 / 后缀不看段边界 / 大小写归一 / 文案不说是哪个文件）。</p>
-<p><strong>这一节到此收口</strong>：① 对话页气泡、② 编辑器的 15 秒窗口、③ 跨会话撤销、⑤ 背景图撤销、⑥ 外观三项，都已在 2026-12-10 ~ 12-14 之间落地；④ 随本轮补齐。</p>
+<p>结构性一条：判定必须放在<strong>跳过判定之前</strong>，且卡片正文与跨应用浮层必须是<strong>同一份</strong>——<br />
+只改一处会出现两张不一样的卡（一张说「上次撤销没成功」，一张不说），用户按哪张都合理，<br />
+但两张说的不是同一件事。这与 P0-2 的教训同源：预演与判定不同源时，用户看到的是被截断的理由。</p>
+<p><strong>已知局限</strong>：① 失败标记只在<strong>本进程内</strong>——跨进程恢复出来的窗口按撤销失败时，磁盘记录里<br />
+只有一句给人看的话（「写入 a.txt」），拿它反推路径会猜错，所以这种情况不补问（要补得先把<br />
+路径写进记录，是下一格的活）；② 用户撤销失败后又在编辑器里手改过，提示语不推断「现在是<br />
+哪一版」，只说「那一次没退回去」——多说一句就会在那种情况下变成假话；③ 同一文件的两个<br />
+不同写法（<code>a.txt</code> 与 <code>./a.txt</code>）能配对上，但符号链接与大小写不敏感的外部存储不在判定里<br />
+（Android 内部存储区分大小写，这一条是刻意的）。</p>
+<p>判据：15 条 <code>UndoAskTest</code> + 6 条 <code>ChatUndoAskTest</code> + harness 12 条（6 条整句/配对 + 6 条读源码：<br />
+审批链真调 <code>askNote</code> 且传 path / 跳过判定带 <code>undoNote == null</code> / 弹卡后 <code>acknowledgeFailed</code> /<br />
+卡片与浮层同源 / <code>record</code> 记 <code>offeredPath</code> / <code>take</code> 只失败留待办）；变异组 <code>undoask</code> 6 条全捕获<br />
+（只判工具不判文件 / 用显示格式判定 / 读工具也算写 / 后缀不看段边界 / 大小写归一 / 文案不说是哪个文件）。</p>
+<p><strong>这一节到此收口</strong>：① 对话页气泡、② 编辑器的 15 秒窗口、③ 跨会话撤销、⑤ 背景图撤销、<br />
+⑥ 外观三项，都已在 2026-12-10 ~ 12-14 之间落地；④ 随本轮补齐。</p>
 <h4>11.21.4 后果预演：这一步会让哪些东西失效</h4>
 <p>手机上一个动作的连带影响，比电脑上大得多——因为同一个账号登了几十个 App、共享一套权限和数据。</p>
 <div class="tblwrap"><table>
@@ -5702,7 +5760,7 @@ harness 6 条静态（两条收尾各一次 / 收尾在 reload 之前 / 开窗�
 按 id 过滤 / 切走不算）；变异 <code>RC7</code>（不过滤 → 翻倍）与 <code>RC8</code>（过滤写反）全 CAUGHT。</p>
 <p><strong>仍未做的</strong>：失败与被用户停止的回合仍然沉默——那两条路径拿不到 <code>history</code>，算不出用了多少<br />
 tokens；宁可不写，也不把「不知道」写成「没花钱」。① 两档报价仍在等策略层（没有「快」「稳」<br />
-两条可选执行路径，硬编两个数字就是编）；③ 电量归因不做。</p>
+两条可选执行路径，硬编两个数字就是编）；③ 电量归因不做（见上）。</p>
 <h4>11.21.6 记忆的所有权：能看、能改、能删</h4>
 <p>"不放心"的直接回应不是"请相信我"，是"<strong>你自己看</strong>"。</p>
 <p>三件事，缺一不可：</p>
@@ -5979,15 +6037,43 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 <p>哪些带、哪些不带，判据是「换台机器还成不成立」：</p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th>项</th><th>带吗</th><th>为什么</th></tr>
+<tr>
+<th>项</th>
+<th>带吗</th>
+<th>为什么</th>
+</tr>
 </thead>
 <tbody>
-<tr><td>计划模式 / 完成提醒 / 自动续跑</td><td>带</td><td>纯取向，与设备无关</td></tr>
-<tr><td>审批档位</td><td>带，但只往严的方向</td><td>见下</td></tr>
-<tr><td>背景图 URI</td><td><strong>不带</strong></td><td>SAF 授权是<strong>本机</strong>的，换台机器读不到——§11.21.3 ⑤ 踩过同一个坑（写回一个读不到的 URI 不报错，屏幕上什么都没有）</td></tr>
-<tr><td>背景浓度</td><td><strong>不带</strong></td><td>单独一个浓度没有意义：没有背景图时它不起作用，带过去只会让用户以为「背景还在」</td></tr>
-<tr><td>SSH 主机 / 端口 / 用户 / 私钥路径</td><td><strong>不带</strong></td><td>这是「这台机器怎么连」，换台机器往往连的是另一台</td></tr>
-<tr><td>API Key / 媒体 Key / GitHub PAT / 备用 Key</td><td><strong>不带</strong></td><td>凭据，F6 与 W-47 早已定论</td></tr>
+<tr>
+<td>计划模式 / 完成提醒 / 自动续跑</td>
+<td>带</td>
+<td>纯取向，与设备无关</td>
+</tr>
+<tr>
+<td>审批档位</td>
+<td>带，但只往严的方向</td>
+<td>见下</td>
+</tr>
+<tr>
+<td>背景图 URI</td>
+<td><strong>不带</strong></td>
+<td>SAF 授权是<strong>本机</strong>的，换台机器读不到——§11.21.3 ⑤ 踩过同一个坑（写回一个读不到的 URI 不报错，屏幕上什么都没有）</td>
+</tr>
+<tr>
+<td>背景浓度</td>
+<td><strong>不带</strong></td>
+<td>单独一个浓度没有意义：没有背景图时它不起作用，带过去只会让用户以为「背景还在」</td>
+</tr>
+<tr>
+<td>SSH 主机 / 端口 / 用户 / 私钥路径</td>
+<td><strong>不带</strong></td>
+<td>这是「这台机器怎么连」，换台机器往往连的是另一台</td>
+</tr>
+<tr>
+<td>API Key / 媒体 Key / GitHub PAT / 备用 Key</td>
+<td><strong>不带</strong></td>
+<td>凭据，F6 与 W-47 早已定论</td>
+</tr>
 </tbody>
 </table></div>
 <p>一句话：<strong>带的是「怎么被服务」，不带的是「这台机器怎么连、长什么样、拿什么钥匙」。</strong></p>
@@ -6000,13 +6086,28 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 <p>四条口径，每条都对着一种「不报错、只是悄悄变了」的坏法：</p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th>口径</th><th>写歪了会怎样</th></tr>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
 </thead>
 <tbody>
-<tr><td><strong>null 不是 false</strong>（包里没记的项不动）</td><td>老包恢复后，新机上刚打开的开关全被关掉</td></tr>
-<tr><td><strong>空串档位不进包</strong>（<code>ifBlank { null }</code>）</td><td><code>approvalTier()</code> 读不到时是空串；空串进包，恢复侧 <code>normalize</code> 会把空串退成智能审核，等于替用户「明确选了一次」——他从没做过这个选择</td></tr>
-<tr><td><strong>档位比较复用 <code>rankOf</code></strong></td><td>每个调用方自己写 <code>when(mode)</code> 比较，迟早有一处把 <code>AUTO</code> 判成更严——那种错不报错，只是把「拦住放宽」变成了「悄悄放宽」</td></tr>
-<tr><td><strong>同值算采纳但不写</strong></td><td>写一遍同值没有副作用，却让「这次到底改了什么」看不出来，也多一次无谓落盘</td></tr>
+<tr>
+<td><strong>null 不是 false</strong>（包里没记的项不动）</td>
+<td>老包恢复后，新机上刚打开的开关全被关掉</td>
+</tr>
+<tr>
+<td><strong>空串档位不进包</strong>（<code>ifBlank { null }</code>）</td>
+<td><code>approvalTier()</code> 读不到时是空串；空串进包，恢复侧 <code>normalize("")</code> 退成智能审核，等于替用户「明确选了一次」——他从没做过这个选择</td>
+</tr>
+<tr>
+<td><strong>档位比较复用 <code>rankOf</code></strong></td>
+<td>每个调用方自己写 <code>when(mode)</code> 比较，迟早有一处把 <code>AUTO</code> 判成更严——那种错不报错，只是把「拦住放宽」变成了「悄悄放宽」</td>
+</tr>
+<tr>
+<td><strong>同值算采纳但不写</strong></td>
+<td>写一遍同值没有副作用，却让「这次到底改了什么」看不出来，也多一次无谓落盘</td>
+</tr>
 </tbody>
 </table></div>
 <p>还有一处是查的时候才发现的：四项偏好在 <code>SettingsFacade</code> 里是 <code>MutableStateFlow</code>，<strong>只在构造时读一次盘</strong>。<br />
@@ -6026,12 +6127,28 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 <p><strong>写法有三种，且只认观察，不认模型自报。</strong></p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th>写法</th><th>证据</th><th>例</th></tr>
+<tr>
+<th>写法</th>
+<th>证据</th>
+<th>例</th>
+</tr>
 </thead>
 <tbody>
-<tr><td><code>出现：X</code></td><td>本回合 <code>ui_tree</code> 读到的屏里有 X</td><td><code>出现：退款成功</code></td></tr>
-<tr><td><code>不出现：X</code></td><td>最后读到的那一屏里没有 X</td><td><code>不出现：请输入支付密码</code></td></tr>
-<tr><td><code>工具成功：T</code></td><td>本回合 T 成功过</td><td><code>工具成功：write_file</code></td></tr>
+<tr>
+<td><code>出现：X</code></td>
+<td>本回合 <code>ui_tree</code> 读到的屏里有 X</td>
+<td><code>出现：退款成功</code></td>
+</tr>
+<tr>
+<td><code>不出现：X</code></td>
+<td>最后读到的那一屏里没有 X</td>
+<td><code>不出现：请输入支付密码</code></td>
+</tr>
+<tr>
+<td><code>工具成功：T</code></td>
+<td>本回合 T 成功过</td>
+<td><code>工具成功：write_file</code></td>
+</tr>
 </tbody>
 </table></div>
 <p>写在 <code>expect</code> 里的其他句子不被丢掉，而是记成「人话」——回执永远说「没法自动核对」。<br />
@@ -6039,25 +6156,56 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 <p><strong>三态，「没核到」既不是「没过」也不是「见到」。</strong></p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th>结论</th><th>含义</th><th>回执</th></tr>
+<tr>
+<th>结论</th>
+<th>含义</th>
+<th>回执</th>
+</tr>
 </thead>
 <tbody>
-<tr><td>见到</td><td>有正面证据</td><td>判据都见到了（N 条）</td></tr>
-<tr><td>没过</td><td>有相反证据</td><td>最后读到的那一屏上没有「X」</td></tr>
-<tr><td>没法核</td><td>这一回合没有可用证据</td><td>这一回合没读到屏幕，「X」没法核对</td></tr>
+<tr>
+<td>见到</td>
+<td>有正面证据</td>
+<td>判据都见到了（N 条）</td>
+</tr>
+<tr>
+<td>没过</td>
+<td>有相反证据</td>
+<td>最后读到的那一屏上没有「X」</td>
+</tr>
+<tr>
+<td>没法核</td>
+<td>这一回合没有可用证据</td>
+<td>这一回合没读到屏幕，「X」没法核对</td>
+</tr>
 </tbody>
 </table></div>
 <p>把「没法核」并进「没过」会冤枉一次真的成功；并进「见到」就是伪造完成。</p>
 <p>四个坑，每个都长得像「判对了」：</p>
 <div class="tblwrap"><table>
 <thead>
-<tr><th>口径</th><th>写歪了会怎样</th></tr>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
 </thead>
 <tbody>
-<tr><td><strong>只认最后一次 <code>plan_propose</code> 之后的观察</strong></td><td>批准前那几屏属于探查阶段；拿它当证据，<code>不出现：请输入支付密码</code> 会因为探查时没看到验证码而凭空通过</td></tr>
-<tr><td><strong>读屏失败不算空屏</strong></td><td>失败是「我不知道」，不是「屏幕上什么都没有」；当成空屏，一次无障碍没开就让所有否定判据通过</td></tr>
-<tr><td><strong>「出现」只要闪现过就算见到</strong></td><td>成功提示常常一闪而过；只认最后一屏会报「明明显示过退款成功，却说没过」</td></tr>
-<tr><td><strong>「不出现」看最后一屏</strong></td><td>早先有、最后没有 = 已经消失（验证码框关掉了），不能报没过</td></tr>
+<tr>
+<td><strong>只认最后一次 <code>plan_propose</code> 之后的观察</strong></td>
+<td>批准前那几屏属于探查阶段；拿它当证据，<code>不出现：请输入支付密码</code> 会因为探查时没看到验证码而凭空通过</td>
+</tr>
+<tr>
+<td><strong>读屏失败不算空屏</strong></td>
+<td>失败是「我不知道」，不是「屏幕上什么都没有」；当成空屏，一次无障碍没开就让所有「不出现」判据通过</td>
+</tr>
+<tr>
+<td><strong>「出现」只要闪现过就算见到</strong></td>
+<td>成功提示常常一闪而过；只认最后一屏会报「明明显示过退款成功，却说没过」</td>
+</tr>
+<tr>
+<td><strong>「不出现」看最后一屏</strong></td>
+<td>早先有、最后没有 = 已经消失（验证码框关掉了），不能报没过</td>
+</tr>
 </tbody>
 </table></div>
 <p>接线三处：<code>plan_propose</code> 多了 <code>expect</code>，<strong>有出界/不可撤步骤的计划没写判据就不提交批准</strong><br />
@@ -6083,21 +6231,53 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 <p>代价跟着来：任务类比「这件事」粗，同一类下不同 App 的提示语未必一样（微信说「退款成功」，<br />
 某个商城说「退款申请已提交」）。所以库里的话<strong>只当提示，绝不当判据</strong>，而且这条边界<br />
 落在代码结构上，不是一句承诺：</p>
-<div><table>
-<thead><tr><th>位置</th><th>允许</th><th>不许</th></tr></thead>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>允许</th>
+<th>不许</th>
+</tr>
+</thead>
 <tbody>
-<tr><td><code>PlanBroker.Plan.hint</code></td><td>卡片上一行灰字</td><td>拼进 <code>expect</code></td></tr>
-<tr><td><code>ToolResult</code></td><td>不出现</td><td>写进 <code>data</code>——模型看见就会照抄，那就是拿上一次的证据宣布这一次完成</td></tr>
-<tr><td><code>DoneCriteria.judge</code></td><td>完全不参与</td><td>作为判据列表的一项</td></tr>
+<tr>
+<td><code>PlanBroker.Plan.hint</code></td>
+<td>卡片上一行灰字</td>
+<td>拼进 <code>expect</code></td>
+</tr>
+<tr>
+<td><code>ToolResult</code></td>
+<td>不出现</td>
+<td>写进 <code>data</code>——模型看见就会照抄，那就是拿上一次的证据宣布这一次完成</td>
+</tr>
+<tr>
+<td><code>DoneCriteria.judge</code></td>
+<td>完全不参与</td>
+<td>作为判据列表的一项</td>
+</tr>
 </tbody>
 </table></div>
 <p>三条口径，每条都对着一种「不报错、只是结论错了」的坏法：</p>
-<div><table>
-<thead><tr><th>口径</th><th>写歪了会怎样</th></tr></thead>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
 <tbody>
-<tr><td><strong>只有全部核过才记</strong>（<code>total &gt; 0 &amp;&amp; met == total</code>）</td><td>把「这次没做成」记成「做完的样子」，下次拿一个错的模板去提醒人</td></tr>
-<tr><td><strong>入库前抹变量</strong>（复用坑图那套规则）</td><td>判据里带订单号 / 尾号，库跟着备份搬到另一台机器，等于把单号一起寄过去</td></tr>
-<tr><td><strong>提示必须带「不是本次判据」</strong></td><td>用户把库里的句子当成这次要核的标准，而系统根本不会核它</td></tr>
+<tr>
+<td><strong>只有全部核过才记</strong>（<code>total &gt; 0 &amp;&amp; met == total</code>）</td>
+<td>把「这次没做成」记成「做完的样子」，下次拿一个错的模板去提醒人</td>
+</tr>
+<tr>
+<td><strong>入库前抹变量</strong>（复用坑图那套规则）</td>
+<td>判据里带订单号 / 尾号，库跟着备份搬到另一台机器，等于把单号一起寄过去</td>
+</tr>
+<tr>
+<td><strong>提示必须带「不是本次判据」</strong></td>
+<td>用户把库里的句子当成这次要核的标准，而系统根本不会核它</td>
+</tr>
 </tbody>
 </table></div>
 <p>写的时候踩到一个真接口冲突：<code>PitSite.scrub</code> 把结果硬截到 24 字（按钮锚点够认就行），<br />
@@ -6116,12 +6296,26 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 什么，也无从判断该不该信。这页与「踩过的坑」成对放进设置的数据组：一个记「老在哪儿<br />
 出错」，一个记「这类事做成了长什么样」。</p>
 <p>三条排版决定，每条都对着一种「页面能打开、意思却错了」的坏法：</p>
-<div><table>
-<thead><tr><th>决定</th><th>写反了会怎样</th></tr></thead>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>决定</th>
+<th>写反了会怎样</th>
+</tr>
+</thead>
 <tbody>
-<tr><td>次数写「核对过 N 次」</td><td>坑图页那一行是「错过 N 次」，照抄过来意思正好反了：这数越大说明这类事被反复验证过、这条越可信；说成出错等于劝用户别信它</td></tr>
-<tr><td>过期的不删，标「太旧了不再提示」</td><td>直接从列表消失，用户下次遇到同类任务会问「我明明记过，怎么不提醒」——那时他只会认为功能坏了</td></tr>
-<tr><td>判据翻人话复用 <code>DoneCriteria.parse</code></td><td>界面另写一套前缀判断，某天两处对「不出现」的理解分了岔，用户看到的就和系统核的不是一回事</td></tr>
+<tr>
+<td>次数写「核对过 N 次」</td>
+<td>坑图页那一行是「错过 N 次」，照抄过来意思正好反了：这数越大说明这类事被反复验证过、这条越可信；说成出错等于劝用户别信它</td>
+</tr>
+<tr>
+<td>过期的不删，标「太旧了不再提示」</td>
+<td>直接从列表消失，用户下次遇到同类任务会问「我明明记过，怎么不提醒」——那时他只会认为功能坏了</td>
+</tr>
+<tr>
+<td>判据翻人话复用 <code>DoneCriteria.parse</code></td>
+<td>界面另写一套前缀判断，某天两处对「不出现」的理解分了岔，用户看到的就和系统核的不是一回事</td>
+</tr>
 </tbody>
 </table></div>
 <p>写的时候揪出一个真问题：<strong>「界面说还在提示」与「提计划时真的给」必须是同一个判定</strong>。<br />
@@ -6145,32 +6339,77 @@ F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重
 <p>触发点是「切到后台」，不是定时任务：备份最该发生的时刻是用户不再看它的时候，<br />
 而这个信号确定、免费。代价是切十次后台就会想写十次，所以有间隔与「有改动才写」两道闸。</p>
 <p>四条坏法，每条都对应一次「以为有、其实没有」：</p>
-<div><table>
-<thead><tr><th>坏法</th><th>表现</th></tr></thead>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>坏法</th>
+<th>表现</th>
+</tr>
+</thead>
 <tbody>
-<tr><td>每次都写</td><td>切十次后台，云盘里多十个一样的 25MB 包，用户以为出了什么事</td></tr>
-<tr><td>固定文件名覆盖</td><td>某次写到一半被杀，唯一一份就是坏的；换机那天才发现</td></tr>
-<tr><td>清理按「不是最新的就删」</td><td>把用户自己放进那个目录的文件删了——这是数据损坏，不是清理</td></tr>
-<tr><td>失败静默</td><td>用户以为一直在备份，三个月后换机发现最后一份是三个月前的</td></tr>
+<tr>
+<td>每次都写</td>
+<td>切十次后台，云盘里多十个一样的 25MB 包，用户以为出了什么事</td>
+</tr>
+<tr>
+<td>固定文件名覆盖</td>
+<td>某次写到一半被杀，唯一一份就是坏的；换机那天才发现</td>
+</tr>
+<tr>
+<td>清理按「不是最新的就删」</td>
+<td>把用户自己放进那个目录的文件删了——这是数据损坏，不是清理</td>
+</tr>
+<tr>
+<td>失败静默</td>
+<td>用户以为一直在备份，三个月后换机发现最后一份是三个月前的</td>
+</tr>
 </tbody>
 </table></div>
 <p>所以：文件名带时间戳（永不覆盖）、清理只认 <code>beichen-auto-</code> 这条命名规则且至少留一份、<br />
 失败原因分类后写进页面（不是一闪而过的 toast）、「上次成功是多久以前」要算得出来且<br />
 超过 7 天就说重话。</p>
 <p>写的时候遇到两个真问题：</p>
-<p>1. <strong>备份内容必须只有一处定义</strong>。手动导出那段组装逻辑原来长在 <code>BackupUseCase.exportTo</code><br />
-里；自动备份若再拼一份，某天加了新成员（比如判据库）只加在一处，就会出现<br />
-「自动备份恢复出来少东西」——而用户不会同时对比两个包，他只在换机那天发现少了一样。<br />
-所以抽出 <code>composeBytes()</code>，两条路都调它（harness D-04 钉住 Runner 不许自己组包）。</p>
-<p>2. <strong>失败后的重试间隔不能用「上次成功」算</strong>。用 <code>lastSuccessAt</code> 的话，一次失败之后<br />
-「距上次成功」永远很大，会变成每次切后台都试一遍；而若改成「拿尝试时的指纹判有没有<br />
-新数据」，又会反过来——一次失败就把后续全判成「没新数据」，用户修好目录也永不重试。<br />
-所以：指纹只在成功时写，间隔按 <code>lastAttemptAt</code> 且区分成功 / 失败两档（6 小时 / 30 分钟）。</p>
+<ol>
+<li><strong>备份内容必须只有一处定义</strong>。手动导出那段组装逻辑原来长在 <code>BackupUseCase.exportTo</code><br />
+   里；自动备份若再拼一份，某天加了新成员（比如判据库）只加在一处，就会出现<br />
+   「自动备份恢复出来少东西」——而用户不会同时对比两个包，他只在换机那天发现少了一样。<br />
+   所以抽出 <code>composeBytes()</code>，两条路都调它（harness D-04 钉住 Runner 不许自己组包）。</li>
+<li><strong>失败后的重试间隔不能用「上次成功」算</strong>。用 <code>lastSuccessAt</code> 的话，一次失败之后<br />
+   「距上次成功」永远很大，会变成每次切后台都试一遍；而若改成「拿尝试时的指纹判有没有<br />
+   新数据」，又会反过来——一次失败就把后续全判成「没新数据」，用户修好目录也永不重试。<br />
+   所以：指纹只在成功时写，间隔按 <code>lastAttemptAt</code> 且区分成功 / 失败两档（6 小时 / 30 分钟）。</li>
+</ol>
 <p>判据：19 条 <code>AutoBackupTest</code> + 20 条 harness（10 条端到端 + 10 条读源码钉接线）+<br />
 变异组 <code>autobackup</code> 11 条全捕获。文本断言 1926 → 1952，单测 1279 → 1298，<br />
 harness 基线 202 → 203。</p>
-<p><strong>仍未做</strong>：同一 App 内页面特征（首页的「确认」与支付页的「确认」仍是同一个坑），<br />
-属数据源问题（要根节点结构指纹），与坑图那条线是同一个尾巴。</p>
+<p><strong>已做（2026-12-14）：结构指纹——单 Activity App 的首页与支付页不再是同一个坑。</strong></p>
+<p>上一轮收口前留的最后一条尾巴：页面段只认 Activity 类名，于是 Flutter / ReactNative /<br />
+Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页与支付页的「确认」在坑图里<br />
+仍是同一条记录，而这类 App 恰恰最需要「别点错」。这一轮补第四段：</p>
+<pre><code>com.tencent.mm/a:Pay/s:1a2b3c4d/ui_tap#确认
+</code></pre>
+<p>指纹从无障碍树的<strong>资源 id</strong> 算（<code>PitStamp.of</code>），不用屏幕文本——文本一动作就<br />
+<code>invalidate()</code>，同一页连点两次会一次带、一次不带，<code>WARN_HITS = 3</code> 永远够不到；且消息数、<br />
+金额、倒计时每秒都在变，按文本算每条记录都是新坑。资源 id 是布局的一部分，换手机、换语言、<br />
+列表滚动都不变。数字抹成 <code>*</code>（<code>msg_item_3</code> 与 <code>msg_item_9</code> 是同一屏）；节点排序 + 去重<br />
+（遍历顺序抖动不换屏）；<strong>至少 3 个不同地标才发指纹</strong>——1~2 个会把只有那个按钮的屏并成一屏，<br />
+宁可返回空串退回 Activity 级（「错误的分组比不分组更误导」）。</p>
+<p>缓存侧（<code>PageStamp</code>）三条边界各对一种「不报错、只指错门牌」：<strong>绑定包名</strong>（换 App 旧指纹<br />
+作废，不靠窗口事件清——事件会丢）、<strong>同一条新鲜度</strong>（60 秒，与前台包名同源）、<br />
+<strong>拿不到证据就清空</strong>（自绘界面/OCR 伪树/<code>&lt;3</code> 地标不沿用上一屏指纹，否则两屏并坑）。<br />
+读屏（<code>ui_tree</code>）与动作前后（<code>runOnService</code>）各记一次；指纹只进位置键，不参与任何拦截判定。</p>
+<p>回退链由三级变五级：<code>页面+指纹 → 页面 → 指纹 → App → 无 App</code>，<strong>永不跨 App</strong>；<br />
+命中更粗一级时熔断文案由 <code>PitSite.coarserNote</code> 一处说准话（少指纹说「不区分具体界面」、<br />
+少页面说「不区分页面」、都少说两者），不再一律写「不区分页面」。界面人话层跳过指纹段<br />
+（不把 <code>s:.../ui_tap</code> 当工具名，也不把十六进制印给用户），并按<strong>页面+动作+原因</strong>合并多屏<br />
+记录、次数相加——否则同一按钮在三屏各错一次会变成三行一模一样的动作。</p>
+<p>判据：15 条 <code>PitStampTest</code> + 6 条 <code>PitSiteTest</code> 增补 + 4 条 <code>PitDigestTest</code> 增补 +<br />
+2 条 <code>PitBookSiteTest</code> 增补 + 9 条 <code>PageStampTest</code> + 17 条 harness（5 指纹计算 + 4 键与<br />
+回退链 + 3 熔断精度 + 2 界面人话 + 1 缓存 + 2 接线）+ 变异组 <code>pitstamp</code> 14 条全捕获。<br />
+文本断言 1952（未增），单测 1298 → 1335（103 文件），harness 基线 202 → 203（PASS=203 / SKIP=1，runner 204 个）。</p>
+<p><strong>§11.21.8 跨设备这一格至此全部收口</strong>：偏好、负知识（坑图）、完成判据、备份包、自动备份<br />
+全部落地；仍不做/未做的是「把备份自动传到某个云」（本 App 无服务器，云盘同步由用户的<br />
+云盘 App 完成，不冒充自己的责任）与跨设备实时同步。</p>
 <h4>11.21.9 明确不做的：拟人化人格</h4>
 <p>市面上有一类做法：给小模型"上课"、加遗忘、加惩罚，养成一个有性格的陪伴体。机制骨架可以借（衰减、试用、退役，§11.5 和 §11.17 已经借了），但<strong>人格包装不做</strong>。</p>
 <p>原因不是审美，是责任：<strong>一旦它像人，用户就会用对人的标准要求它，而它承担不了那个责任。</strong> 我们要的是"它老实"，不是"它可爱"。老实靠账本和判据，可爱靠人设和文案——后者一旦被识破，前面积累的信任会一起塌。</p>
@@ -6194,9 +6433,12 @@ harness 基线 202 → 203。</p>
   两个 App 的「确认」不再并成一个坑；同日补上用户界面「设置 → 踩过的坑」，按应用分组、<br />
   按次数降序、可一键清空。2026-12-12：<strong>页面特征落地</strong>——键变成三段式<br />
 <code>pkg/a:Pay/ui_tap#确认</code>，同一 App 的两页不再并坑；查询由细到粗回退、永不跨 App。<br />
-  单 Activity 架构的 App 仍等价 App 级，要更细需要根节点结构指纹，尚未做。<br />
+  单 Activity 架构的 App 仍等价 App 级，要更细需要根节点结构指纹（12-14 已补，见下）。<br />
   2026-12-13：坑图页按页面分小节 + 筛选（<code>PitDigest.pages</code>），页面特征第一次在<br />
-  界面上真的有用；「这个应用整体」固定最后一节。）</li>
+  界面上真的有用；「这个应用整体」固定最后一节。2026-12-14：<strong>结构指纹落地</strong>——<br />
+<code>PitStamp</code> 从无障碍树资源 id 算第四段（<code>pkg/a:Pay/s:1a2b3c4d/ui_tap#确认</code>），<br />
+  单 Activity App 的首页与支付页终于分开；回退链五级、永不跨 App，界面跳过指纹段并<br />
+  按「页面+动作+原因」合并多屏记录。）</li>
 <li><strong>后果预演已落地（2026-12-09）</strong>：<code>core/effects/Effects.kt</code> 的规则表 + <code>PlanTool</code> 卡片行 + <code>ApprovalPreview</code> 审批正文。<br />
   （2026-12-12：补上命令那一半——<code>CommandEffects</code> 17 条规则接进审批卡与执行日志，<br />
 <code>rm -rf</code> 不再无提示。2026-12-13：补上「可观察」那一半——系统角色（默认输入法/桌面/<br />
@@ -6206,16 +6448,19 @@ harness 基线 202 → 203。</p>
   （2026-12-12：对话页补上——<code>ChatUndoFacade</code> 把同一套窗口接到 agent 的写上，<br />
 <code>ToolDeps.onWriteBackup</code> 把备份 id 送出；多文件只撤最近一份并明说。<br />
 <strong>改判不做「全部撤销」</strong>：多文件回滚不是原子的，一半成功一半失败比只撤一份更糟。<br />
-  2026-12-13：设置十项可撤（六项 ConfigStore + 外观三项 <code>LookPort</code> + 背景图）；<br />
-  写文件的气泡改成<strong>写成功才开</strong>——<code>WriteTicket</code> 在 <code>atomicWriteText</code> 之后才把备份 id 送出去；<br />
-  同日补上<strong>跨会话撤销</strong>——记录落到 <code>files/undo/pending.tab</code>，恢复沿用原截止时刻，<br />
-  切会话只收起不清记录，窗口一结束必清盘；同日再补<strong>背景图撤销</strong>——旧值是指针（SAF URI），<br />
-  写回前必须探一次「还读得到吗」，读不到就说「重新选」而不是写白板；浓度是连续滑杆，刻意不登记。<br />
-  同日再补<strong>撤销失败后的「事前问」</strong>——审批链在静默放行之前读失败标记，同一个文件多问一句，问过即收口。<br />
-  §11.21.3 至此六格全部落地。）</li>
+  2026-12-13：设置六项可撤（收紧档位不给撤、不覆盖第二次改动）；写文件的气泡改成<br />
+<strong>写成功才开</strong>——<code>WriteTicket</code> 在 <code>atomicWriteText</code> 之后才把备份 id 送出去。<br />
+  同日补上外观三项（<code>LookPort</code>）与<strong>跨会话撤销</strong>（记录落 <code>files/undo/pending.tab</code>，恢复沿用<br />
+  原截止时刻；切会话只收起不清记录，窗口一结束必清盘）。同日再补<strong>背景图撤销</strong>——背景的旧值<br />
+  是指针（SAF URI），写回前必须探一次「还读得到吗」，读不到就说「重新选」而不是写白板；<br />
+  浓度是连续滑杆，刻意不登记。2026-12-14 再补<strong>撤销失败后的「事前问」</strong>——审批链在静默放行之前<br />
+  读失败标记，同一个文件多问一句、问过即收口（§11.21.3 六格至此全部落地）。）</li>
 <li><strong>成本可见的第一半已落地（2026-12-10）</strong>：<code>core/agent/RunReceipt.kt</code> 一回合一句话（步数 / 耗时 / 费用 / 流量），<br />
   接在对话页顶部，门槛 2 步 / 20 秒 / 1 分钱。两档报价仍缺——它要先有「快 / 稳」两条执行路径才谈得上，<br />
-  现在硬编两个数字就是编。</li>
+  现在硬编两个数字就是编。<br />
+  （2026-12-14：<strong>重来也记账</strong>——<code>regenerate</code> 走同一条收尾（<code>receipt.finish</code>），流量按本回合工具 id<br />
+  对齐、人切走就整段不算；两条错法都是「数字看着正常，只是不是这次花的」。失败与被停止的回合仍沉默：<br />
+  那两条路径拿不到 history，宁可不写也不把「不知道」写成「没花钱」。）</li>
 <li><strong>记忆所有权已落地（2026-12-10）</strong>：看 / 改 / 导出在记忆页上早已齐（图谱与列表、编辑、忘掉、导出 Markdown），<br />
   本轮补的是「改」里唯一缺的那项——<code>MemoryStore.setPinned</code> + 详情卡「永远别忘」，让 <code>pinned</code> 不再只有<br />
   「写入那一刻」能设。</li>
@@ -6224,15 +6469,15 @@ harness 基线 202 → 203。</p>
 <strong>合并</strong>不是覆盖（次数相加，两台各错 2 次与 1 次合起来正好到提醒门槛）。<br />
   （2026-12-14：<strong>偏好也带过去了</strong>——备份包新增 <code>preferences.json</code>，只装与设备无关的取向<br />
   （计划模式 / 完成提醒 / 自动续跑 / 审批档位），背景图与 SSH 属于本机设置不带；档位是<br />
-  <strong>单向棘轮</strong>：备份更严就采纳，更宽就按住并在回执里说清。同日<strong>完成判据成了数据对象</strong><br />
+<strong>单向棘轮</strong>：备份更严就采纳，更宽就按住并在回执里说清。同日<strong>完成判据成了数据对象</strong><br />
   （<code>core/agent/DoneCriteria.kt</code>：出现 / 不出现 / 工具成功，三态判定，跟计划同生命周期，<br />
   收尾拼进小票）。同日再补<strong>判据库</strong>（<code>core/agent/DoneLibrary.kt</code> + 备份成员<br />
-  <code>criteria.json</code>）——键不是 App 而是<strong>任务类</strong>：判据要在提计划时给用户看，那一刻前台是<br />
+<code>criteria.json</code>）——键不是 App 而是<strong>任务类</strong>：判据要在提计划时给用户看，那一刻前台是<br />
   北辰自己，App 键永远查空。库里的话只进卡片上的一行灰字，绝不进判定；只有「全部核过」<br />
   的回合才记，入库前抹掉单号。同日再补<strong>判据库的界面</strong>（设置 → 数据 →「做完的样子」）：<br />
   按任务类分组、次数写「核对过」不写「错过」、过期的不删只标「太旧了不再提示」、<br />
   可「忘掉这一类」；与提示共用 <code>DoneLibrary.fresh</code> 一处过期判定。2026-12-14 再补<br />
-  <strong>自动备份</strong>（<code>core/backup/AutoBackup.kt</code> + <code>AutoBackupRunner</code> + 设置 → 数据 →「自动备份」）：<br />
+<strong>自动备份</strong>（<code>core/backup/AutoBackup.kt</code> + <code>AutoBackupRunner</code> + 设置 → 数据 →「自动备份」）：<br />
   选一个目录（可以是云盘同步目录），退后台时有改动才写一份，文件名带时间戳、保留最近<br />
   5 份、只删自己命名规则内的文件；失败分类落盘并在页面上说清下一步。同步由云盘 App 做，<br />
   北辰不联网。跨设备这一格至此收口。）</li>
@@ -6523,7 +6768,7 @@ harness 基线 202 → 203。</p>
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>203 个 runner 全跑到，PASS=202 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1952 条 / 83 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-14 复跑）+ JVM 单测 <strong>101 个文件 / 1298 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>204 个 runner 全跑到，PASS=203 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-14 复跑）+ 文本断言 <strong>1952 条 / 83 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-14 复跑）+ JVM 单测 <strong>103 个文件 / 1335 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -7003,23 +7248,25 @@ harness 基线 202 → 203。</p>
 | 2026-12-12 | <strong>§11.21.2 未做项：页面特征——同一个 App 的两页不再是同一个坑</strong>。上一条把包名拼进了键，但首页与支付页的「确认」仍是一条记录：用户在支付页被告知「这里错过 5 次」，其中 3 次发生在首页。新增 <code>core/pit/PitPage.kt</code>（零 Android）把窗口事件的 Activity 类名归一成页面段，键变三段式 <code>com.tencent.mm/a:Pay/ui_tap#确认</code>。<strong>不用屏幕文本</strong>：<code>UiScreenText</code> 在每个动作后 <code>invalidate()</code>，同一页连点两次会一次带页面、一次不带，键在两级之间跳，<code>WARN_HITS = 3</code> 永远够不到——这正是坑图最怕的「代码齐全、数据为零、不报错」。四条口径各对一种「分错组」：通用名（<code>Main</code>/<code>Base</code>/<code>Launcher</code>/<code>Dialog</code>/容器控件）不当页面（错误的分组比不分更误导）/ 页面段必须依附包名（同名 Activity 跨 App 会撞）/ 内部类只看外层（<code>ChattingUI$1</code> 换实现就变）/ 带 <code>a:</code> 前缀（锚点里的斜杠「转账/收款」不能被当页面段）。两处时序陷阱只能靠判据钉：换 App 必须作废旧页面（否则拼出用户没去过的键）、同 App 内事件缺类名必须保留旧页面（键盘/Toast 会让同一页一半记录掉回 App 级）。查询回退链 <code>页面级 → App 级 → 无 App 老键</code>，<strong>永不跨 App</strong>；命中更粗一级时文案补「（这个应用里的记录，不区分页面）」。第一版把切剩的中间态（<code>a:Pay/ui_tap#确认</code>）也当候选——那是不存在的键形态，查它永远为空，等于升级即失忆且不报错。代价写明：单 Activity App 等价 App 级；页面级一旦有新记录就不再显示 App 级历史（不跨页夸大）。9+7+3+4 条单测 + 11 条 harness（3 条读源码：执行器真传 <code>foregroundPage</code> / 装配点走 <code>foregroundClassFresh</code> / 无障碍事件真传 <code>className</code>），<code>pitpage</code> 组四条 + <code>pit</code> 组两条全捕获；<code>RealAgentLoop</code> 压注释保持 1389 行上限。<strong>未做</strong>：单 Activity App 的页面区分（需根节点结构指纹）、坑图页按页面筛选 |<br />
 | 2026-12-12 | <strong>§11.21.3 未做项 ①：对话页的撤销气泡</strong>。编辑器保存后有 15 秒气泡，agent 写完文件没有——审批卡只在点之前说「会改什么」，真改完那一刻什么都不给，用户想撤得自己知道「编辑器 → 自动备份」。备份 id 一直有，只是没往外送：写钩子拿到就丢。<code>ToolDeps</code> 新增 <code>onWriteBackup(tool, path, backupId)</code>（默认空实现，桌宠不用管），<code>ToolAssembler</code> 顺路送出，<code>ChatUndoFacade</code> 复用 <code>UndoWindow</code> 开窗。四条口径各对一种「不崩、只把人带错」：只认 <code>write_file</code>/<code>edit_file</code>（猜错会撤错对象）/ 没副本不给按钮 / 不认识的工具<strong>不打断</strong>已有窗口（写完文件再点下屏幕，气泡就没了）/ 多文件必须明说「只撤这一份」。<strong>改判不做「全部撤销」</strong>：多文件回滚不是原子的，一半成功一半失败会留下不一致状态而用户以为全回去了，比只撤一份更糟。路径归一：反斜杠、重复斜杠、<code>./</code>、绝对路径只留末两段、超长保留尾部。15 + 14 条单测 + 14 条 harness（4 条读源码：钩子必须送工具名 / 必须挂 <code>ChatUndoHost</code> / 回合开始必须 <code>beginTurn</code> / 必须走 <code>restoreDetailed</code>），<code>writeundo</code> 组八条变异全捕获；harness 基线 192 → 193。<strong>未做</strong>：设置类旧值回滚、跨会话撤销、自动批准档下的「退化为事前问」 |<br />
 | 2026-12-13 | <strong>§11.21.4 未做项 ①：依赖图的可观察那一半——系统角色</strong>。原设想的「人工表 + 观察积累」里，观察那半改判：绝大多数连带影响观测不到（卸 A 后 B 要重新登录，要等用户几天后打开 B），能观测到的只有成败，而成败推不出依赖。例外是<strong>系统角色</strong>——默认输入法/桌面/无障碍是系统里写着的配置，<code>settings get</code> 与 <code>cmd package resolve-activity</code> 直接读出来，不是推断。而它恰好后果最重：卸默认输入法可能<strong>打不出字</strong>、卸默认桌面可能<strong>桌面空白</strong>，用户和模型都不会想到。落点是审批卡第一行（点「允许」前唯一还能改主意的时刻），代价 100–400ms。三条口径各对一种安静地说错：<strong>包名完整相等</strong>（前缀当相等会让卸 <code>com.foo</code> 时弹 <code>com.foobar</code> 的桌面）/ <strong>多 resolver 取第一个</strong>（系统实际用的那个）/ <strong>查不到 ≠ 没有</strong>（空集合什么都不说，绝不写「未发现风险」）。查询失败（通道未开/ROM 隐藏/超时）退成空集合，审批卡与上一版逐字相同。只在 <code>app_uninstall</code> 前查——三次 shell 乘每次点击就是天天卡顿。16 条单测 + 11 条 harness（4 条读源码），<code>systemrole</code> 组六条全捕获；<code>ChatViewModel</code> 靠合并五处旧注释保持 2783 行。<strong>未做</strong>：语义依赖仍是人工表、同一权限的其他持有者（需遍历全部包 grant）、跨表合并查询 |<br />
-| 2026-12-13 | <strong>§11.21.3 未做项 ②：设置类改动回滚——撤销不能变成放宽权限的旁路</strong>。文件撤销有备份兜底，设置没有：每项只有一个现值，setter 直接覆盖。新增 <code>core/settings/SettingUndo.kt</code>（零 Android，判定 + 窗口），在写入的那一刻把旧值留在内存里，给同一个 15 秒窗口。三条口径各对一种「不报错、只是把事做反」：<strong>撤销不能放宽权限</strong>（收紧档位后不给撤销，否则「撤销」按钮实际效果是把「逐步确认」调回「完全放权」）/ <strong>撤销不覆盖第二次改动</strong>（窗口记下改动后的值，按下时先比对现值；15 秒内手快改两次，按撤销会把第二次修改悄悄抹掉）/ <strong>撤不回来要说清现状</strong>（只说「撤销失败」等于没说）。另两条结构性：<strong>密钥不登记</strong>（撤销写回旧 Key，而它可能已在服务商侧作废——用户看到「已恢复」，下次请求 401，且像「中转站挂了」）/ <strong>能力重算必须挂在 <code>SettingsFacade</code> 上</strong>（撤销走同一条写入路径；留在宿主 setter 里就会漏掉撤销这条，开关开了、能力链还是关的）。改判不做「全部撤销」：一次只撤最近一项，且新改动一律顶掉旧窗——与文件撤销刻意不同（那里 <code>ui_tap</code> 不打断写文件气泡，因为两件事无关；这里是同一页另一项，用户会以为撤的是刚动的那项）。范围写明：只覆盖 SettingsFacade 六项，<strong>外观类不在内</strong>（<code>AppearanceState</code> 是独立单例）。15+14+12 条单测 + 15 条 harness（6 条读源码），<code>setundo</code> 组九条全捕获（放宽权限 / 覆盖第二次改动 / 超时差一毫秒 / 不关窗 / 不顶旧窗 / 空文案 / 读不出照写 / 撤成重做 / 档位不归一）；新增 harness 的 14 条静态断言已登记进 <code>assertion-baseline.txt</code>（接线层依赖 Android，编不进 kotlinc）。<strong>顺带修了变异门禁自身的一处判据缺陷</strong>：上轮页面段用了 <code>PP1</code>–<code>PP6</code>，与 <code>pitport</code> 组撞名——注册 237 条、唯一 id 只有 231 个，<code>--only PP1</code> 命中两条、报告里两行同名，读的人以为是重复输出，实际是「同一格两份拷贝」；已改为 <code>PG1</code>–<code>PG6</code>，现 237 注册 / 237 唯一 / 237 全 CAUGHT。<strong>未做</strong>：外观类撤销、跨会话撤销、自动批准| 2026-12-13 | <strong>§11.21.3 未做项 ⑤：撤销气泡不能比事实早半步——写成功才开窗</strong>。旧实现 <code>backupBeforeWrite(path).also { onWriteBackup(...) }</code> 在<strong>写之前</strong>就把气泡画出来了：<code>atomicWriteText</code> 抛异常时，工具卡说「写入失败」、旁边挂着「可撤」，点下去旧内容原样写回，于是「撤销成功」——用户以为自己救回了什么；更糟的是气泡还活着，15 秒内误触一次，撤掉的是上一次<strong>真正生效</strong>的写入。修法不把备份挪到写之后（它要保存旧内容），只把「送 id」挪后：新增 <code>core/undo/WriteCommit.kt</code> 的 <code>WriteTicket</code>，工具攥着凭证，<code>atomicWriteText</code> 成功才 <code>commit()</code>，失败分支显式 <code>abort()</code>。四条口径各对一种「不报错、只把人带错」：没 commit 不送 / 只送一次（否则一次写入算两次，「本回合还改了 N 个」变假）/ abort 之后不许 commit（异常分支补一句 commit 就绕过第一条）/ 备份 id 为空也要送（写成功但没副本时旧气泡必须被顶掉，否则按下去撤错对象）。<strong>改判不给 <code>ToolResult</code> 加「写完了」通道</strong>：那要把新字段穿过 ToolResult→loop→界面三层，任一环漏转发就是「气泡永远不出现」——本项目最常见的坏法；凭证在工具内部完成判定，少一个协议字段、少一层转发。<code>commit</code> 吞掉界面回调异常：文件写成功是事实，界面炸了不该把结果改写成「写入失败」。<strong>已知局限</strong>：写成功但落盘 0 字节这一层判不出（无写后读校验）；失败时的孤儿备份不删。7 条 <code>WriteCommitTest</code> + harness 18 条（+1 条读源码：两个写工具的 <code>commit()</code> 必须在 <code>atomicWriteText</code> 之后、失败分支必须 <code>abort()</code>；+3 条凭证行为），<code>writecommit</code> 组 5 条全捕获。<strong>未做</strong>：跨会话撤销、外观类撤销、自动批准档下的「退化为事前问」 |
-| 2026-12-13 | <strong>§11.21.2 未做项：坑图页按页面筛选——页面分开了，界面也得分开</strong>。页面特征让键分了三段，界面却还是平铺：一张卡片里五行「点了「确认」」，用户只能靠行首那半句「「Pay」页 ·」猜。而那半句是<strong>展示层拼出来的字符串</strong>，想让界面按页面分组就得把它解析回去——把「显示用的文字」当数据读，改一次措辞就崩。先改数据形状：<code>PitLine</code> 增加 <code>page</code>（结构化页面段）与 <code>action</code>（纯动作），<code>PitDigest.pages</code> 把一组切成小节；UI 在卡片内画小节标题，页面数 ≥ 2 才给筛选 chip。五条口径各对一种「不报错、只是读着不对」：<strong>「这个应用整体」固定最后一节</strong>（99 次的整体记录顶到第一屏）/ <strong>只有一种页面时不显示筛选</strong>（凭空多一次点击）/ <strong>筛选状态按应用隔离</strong> <code>remember(group.appKey)</code>（微信用「Pay 页」筛过，滑到淘宝也带着——卡片空成一片）/ <strong>卡片描述不随筛选变</strong>（「12 处」变「5 处」，用户以为坑少了）/ <strong>再点一次当前 chip 取消筛选</strong>（「全部」可能已被滚出屏幕）/ <strong>失效的筛选值必须收敛</strong>（<code>resolvePick</code>：用户刚「忘掉记录」或那一页再没出现，按旧页名过滤得到空列表，卡片一片空白，用户以为这个应用一条坑都没有——「空白」比「不筛」更误导）。<code>pages()</code> 每次都重排，不依赖调用方先排好——它在 UI 上每帧都会调，输入顺序不该成为契约。10 条 <code>PitDigestPagesTest</code> + harness 17 条（+5 行为、+2 读源码）；<code>pitdig</code> 组新增 6 条全捕获（含 <code>PDP6</code> 失效筛选值照样筛），该组现 12 条全 CAUGHT。<strong>第一个版本有个假判据</strong>：<code>PDP3</code>（纯动作也带前缀）存活——测试直接构造 <code>PitLine</code>，只证明「两个字段可以不一样」，没证明「<code>group</code> 真的把纯动作填进去了」；补一条走 <code>group</code> 的断言才钉住。<strong>未做</strong>：单 Activity App 的页面区分（等价 App 级，要根节点结构指纹） |
+| 2026-12-13 | <strong>§11.21.3 未做项 ②：设置类改动回滚——撤销不能变成放宽权限的旁路</strong>。文件撤销有备份兜底，设置没有：每项只有一个现值，setter 直接覆盖。新增 <code>core/settings/SettingUndo.kt</code>（零 Android，判定 + 窗口），在写入的那一刻把旧值留在内存里，给同一个 15 秒窗口。三条口径各对一种「不报错、只是把事做反」：<strong>撤销不能放宽权限</strong>（收紧档位后不给撤销，否则「撤销」按钮实际效果是把「逐步确认」调回「完全放权」）/ <strong>撤销不覆盖第二次改动</strong>（窗口记下改动后的值，按下时先比对现值；15 秒内手快改两次，按撤销会把第二次修改悄悄抹掉）/ <strong>撤不回来要说清现状</strong>（只说「撤销失败」等于没说）。另两条结构性：<strong>密钥不登记</strong>（撤销写回旧 Key，而它可能已在服务商侧作废——用户看到「已恢复」，下次请求 401，且像「中转站挂了」）/ <strong>能力重算必须挂在 <code>SettingsFacade</code> 上</strong>（撤销走同一条写入路径；留在宿主 setter 里就会漏掉撤销这条，开关开了、能力链还是关的）。改判不做「全部撤销」：一次只撤最近一项，且新改动一律顶掉旧窗——与文件撤销刻意不同（那里 <code>ui_tap</code> 不打断写文件气泡，因为两件事无关；这里是同一页另一项，用户会以为撤的是刚动的那项）。范围写明：只覆盖 SettingsFacade 六项，<strong>外观类不在内</strong>（<code>AppearanceState</code> 是独立单例）。15+14+12 条单测 + 15 条 harness（6 条读源码），<code>setundo</code> 组九条全捕获（放宽权限 / 覆盖第二次改动 / 超时差一毫秒 / 不关窗 / 不顶旧窗 / 空文案 / 读不出照写 / 撤成重做 / 档位不归一）；新增 harness 的 14 条静态断言已登记进 <code>assertion-baseline.txt</code>（接线层依赖 Android，编不进 kotlinc）。<strong>顺带修了变异门禁自身的一处判据缺陷</strong>：上轮页面段用了 <code>PP1</code>–<code>PP6</code>，与 <code>pitport</code> 组撞名——注册 237 条、唯一 id 只有 231 个，<code>--only PP1</code> 命中两条、报告里两行同名，读的人以为是重复输出，实际是「同一格两份拷贝」；已改为 <code>PG1</code>–<code>PG6</code>，现 237 注册 / 237 唯一 / 237 全 CAUGHT。<strong>未做</strong>：外观类撤销、跨会话撤销、自动批准档下的「退化为事前问」 |<br />
+| 2026-12-13 | <strong>§11.21.3 未做项 ⑤：撤销气泡不能比事实早半步——写成功才开窗</strong>。旧实现 <code>backupBeforeWrite(path).also { onWriteBackup(...) }</code> 在<strong>写之前</strong>就把气泡画出来了：<code>atomicWriteText</code> 抛异常时，工具卡说「写入失败」、旁边挂着「可撤」，点下去旧内容原样写回，于是「撤销成功」——用户以为自己救回了什么；更糟的是气泡还活着，15 秒内误触一次，撤掉的是上一次<strong>真正生效</strong>的写入。修法不把备份挪到写之后（它要保存旧内容），只把「送 id」挪后：新增 <code>core/undo/WriteCommit.kt</code> 的 <code>WriteTicket</code>，工具攥着凭证，<code>atomicWriteText</code> 成功才 <code>commit()</code>，失败分支显式 <code>abort()</code>。四条口径各对一种「不报错、只把人带错」：没 commit 不送 / 只送一次（否则一次写入算两次，「本回合还改了 N 个」变假）/ abort 之后不许 commit（异常分支补一句 commit 就绕过第一条）/ 备份 id 为空也要送（写成功但没副本时旧气泡必须被顶掉，否则按下去撤错对象）。<strong>改判不给 <code>ToolResult</code> 加「写完了」通道</strong>：那要把新字段穿过 ToolResult→loop→界面三层，任一环漏转发就是「气泡永远不出现」——本项目最常见的坏法；凭证在工具内部完成判定，少一个协议字段、少一层转发。<code>commit</code> 吞掉界面回调异常：文件写成功是事实，界面炸了不该把结果改写成「写入失败」。<strong>已知局限</strong>：写成功但落盘 0 字节这一层判不出（无写后读校验）；失败时的孤儿备份不删。7 条 <code>WriteCommitTest</code> + harness 18 条（+1 条读源码：两个写工具的 <code>commit()</code> 必须在 <code>atomicWriteText</code> 之后、失败分支必须 <code>abort()</code>；+3 条凭证行为），<code>writecommit</code> 组 5 条全捕获。<strong>未做</strong>：跨会话撤销、外观类撤销、自动批准档下的「退化为事前问」 |<br />
+| 2026-12-13 | <strong>§11.21.2 未做项：坑图页按页面筛选——页面分开了，界面也得分开</strong>。页面特征让键分了三段，界面却还是平铺：一张卡片里五行「点了「确认」」，用户只能靠行首那半句「「Pay」页 ·」猜。而那半句是<strong>展示层拼出来的字符串</strong>，想让界面按页面分组就得把它解析回去——把「显示用的文字」当数据读，改一次措辞就崩。先改数据形状：<code>PitLine</code> 增加 <code>page</code>（结构化页面段）与 <code>action</code>（纯动作），<code>PitDigest.pages</code> 把一组切成小节；UI 在卡片内画小节标题，页面数 ≥ 2 才给筛选 chip。五条口径各对一种「不报错、只是读着不对」：<strong>「这个应用整体」固定最后一节</strong>（99 次的整体记录顶到第一屏，用户点进「想看支付页」的意图被淹没，与「通用组最后」同构）/ <strong>只有一种页面时不显示筛选</strong>（给只有一页的应用加一层选择，等于凭空多一次点击）/ <strong>筛选状态按应用隔离</strong> <code>remember(group.appKey)</code>（微信用「Pay 页」筛过，滑到淘宝也带着——淘宝没有 Pay 页，卡片空成一片，用户以为淘宝没有坑）/ <strong>卡片描述不随筛选变</strong>（「12 处」变「5 处」，用户以为坑少了）/ <strong>再点一次当前 chip 取消筛选</strong>（只剩「全部」一条回退路，而它可能已被滚出屏幕）/ <strong>失效的筛选值必须收敛</strong>（<code>resolvePick</code>：用户刚「忘掉记录」或那一页再没出现，按旧页名过滤得到空列表，卡片一片空白，用户以为这个应用一条坑都没有——「空白」比「不筛」更误导）。<code>pages()</code> 每次都重排，不依赖调用方先排好——它在 UI 上每帧都会调，输入顺序不该成为契约。10 条 <code>PitDigestPagesTest</code> + harness 17 条（+5 行为、+2 读源码：必须调 <code>PitDigest.pages</code>、行标题用 <code>line.action</code>、<code>sections.size &gt;= 2</code> 才给筛选、<code>remember(group.appKey)</code> 隔离、筛选值必须过 <code>PitDigest.resolvePick</code>）；<code>pitdig</code> 组新增 6 条全捕获（含 <code>PDP6</code> 失效筛选值照样筛），该组现 12 条全 CAUGHT。<strong>第一个版本有个假判据</strong>：<code>PDP3</code>（纯动作也带前缀）存活——测试直接构造 <code>PitLine</code>，只证明「两个字段可以不一样」，没证明「<code>group</code> 真的把纯动作填进去了」；补一条走 <code>group</code> 的断言才钉住。<strong>未做</strong>：单 Activity App 的页面区分（等价 App 级，要根节点结构指纹） |<br />
 | 2026-12-13 | <strong>§11.21.3 未做项 ⑥：外观三项的撤销——颜色改错了也要能撤</strong>。空缺的理由原来是「存储不同源」：外观在 <code>AppearanceState</code> 这个 Compose 单例里，不在 <code>ConfigStore</code>。可用户不关心值存在哪——在设置页点错一个颜色，一样想撤。补的不是第二套撤销机制，而是一个读写端口：<code>LookPort</code>（读一项 / 写一项，按 <code>SettingId</code> 分派），生产实现 <code>AppearanceLookPort.kt</code> 把 Android 依赖关在一个函数里，<code>SettingsFacade</code> 继续可 JVM 测；<code>SettingKind.LOOK</code> 只影响写入口，不参与宽严判定。三条新口径各对一种「不报错、只是撤不对」：<strong>色号先归一</strong>（<code>#ffffff</code> 与 <code>#FFFFFF</code> 是同一个值，否则重粘一遍颜色会弹出一个什么都不改的撤销）/ <strong>只认 6 位色号</strong>（写入时已压成 6 位，撤销写回 8 位 ARGB 后与现值永不相等，表现为「撤销点了没反应」且每次都说「又被改过」）/ <strong>坏主题值退到跟随系统</strong>（<code>themeMode()</code> 归一，否则 <code>ThemeMode.valueOf</code> 抛异常，外观设置直接崩）。入口纪律：外观页与 <code>MainActivity</code> 不许再直接调 <code>AppearanceState.setXxx</code>——直接调的表现是颜色变了、气泡没有，撤销静默失效；气泡挂在 <code>AppearanceScreen</code> 滚动区外，翻到底部调色时不会滚走。判据：12 条 <code>SettingLookTest</code> + 2 条 <code>SettingUndoFacadeTest</code> + harness 20 条（+5 个检查：4 条行为 + 3 条读源码断言）；<code>setundo</code> 组新增 5 条全捕获，该组现 14 条全 CAUGHT。<strong>未做</strong>：聊天背景撤销（旧值是 SAF URI，要重新申请访问权限）、跨会话撤销 |</p>
-| 2026-12-13 | <strong>§11.21.3 未做项 ③：跨会话撤销——进程一死，撤销就没了</strong>。15 秒窗口原来只是 <code>UndoWindow</code> 的一个字段；手机上最常见的中断恰恰是「切出去看一眼，回来进程已被杀」，用户只看到文件改了，以为 15 秒过了。第二条断线是会话：窗口不记自己属于哪段对话，切过去按钮还挂着，按下去撤的是另一段上下文里的文件。做法不是延长窗口，而是把「还有一次写入可撤」写进 <code>files/undo/pending.tab</code>（原子写），恢复时<strong>沿用原截止时刻</strong>——不是「重启还能撤 15 秒」，是「同一分钟内的中断不再吞掉这次机会」。六条口径：恢复不续窗 / 记录不能把窗口改长 / 时钟回拨不信任 / 备份不在不画按钮 / 换会话只收起不清记录 / 窗口结束必清盘。已知局限：恢复后在编辑器里手改未保存再按撤销仍会吞掉手改；只留最近一条。判据：18 条 <code>PendingUndoTest</code> + 11 条 <code>PendingUndoBookTest</code> + 5 条 <code>FileUndoPersistenceTest</code> + 10 条 <code>ChatUndoResumeTest</code> + 两个 <code>+2</code>；harness 14 条（6 条读源码）；<code>resume</code> 组 11 条全捕获。<strong>未做</strong>：聊天背景撤销（SAF URI 要重新授权）、自动批准档下的「退化为事前问」 |
-| 2026-12-13 | <strong>§11.21.3 未做项 ⑤：聊天背景撤销——旧值是指针，不是值</strong>。背景一直是设置里唯一没有撤销的一项：它绕开 <code>SettingsFacade</code>，由 <code>AppearanceFacade</code> 直写 <code>ConfigStore</code>，撤销窗口根本不知道发生过这次改动。收进同一条通道后冒出一个别的设置项没有的问题——写回 <code>#FF8800</code> 一定成功，写回 <code>content://</code> URI 却可能指向一张已删除的照片、或一个权限被收回的文件；不验证就写，用户看到「撤销成功」，屏幕上是白板。六条口径：<strong>先验可读再落盘</strong> / <strong>读不到就说「可能已删除或权限被收回，请重新选」</strong> / <strong>空串与 null 同一状态</strong> / <strong>撤「清除」与撤「换图」文案分开</strong> / <strong>浓度不登记</strong>（滑杆每格写盘，撤销撤的是上一格）/ <strong>背景单列 <code>SettingKind.BACKGROUND</code> 不混 <code>LOOK</code></strong>。结构性一条：写入口必须与其它设置同一扇门。局限：只探「能否打开」不保证能解码；探测与渲染间仍有毫秒窗口；URI 失效与文件删除在系统层是同一件事。判据：11 条 <code>SettingBackgroundTest</code> + harness 10 条 + <code>bgundo</code> 组 5 条全捕获。<strong>未做</strong>：④ 自动批准档下的「退化为事前问」 |
-| 2026-12-14 | <strong>§11.21.3 未做项 ④：撤销失败后的「事前问」——这一格的前提写错了</strong>。原文记的是「等自动批准真放开了再补」，但 <code>ApprovalTier.AUTO</code>（完全放权）现在就能选，<code>FILE_WRITE</code> 在这一档静默放行，所以「撤销失败就退化成事前问」只在编辑器里成立（<code>needsAsk</code> 有落点，对话页没人读）。用户按了撤销、看到「没撤回来：写入 notes/a.txt 现在仍是改过之后的样子」，下一句 agent 就把它又改了一遍，全程没有一句确认。做法不新增状态机：<code>ChatUndoFacade</code> 在 <code>take</code> 失败时记住文件路径，审批链在<strong>跳过判定之前</strong>问一次 <code>askNote</code>。四条口径：<strong>只问同一个文件</strong>（问错比不问更贵）/ <strong>只问一次</strong>（不清会把完全放权变成每步都问）/ <strong>路径按结构比不按显示比</strong>（<code>shortPath</code> 把两个不同目录的同名文件压成一样）/ <strong>只认写工具 + 空路径不猜</strong>。结构性一条：判定必须在跳过判定之前，卡片与跨应用浮层必须同源。已知局限：失败标记只在本进程内（跨进程恢复的窗口按撤销失败时反推路径会猜错，宁可不问）；用户后来手改过时提示语不推断版本。判据：15 条 <code>UndoAskTest</code> + 6 条 <code>ChatUndoAskTest</code> + harness 12 条；<code>undoask</code> 组 6 条全捕获。harness 基线 197 → 198；文本断言 1834 → 1849（新增文件 14 条 + <code>SystemRoleVerification</code> 12 → 13，均已登记理由）；单测 1175 → 1196。<strong>§11.21.3 六格至此全部落地</strong> |
-| 2026-12-14 | <strong>§11.21.5 未做项 ②：重来这一条路也在花钱，小票却没挂上</strong>。小票从 12-10 起只挂在 <code>send</code> 上。<code>regenerate</code> 走同一个开场（<code>onStarted</code> 里 <code>receipt.begin()</code> 会清掉上一张），却没有任何收尾——点「重来」、又花一遍钱，全程无言；因为开场是共用的，连「上一张过期小票」都不会残留，所以这条缺陷唯一的症状就是<strong>沉默</strong>。补的时候冒出两个只在重来时出现的坑：<strong>流量必须按本回合工具 id 对齐</strong>（上一版尝试的工具卡还挂在同一轮里，直接求和的表现是「刚点重来流量翻倍」——数字看着合理，只是不是这次花的）；<strong>人已切到别的对话就整段不算</strong>（后台跑完时传进来的 tail 是当前显示的那段对话，它的截图与这一回合无关，算进去就是「这轮 12 MB」，别人的）。还有一处顺序不能动：收尾必须在 <code>reloadActiveMessages()</code> 之前——reload 之后屏幕只剩选中变体，本轮工具卡已不在 tail 里，那时再算流量恒为 0（不报错，只是「2.1 MB」再也不出现）。判据：<code>RunReceiptTest</code> +2 条、<code>ReceiptVerification</code> R-15/R-16、harness 6 条静态、变异 <code>RC7</code>/<code>RC8</code> 全 CAUGHT；文本断言 1849 → 1855；单测 1196 → 1198。<strong>未做</strong>：失败与被用户停止的回合仍沉默、两档报价（无策略层）、电量归因 |
-| 2026-12-14 | <strong>§11.21.8 未做项 ①：偏好跟着备份走，但审批档位只往严的方向</strong>。坑图能带过去之后，剩下这张表的第一行是「用户偏好」。查下来它根本没有独立的数据层：「带」的形态是整份模型档案（<code>ConfigBackup.profilesJson</code>），而档案里最要紧的是 Key——F6 之后 Key 不进包，「带过去」实际是「带过去一个要重填 Key 的空壳」；真正与设备无关的取向（计划模式 / 完成提醒 / 自动续跑 / 审批档位）一项都没带。所以新开 <code>preferences.json</code> 成员，与 <code>config.json</code> 分开：<code>ConfigBackup</code> 的语义是「模型配置」、与凭据纠缠（脱敏逻辑盯着「像 Key 的字段」），偏好回答的是「这个人喜欢怎么被服务」；混在一起的坏处是 <code>hasConfig=false</code> 的包连偏好都搬不动，且将来某次脱敏正则收紧会把它一起抹空。带什么按「换个地方还成不成立」判：取向带，背景图 URI（SAF 授权是本机的，换台机器读不到——§11.21.3 ⑤ 同一个坑）、背景浓度、SSH、各类 Key 一律不带。<strong>档位是单向棘轮</strong>：恢复备份是主动动作，但档位是权限，把「完全放权」从别的机器带过来等于在新机上少问很多次，而用户此刻的注意力在「把数据搬回来」；放宽不报错、不弹窗，只是以后少问一句，所以拦在代码里——更严就采纳，更宽就按住并在回执里说清是哪一档、为什么没带。三个坑都长得像「算对了」：<strong>null 不是 false</strong>（老包把开关全关掉）、<strong>空串档位不进包</strong>（<code>approvalTier()</code> 读不到是空串，进包后 normalize 退成智能审核，等于凭空造出一次明确选择）、<strong>同值算采纳但不写</strong>（写一遍同值让「改了什么」看不出来）。判据：14 条 <code>PreferencePortabilityTest</code> + 12 条 harness（6 端到端 + 6 读源码钉接线）+ 变异组 <code>prefport</code> 7 条全捕获；文本断言 1855 → 1867（新增 9 条 Android 接线断言，已登记理由）、单测 1198 → 1212、harness 基线 197 → 198。写这组时变异门禁抓到一次<strong>真事故</strong>：漏掉一条「包里只记一项时其余三项保持本机」，前六条变异全绿，直到 PF4 才露馅——门禁发现的不是代码错，是测试自身的空洞。<strong>未做</strong>：完成判据仍不可携带（它还不是数据对象，只是任务描述里的一句话，要能存能判能带得先让它成为独立数据层）、自动同步、页面特征 |
-| 2026-12-14 | <strong>§11.21.8 未做项 ① 的前提：完成判据成了数据对象（能写、能判；「能带」还差一个库）</strong>。总表把「能带」的三样列成偏好、负知识、完成判据；前两样都带过去了，第三样一直没动，因为它<strong>根本不是一个对象</strong>——所谓「判据」就是计划摘要里的一句话，既存不下也判不了。所以这一轮先做前提 <code>core/agent/DoneCriteria.kt</code>：三种写法（<code>出现：X</code> / <code>不出现：X</code> / <code>工具成功：T</code>），只认本回合的观察，不认模型自报；三态（见到 / 没过 / 没法核），<strong>「没核到」既不是「没过」也不是「见到」</strong>——并进没过会冤枉一次真的成功，并进见到就是伪造完成。四个坑都长得像「判对了」：① <strong>只认最后一次 <code>plan_propose</code> 之后的观察</strong>（批准前那几屏属于探查阶段，拿它当证据会让「不出现：请输入支付密码」凭空通过）；② <strong>读屏失败不算空屏</strong>（失败是「我不知道」，不是「屏幕上什么都没有」，当成空屏则一次无障碍没开就让所有否定判据通过）；③ <strong>「出现」闪现过就算见到</strong>（只认最后一屏会报「明明显示过退款成功，却说没过」）；④ <strong>「不出现」看最后一屏</strong>（早先有、最后没有 = 已消失）。接线：<code>plan_propose</code> 增 <code>expect</code>，<strong>有出界/不可撤步骤的计划没写判据就不提交批准</strong>（退回补齐，且必须在挂起之前）；计划卡片批准前就摊开「做完的标准」；回合收尾把结论拼进同一行小票，没写判据时那一行不出现。判据：25 条 <code>DoneCriteriaTest</code> + 12 条 harness（6 端到端 + 6 读源码）+ 变异组 <code>donecriteria</code> 8 条全捕获；文本断言 1867 → 1885、单测 1212 → 1237、harness 基线 198 → 199。写这组时变异门禁抓到一次<strong>测试空洞</strong>：<code>indexOfLast</code> 改 <code>indexOfFirst</code> 全绿——样例里只有一个 <code>plan_propose</code>，两种写法等价；补上「拒一次、改一版再提」才钉住。<strong>未做</strong>：判据仍不可携带（数据层有了，但没有库；键得是任务或 App，而 <code>ui_tree</code> 不返包名，硬按文案建库带过去是一堆无主的句子）、自动同步、页面特征 |
-| 2026-12-14 | <strong>§11.21.8 未做项 ① 兑现：判据库——键不是 App，是任务类</strong>。上一轮把判据做成数据对象，但它跟着计划同生共死。要「带」缺的不是序列化，是<strong>归属</strong>。第一版按「包名 + 页面」归（坑图就这么归），查的时候才发现这条路是死的：坑图在<strong>执行那一刻</strong>记、也在那一刻查，前台就是被操作的 App；判据要<strong>在提计划时</strong>给用户看，那一刻用户正看着北辰的对话页，前台永远是北辰自己（<code>withoutOwner</code> 抹成空串）。硬用 App 键，查到的永远是空表——<strong>代码齐全、一条都不响</strong>，本项目最怕的那种坏法。所以键换成<strong>任务类</strong>（退款 / 付款 / 卸载 / 删除 / 注销 / 外发 / 安装），由计划的动词判出来：跨 App、跨设备都成立，「退款做完是退款成功」不因为换了 App 或换了手机而改。代价是类比「这件事」粗，同类的提示语未必一样，所以库里的话<strong>只当提示、绝不当判据</strong>，边界落在代码结构上——只进 <code>PlanBroker.Plan.hint</code>，不进 <code>expect</code>、不进 <code>ToolResult.data</code>（模型看见会照抄 = 拿上一次的证据宣布这一次完成）、不进 <code>DoneCriteria.judge</code>。三条口径都对着「不报错、结论却错」：<strong>只有全部核过才记</strong>（<code>total &gt; 0 &amp;&amp; met == total</code>，否则把「这次没做成」记成「做完的样子」）、<strong>入库前抹变量</strong>（复用坑图的规则；库跟着备份走，判据里的单号等于一起寄出去）、<strong>提示必须带「不是本次判据」</strong>（否则用户把库里那句当成这次要核的标准，而系统不会核它）。写的时候踩到一个真接口冲突：<code>PitSite.scrub</code> 硬截 24 字（锚点够用），处理判据会把整句剪成半句——<strong>半句判据比没有更误导</strong>，所以长度改成参数（锚点 24 / 判据 60）。携带走备份成员 <code>criteria.json</code>，恢复是合并（次数相加、判据跟新的一边、未来时间夹到现在），与坑图同一条语义。判据：27 条 <code>DoneLibraryTest</code> + 14 条 harness（7 端到端 + 7 读源码）+ 变异组 <code>donelib</code> 10 条全捕获；文本断言 1885 → 1905、单测 1237 → 1264、harness 基线 199 → 200。<strong>未做</strong>：自动同步（仍要手动传文件）、同一 App 内页面特征（要根节点结构指纹）、判据库的界面（攒下的提示看不到全貌、也清不掉） |
-| 2026-12-14 | <strong>§11.21.8 未做项 ③：判据库的界面——「做完的样子」</strong>。上一轮让判据库开始攒，但它只在同类任务再次出现时露一行灰字；平时用户不知道它记了什么，也无从判断该不该信。这页与「踩过的坑」成对放进设置的数据组。三条排版决定，每条都对着一种「页面能打开、意思却错了」的坏法：<strong>次数写「核对过 N 次」</strong>（坑图页那一行是「错过 N 次」，照抄过来意思正好反了——这数越大说明这类事被反复验证过、这条越可信，说成出错等于劝用户别信它）、<strong>过期的不删只标「太旧了不再提示」</strong>（直接从列表消失，用户下次遇到同类任务会问「我明明记过，怎么不提醒」，那时他只会认为功能坏了）、<strong>判据翻人话复用 <code>DoneCriteria.parse</code></strong>（界面另写一套前缀判断，某天两处对「不出现」的理解分了岔，用户看到的就和系统核的不是一回事）。写的时候揪出一个真问题：<strong>「界面说还在提示」与「提计划时真的给」必须是同一个判定</strong>——<code>DoneLibrary.hint</code> 原来把「多久算过期」内联在自己身上，界面要显示新鲜度就得再写一遍，两处迟早走偏，走偏的表现是「这一页写着还在提示，卡片上永远没有那一行」；所以抽出 <code>DoneLibrary.fresh(note, now)</code> 两边共用，harness U-03 就钉这一条。另一条边界：这页<strong>只读 + 忘掉</strong>，不给编辑——判据是「上一次真的做成时看到的样子」，让用户手写一条就可能与判定用的解析器理解不一致，比没有更坏；想让它学新的，去做成一次。忘掉分两级：忘掉这一类（其余六类照留）与全部忘掉——只有全清的话，用户为了丢掉一句失效提示得把另外六类的经验一起抹掉。判据：15 条 <code>DoneDigestTest</code> + 15 条 harness（9 端到端 + 6 读源码）+ 变异组 <code>donelibui</code> 11 条全捕获；文本断言 1905 → 1926、单测 1264 → 1279、harness 基线 200 → 201。<strong>未做</strong>：自动同步、同一 App 内页面特征 |
-| 2026-12-14 | <strong>§11.21.8 ① 最后一格：自动备份——从「能带过去」到「一直在那儿」</strong>。备份早就有，但要用户<strong>想起来</strong>点一次导出再传网盘；而备份真正的用户是「手机丢了的那个人」，那时他已经没法打开 App 去点导出。落地不是接云盘（没有服务器，也不该为聊天记录养一台）：用户用系统文件选择器指定一个目录——可以是某个云盘 App 的同步目录，北辰只管往那里写，上传由云盘自己做，<strong>不联网</strong>。触发点是「切到后台」而非定时任务：备份最该发生在用户不看它的时候，这个信号确定又免费；代价是切十次就想写十次，所以加了「有改动才写」与最小间隔两道闸。四条坏法各自对应一次「以为有、其实没有」：<strong>每次都写</strong>（云盘里十个一样的 25MB 包）、<strong>固定文件名覆盖</strong>（写到一半被杀，唯一一份就是坏的）、<strong>清理按「不是最新就删」</strong>（把用户自己放进去的文件删了，是数据损坏不是清理）、<strong>失败静默</strong>（三个月后换机发现最后一份是三个月前的）。所以文件名带时间戳、清理只认 <code>beichen-auto-</code> 且至少留一份、失败分类后写进页面、超过 7 天没成功就说重话。写的时候遇到两个真问题：① <strong>备份内容必须只有一处定义</strong>——原来组装逻辑长在 <code>exportTo</code> 里，自动备份再拼一份就会在某天「自动备份恢复出来少东西」，所以抽出 <code>composeBytes()</code> 两条路共用；② <strong>失败后的重试间隔不能用「上次成功」算</strong>（否则一次失败之后每次都试），也不能拿「尝试时」的指纹判有没有新数据（否则一次失败就永不重试）——指纹只在成功时写，间隔按 <code>lastAttemptAt</code> 分成功 / 失败两档（6 小时 / 30 分钟）。判据：19 条 <code>AutoBackupTest</code> + 20 条 harness（10 端到端 + 10 读源码）+ 变异组 <code>autobackup</code> 11 条全捕获；文本断言 1926 → 1952、单测 1279 → 1298、harness 基线 202 → 203。<strong>未做</strong>：同一 App 内页面特征（要根节点结构指纹） |
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
 | 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />
 | 设计 | Trae / Claude Code / Cursor 的四层折叠模型（A 当前动作永不折 / B 载荷 / C 推理默认收 / D 原始轨迹） |</p>
-<p><strong>抄法纪律：只取结论，不抄实现。</strong> 每次落地前用 <code>grep</code> 证明代码里没有对应实现（例如 "AI SDK|UIMessage" → 0 处）。</p>
+<p><strong>抄法纪律：只取结论，不抄实现。</strong> 每次落地前用 <code>grep</code> 证明代码里没有对应实现（例如 "AI SDK|UIMessage" → 0 处）。<br />
+| 2026-12-13 | <strong>§11.21.3 未做项 ③：跨会话撤销——进程一死，撤销就没了</strong>。15 秒窗口原来只是 <code>UndoWindow</code> 的一个字段，而手机上最常见的中断恰恰是「切出去看一眼，回来进程已被杀」；用户回来只看到文件改了，以为 15 秒过了，其实可能还剩几秒。第二条断线是会话：窗口不记自己属于哪段对话，切过去按钮还挂着，按下去撤的是另一段上下文里的文件。做法不是延长窗口，而是把「还有一次写入可撤」写进 <code>files/undo/pending.tab</code>（<code>AtomicJsonFile</code> 原子写），恢复时<strong>沿用原截止时刻</strong>——所以这不是「重启还能撤 15 秒」，而是「同一分钟内的中断不再吞掉这次机会」。六条口径各对一种「不报错、只是撤错」：<strong>恢复不续窗</strong>（每次重启白送一个窗口，三天前那一版重新可撤，按下去把后来的改动写回）/ <strong>记录不能把窗口改长</strong>（<code>0 &lt; expires-opened &lt;= 15 秒</code>，手改一行就能绕过「超时即接受」）/ <strong>时钟回拨不信任</strong>（记录时刻比现在晚 2 秒以上就丢，NTP 抖动留容差）/ <strong>备份不在不画按钮</strong>（<code>has()</code> 同时看 <code>.meta</code> 与内容目录，只判 meta 会在内容被清时报「可撤」而按下去必然失败）/ <strong>换会话只收起不清记录</strong>（切一下撤销就没了；切回来还剩几秒就该还能撤几秒）/ <strong>窗口结束必清盘</strong>（撤销/失败/不用/新回合，漏一处已撤的窗口下次启动复活）。结构性一条：开窗与清盘挂在同一层，<code>record</code> 先开窗后落盘且两处用同一个时间戳（facade 自己再取 <code>now()</code> 就差 1ms）。<strong>已知局限</strong>：恢复后在编辑器里手改未保存再按撤销仍会吞掉手改（编辑器原来靠内存里的「保存后又改过」判断，跨进程依据没了）；只留最近一条，不做撤销栈。判据：18 条 <code>PendingUndoTest</code> + 11 条 <code>PendingUndoBookTest</code> + 5 条 <code>FileUndoPersistenceTest</code> + 10 条 <code>ChatUndoResumeTest</code> + <code>UndoWindowTest</code>/<code>RestoreHonestyTest</code> 各 +2；harness 14 条（6 条读源码：VM 必须装存根且传当前会话 / 对话页必须常驻 <code>sync</code> / <code>record</code> 先开窗后落盘且同一时刻 / <code>take</code>·<code>dismiss</code>·<code>beginTurn</code> 必须清盘 / <code>restore</code> 不许调 <code>offer()</code> / <code>has()</code> 必须同时看记录与内容目录）；<code>resume</code> 组 11 条全捕获。<strong>未做</strong>：聊天背景撤销（SAF URI 要重新授权）、自动批准档下的「退化为事前问」 |<br />
+| 2026-12-13 | <strong>§11.21.3 未做项 ⑤：聊天背景撤销——旧值是指针，不是值</strong>。背景一直是设置里唯一没有撤销的一项：它绕开 <code>SettingsFacade</code>，由 <code>AppearanceFacade</code> 直写 <code>ConfigStore</code>，撤销窗口根本不知道发生过这次改动。收进同一条通道后冒出一个别的设置项没有的问题——写回 <code>#FF8800</code> 一定成功，写回 <code>content://</code> URI 却可能指向一张已删除的照片、或一个权限被收回的文件；不验证就写，用户看到「撤销成功」，屏幕上是白板。六条口径：<strong>先验可读再落盘</strong>（写进去那一刻屏幕已经白了）/ <strong>读不到就说「可能已删除或权限被收回，请重新选」</strong>（不退回通用的「没撤回来」）/ <strong>空串与 null 同一状态</strong>（ConfigStore 写入时空串走 <code>remove</code>，不归一则现值比对永远不等）/ <strong>撤「清除」与撤「换图」文案分开</strong>（一个放回图、一个找回旧图）/ <strong>浓度不登记</strong>（滑杆每格写盘，撤销撤的是上一格，看不见变化还顶掉真机会）/ <strong>背景单列 <code>SettingKind.BACKGROUND</code> 不混 <code>LOOK</code></strong>（否则交给外观端口，写进不存在的主题键，表现为「撤了没反应」）。结构性一条：写入口必须与其它设置同一扇门（<code>setChatBackground → readRaw → applyRaw → record</code>）。局限：只探「能否打开」不保证能解码（文件损坏仍白屏）；探测与渲染间仍有毫秒窗口；URI 失效与文件删除在系统层是同一件事，文案只能两种可能一起说。判据：11 条 <code>SettingBackgroundTest</code> + harness 10 条（5 端到端 + 5 读源码钉接线）+ <code>bgundo</code> 组 5 条全捕获。<strong>未做</strong>：④ 自动批准档下的「退化为事前问」（等该档真放开） |<br />
+| 2026-12-14 | <strong>§11.21.3 未做项 ④：撤销失败后的「事前问」——这一格的前提写错了</strong>。原文记的是「审批档为自动批准时，撤销失败后下一步写是否要先问（现在写文件默认每次问，这一档暂时用不上，等自动批准真放开了再补）」——但 <code>ApprovalTier.AUTO</code>（完全放权）现在就能选，<code>FILE_WRITE</code> 在这一档静默放行，所以「撤销失败就退化成事前问」这条承诺只在编辑器里成立（<code>UndoWindow.needsAsk</code> 有落点，对话页没人读）。用户按了撤销、看到「没撤回来：写入 notes/a.txt 现在仍是改过之后的样子」，下一句 agent 就把它又改了一遍，全程没有一句确认。做法不新增状态机：<code>ChatUndoFacade</code> 在 <code>take</code> 失败时记住那个文件的路径，审批链在<strong>跳过判定之前</strong>问一次 <code>askNote</code>。四条口径各对一种「问错了地方」：<strong>只问同一个文件</strong>（改 b 时弹「上次撤销没成功」，用户会去核对一个没问题的文件——问错比不问更贵）/ <strong>只问一次</strong>（弹过卡即 <code>acknowledgeFailed</code>，不清会把「完全放权」变成每步都问）/ <strong>路径按结构比不按显示比</strong>（<code>WriteUndo.shortPath</code> 把两个不同目录的同名文件压成 <code>…/x/notes.txt</code>，拿它判定会把提醒指到另一个文件）/ <strong>只认写工具 + 空路径不猜</strong>（<code>read_file</code> 同一个文件也弹，而读不覆盖任何东西）。结构性一条：判定必须在跳过判定之前，卡片正文与跨应用浮层必须同源（只改一处会出现两张不一样的卡）。<strong>已知局限</strong>：失败标记只在本进程内（跨进程恢复的窗口按撤销失败时，记录里只有一句给人看的话，反推路径会猜错，宁可不问）；用户后来又手改过时提示语不推断「现在哪一版」；符号链接与大小写不敏感的外部存储不在判定里。判据：15 条 <code>UndoAskTest</code> + 6 条 <code>ChatUndoAskTest</code> + harness 12 条（6 整句/配对 + 6 读源码钉接线）；变异组 <code>undoask</code> 6 条全捕获。harness 基线 197 → 198；文本断言 1834 → 1849（新增文件 14 条 + <code>SystemRoleVerification</code> 12 → 13，均已登记理由）；单测 1175 → 1196。§11.21.3 六格至此全部落地 |<br />
+| 2026-12-14 | <strong>§11.21.5 未做项 ②：重来这一条路也在花钱，小票却没挂上</strong>。小票从 12-10 起只挂在 <code>send</code> 上。<code>regenerate</code> 走同一个开场（<code>onStarted</code> 里 <code>receipt.begin()</code> 会清掉上一张），却没有任何收尾——点「重来」、又花一遍钱，全程无言；因为开场是共用的，连「上一张过期小票」都不会残留，所以这条缺陷唯一的症状就是<strong>沉默</strong>。补的时候冒出两个只在重来时出现的坑：<strong>流量必须按本回合工具 id 对齐</strong>（上一版尝试的工具卡还挂在同一轮里，直接求和的表现是「刚点重来流量翻倍」——数字看着合理，只是不是这次花的）；<strong>人已切到别的对话就整段不算</strong>（后台跑完时传进来的 tail 是当前显示的那段对话，它的截图与这一回合无关，算进去就是「这轮 12 MB」，别人的）。还有一处顺序不能动：收尾必须在 <code>reloadActiveMessages()</code> 之前——reload 之后屏幕只剩选中变体，本轮工具卡已不在 tail 里，那时再算流量恒为 0（不报错，只是「2.1 MB」再也不出现）。判据：<code>RunReceiptTest</code> +2 条（只算本轮 / 本回合无调用为零）、<code>ReceiptVerification</code> R-15/R-16、harness 6 条静态（两条收尾各一次 / 收尾在 reload 之前 / 开窗在公共入口 / tail 只取本轮 / 按 id 过滤 / 切走不算）、变异 <code>RC7</code>（不过滤→翻倍）与 <code>RC8</code>（过滤写反）全 CAUGHT；文本断言 1849 → 1855（新增 6 条接线断言，Android 层编不进 kotlinc，已登记理由）；单测 1196 → 1198。<strong>未做</strong>：失败与被用户停止的回合仍沉默（拿不到 history，算不出 tokens；宁可不写，也不把「不知道」写成「没花钱」）、两档报价（无策略层）、电量归因 |<br />
+| 2026-12-14 | <strong>§11.21.8 未做项 ①：偏好跟着备份走，但审批档位只往严的方向</strong>。坑图能带过去之后，剩下这张表的第一行是「用户偏好」。查下来它根本没有独立的数据层：「带」的形态是整份模型档案（<code>ConfigBackup.profilesJson</code>），而档案里最要紧的是 Key——F6 之后 Key 不进包，「带过去」实际是「带过去一个要重填 Key 的空壳」；真正与设备无关的取向（计划模式 / 完成提醒 / 自动续跑 / 审批档位）一项都没带。所以新开 <code>preferences.json</code> 成员，与 <code>config.json</code> 分开：<code>ConfigBackup</code> 的语义是「模型配置」、与凭据纠缠（脱敏逻辑盯着「像 Key 的字段」），偏好回答的是「这个人喜欢怎么被服务」；混在一起的坏处是 <code>hasConfig=false</code> 的包连偏好都搬不动，且将来某次脱敏正则收紧会把它一起抹空。带什么按「换个地方还成不成立」判：取向带，背景图 URI（SAF 授权是本机的，换台机器读不到——§11.21.3 ⑤ 同一个坑）、背景浓度、SSH、各类 Key 一律不带。<strong>档位是单向棘轮</strong>：恢复备份是主动动作，但档位是权限，把「完全放权」从别的机器带过来等于在新机上少问很多次，而用户此刻的注意力在「把数据搬回来」；放宽不报错、不弹窗，只是以后少问一句，所以拦在代码里——更严就采纳，更宽就按住并在回执里说清是哪一档、为什么没带。三个坑都长得像「算对了」：<strong>null 不是 false</strong>（老包把开关全关掉）、<strong>空串档位不进包</strong>（<code>approvalTier()</code> 读不到是空串，进包后 normalize 退成智能审核，等于凭空造出一次明确选择）、<strong>同值算采纳但不写</strong>（写一遍同值让「改了什么」看不出来）。判据：14 条 <code>PreferencePortabilityTest</code> + 12 条 harness（6 端到端 + 6 读源码钉接线）+ 变异组 <code>prefport</code> 7 条全捕获；文本断言 1855 → 1867（新增 9 条 Android 接线断言，已登记理由）、单测 1198 → 1212、harness 基线 197 → 198。写这组时变异门禁抓到一次<strong>真事故</strong>：漏掉一条「包里只记一项时其余三项保持本机」，前六条变异全绿，直到 PF4 才露馅——门禁发现的不是代码错，是测试自身的空洞。<strong>未做</strong>：完成判据仍不可携带（它还不是数据对象，只是任务描述里的一句话，要能存能判能带得先让它成为独立数据层）、自动同步、页面特征 |<br />
+| 2026-12-14 | <strong>§11.21.8 未做项 ① 的前提：完成判据成了数据对象（能写、能判；「能带」还差一个库）</strong>。总表把「能带」的三样列成偏好、负知识、完成判据；前两样都带过去了，第三样一直没动，因为它<strong>根本不是一个对象</strong>——所谓「判据」就是计划摘要里的一句话，既存不下也判不了。所以这一轮先做前提 <code>core/agent/DoneCriteria.kt</code>：三种写法（<code>出现：X</code> / <code>不出现：X</code> / <code>工具成功：T</code>），只认本回合的观察，不认模型自报；三态（见到 / 没过 / 没法核），<strong>「没核到」既不是「没过」也不是「见到」</strong>——并进没过会冤枉一次真的成功，并进见到就是伪造完成。四个坑都长得像「判对了」：① <strong>只认最后一次 <code>plan_propose</code> 之后的观察</strong>（批准前那几屏属于探查阶段，拿它当证据会让「不出现：请输入支付密码」凭空通过）；② <strong>读屏失败不算空屏</strong>（失败是「我不知道」，不是「屏幕上什么都没有」，当成空屏则一次无障碍没开就让所有否定判据通过）；③ <strong>「出现」闪现过就算见到</strong>（只认最后一屏会报「明明显示过退款成功，却说没过」）；④ <strong>「不出现」看最后一屏</strong>（早先有、最后没有 = 已消失）。接线：<code>plan_propose</code> 增 <code>expect</code>，<strong>有出界/不可撤步骤的计划没写判据就不提交批准</strong>（退回补齐，且必须在挂起之前）；计划卡片批准前就摊开「做完的标准」；回合收尾把结论拼进同一行小票，没写判据时那一行不出现。判据：25 条 <code>DoneCriteriaTest</code> + 12 条 harness（6 端到端 + 6 读源码）+ 变异组 <code>donecriteria</code> 8 条全捕获；文本断言 1867 → 1885、单测 1212 → 1237、harness 基线 198 → 199。写这组时变异门禁抓到一次<strong>测试空洞</strong>：<code>indexOfLast</code> 改 <code>indexOfFirst</code> 全绿——样例里只有一个 <code>plan_propose</code>，两种写法等价；补上「拒一次、改一版再提」才钉住。<strong>未做</strong>：判据仍不可携带（数据层有了，但没有库；键得是任务或 App，而 <code>ui_tree</code> 不返包名，硬按文案建库带过去是一堆无主的句子）、自动同步、页面特征 |<br />
+| 2026-12-14 | <strong>§11.21.8 未做项 ① 兑现：判据库——键不是 App，是任务类</strong>。上一轮把判据做成数据对象，但它跟着计划同生共死。要「带」缺的不是序列化，是<strong>归属</strong>。第一版按「包名 + 页面」归（坑图就这么归），查的时候才发现这条路是死的：坑图在<strong>执行那一刻</strong>记、也在那一刻查，前台就是被操作的 App；判据要<strong>在提计划时</strong>给用户看，那一刻用户正看着北辰的对话页，前台永远是北辰自己（<code>withoutOwner</code> 抹成空串）。硬用 App 键，查到的永远是空表——<strong>代码齐全、一条都不响</strong>，本项目最怕的那种坏法。所以键换成<strong>任务类</strong>（退款 / 付款 / 卸载 / 删除 / 注销 / 外发 / 安装），由计划的动词判出来：跨 App、跨设备都成立，「退款做完是退款成功」不因为换了 App 或换了手机而改。代价是类比「这件事」粗，同类的提示语未必一样，所以库里的话<strong>只当提示、绝不当判据</strong>，边界落在代码结构上——只进 <code>PlanBroker.Plan.hint</code>，不进 <code>expect</code>、不进 <code>ToolResult.data</code>（模型看见会照抄 = 拿上一次的证据宣布这一次完成）、不进 <code>DoneCriteria.judge</code>。三条口径都对着「不报错、结论却错」：<strong>只有全部核过才记</strong>（<code>total &gt; 0 &amp;&amp; met == total</code>，否则把「这次没做成」记成「做完的样子」）、<strong>入库前抹变量</strong>（复用坑图的规则；库跟着备份走，判据里的单号等于一起寄出去）、<strong>提示必须带「不是本次判据」</strong>（否则用户把库里那句当成这次要核的标准，而系统不会核它）。写的时候踩到一个真接口冲突：<code>PitSite.scrub</code> 硬截 24 字（锚点够用），处理判据会把整句剪成半句——<strong>半句判据比没有更误导</strong>，所以长度改成参数（锚点 24 / 判据 60）。携带走备份成员 <code>criteria.json</code>，恢复是合并（次数相加、判据跟新的一边、未来时间夹到现在），与坑图同一条语义。判据：27 条 <code>DoneLibraryTest</code> + 14 条 harness（7 端到端 + 7 读源码）+ 变异组 <code>donelib</code> 10 条全捕获；文本断言 1885 → 1905、单测 1237 → 1264、harness 基线 199 → 200。<strong>未做</strong>：自动同步（仍要手动传文件）、同一 App 内页面特征（要根节点结构指纹）、判据库的界面（攒下的提示看不到全貌、也清不掉） |<br />
+| 2026-12-14 | <strong>§11.21.8 未做项 ③：判据库的界面——「做完的样子」</strong>。上一轮让判据库开始攒，但它只在同类任务再次出现时露一行灰字；平时用户不知道它记了什么，也无从判断该不该信。这页与「踩过的坑」成对放进设置的数据组。三条排版决定，每条都对着一种「页面能打开、意思却错了」的坏法：<strong>次数写「核对过 N 次」</strong>（坑图页那一行是「错过 N 次」，照抄过来意思正好反了——这数越大说明这类事被反复验证过、这条越可信，说成出错等于劝用户别信它）、<strong>过期的不删只标「太旧了不再提示」</strong>（直接从列表消失，用户下次遇到同类任务会问「我明明记过，怎么不提醒」，那时他只会认为功能坏了）、<strong>判据翻人话复用 <code>DoneCriteria.parse</code></strong>（界面另写一套前缀判断，某天两处对「不出现」的理解分了岔，用户看到的就和系统核的不是一回事）。写的时候揪出一个真问题：<strong>「界面说还在提示」与「提计划时真的给」必须是同一个判定</strong>——<code>DoneLibrary.hint</code> 原来把「多久算过期」内联在自己身上，界面要显示新鲜度就得再写一遍，两处迟早走偏，走偏的表现是「这一页写着还在提示，卡片上永远没有那一行」；所以抽出 <code>DoneLibrary.fresh(note, now)</code> 两边共用，harness U-03 就钉这一条。另一条边界：这页<strong>只读 + 忘掉</strong>，不给编辑——判据是「上一次真的做成时看到的样子」，让用户手写一条就可能与判定用的解析器理解不一致，比没有更坏；想让它学新的，去做成一次。忘掉分两级：忘掉这一类（其余六类照留）与全部忘掉——只有全清的话，用户为了丢掉一句失效提示得把另外六类的经验一起抹掉。判据：15 条 <code>DoneDigestTest</code> + 15 条 harness（9 端到端 + 6 读源码）+ 变异组 <code>donelibui</code> 11 条全捕获；文本断言 1905 → 1926、单测 1264 → 1279、harness 基线 200 → 201。<strong>未做</strong>：自动同步、同一 App 内页面特征 |<br />
+| 2026-12-14 | <strong>§11.21.8 ① 最后一格：自动备份——从「能带过去」到「一直在那儿」</strong>。备份早就有，但要用户<strong>想起来</strong>点一次导出再传网盘；而备份真正的用户是「手机丢了的那个人」，那时他已经没法打开 App 去点导出。落地不是接云盘（没有服务器，也不该为聊天记录养一台）：用户用系统文件选择器指定一个目录——可以是某个云盘 App 的同步目录，北辰只管往那里写，上传由云盘自己做，<strong>不联网</strong>。触发点是「切到后台」而非定时任务：备份最该发生在用户不看它的时候，这个信号确定又免费；代价是切十次就想写十次，所以加了「有改动才写」与最小间隔两道闸。四条坏法各自对应一次「以为有、其实没有」：<strong>每次都写</strong>（云盘里十个一样的 25MB 包）、<strong>固定文件名覆盖</strong>（写到一半被杀，唯一一份就是坏的）、<strong>清理按「不是最新就删」</strong>（把用户自己放进去的文件删了，是数据损坏不是清理）、<strong>失败静默</strong>（三个月后换机发现最后一份是三个月前的）。所以文件名带时间戳、清理只认 <code>beichen-auto-</code> 且至少留一份、失败分类后写进页面、超过 7 天没成功就说重话。写的时候遇到两个真问题：① <strong>备份内容必须只有一处定义</strong>——原来组装逻辑长在 <code>exportTo</code> 里，自动备份再拼一份就会在某天「自动备份恢复出来少东西」，所以抽出 <code>composeBytes()</code> 两条路共用；② <strong>失败后的重试间隔不能用「上次成功」算</strong>（否则一次失败之后每次都试），也不能拿「尝试时」的指纹判有没有新数据（否则一次失败就永不重试）——指纹只在成功时写，间隔按 <code>lastAttemptAt</code> 分成功 / 失败两档（6 小时 / 30 分钟）。判据：19 条 <code>AutoBackupTest</code> + 20 条 harness（10 端到端 + 10 读源码）+ 变异组 <code>autobackup</code> 11 条全捕获；文本断言 1926 → 1952、单测 1279 → 1298、harness 基线 202 → 203。<strong>未做</strong>：同一 App 内页面特征（要根节点结构指纹） |<br />
+| 2026-12-14 | <strong>§11.21.8 最后一格：结构指纹——单 Activity App 的首页与支付页不再是同一个坑</strong>。页面段只认 Activity 类名，Flutter / ReactNative / Compose / 单 Activity+Fragment 全应用只有一个类名——首页与支付页在坑图里仍是同一条记录，而这类 App 恰恰最需要「别点错」。新增 <code>core/pit/PitStamp.kt</code> 从无障碍树的<strong>资源 id</strong> 算结构指纹，作为第四段进键（<code>pkg/a:Pay/s:1a2b3c4d/ui_tap#确认</code>）。<strong>不用屏幕文本</strong>：<code>UiScreenText</code> 一动作就 <code>invalidate()</code>，同一页连点两次一次带一次不带，<code>WARN_HITS=3</code> 永远够不到；且列表、金额、倒计时每秒都变。四条口径各对一种安静的坏法：数字抹成 <code>*</code>（<code>msg_item_3</code>/<code>msg_item_9</code> 同屏）、排序去重（遍历顺序抖动不换屏）、至少 3 个不同地标（1~2 个会把只有那个按钮的屏并坑，宁可退回 Activity 级）、全数字 id 不当第三个地标。app 侧新增 <code>PageStamp</code> 缓存三条边界：绑定包名（换 App 作废）、同一条 60 秒新鲜度、拿不到证据就清空（自绘/OCR 伪树/少地标不沿用上一屏）。回退链五级 <code>页面+指纹 → 页面 → 指纹 → App → 无 App</code> 永不跨 App，<code>PitSite.coarserNote</code> 按少哪一段说准精度；界面拆键跳过指纹段（不把 <code>s:.../ui_tap</code> 当工具名、不印十六进制），并按页面+动作+原因合并多屏记录、次数相加。判据：15 条 <code>PitStampTest</code> + 6 条 <code>PitSiteTest</code> + 4 条 <code>PitDigestTest</code> + 2 条 <code>PitBookSiteTest</code> + 9 条 <code>PageStampTest</code> + 17 条 harness + 变异组 <code>pitstamp</code> 14 条全捕获；文本断言 1952（未增）、单测 1298 → 1335、harness 基线 202 → 203（PASS=203 / SKIP=1，runner 204 个）。<strong>§11.21.8 跨设备这一格至此收口</strong>；仍不做把备份自动传到某个云（无服务器，云盘同步由用户的云盘 App 完成）与跨设备实时同步 |</p>
 <p class="foot">北辰 · Polaris · 这份文件由仓库内 markdown 生成，源文件：<code>北辰-产品决策总表.md</code></p>
 </div>
 </body>

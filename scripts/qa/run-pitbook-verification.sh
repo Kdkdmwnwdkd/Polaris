@@ -38,6 +38,7 @@ echo "[1/2] compiling pitbook harness ..."
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/FailureGuard.kt" \
   "$ROOT/scripts/qa/PitBookVerification.kt"
 

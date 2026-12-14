@@ -91,10 +91,12 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 #   前者只证明代码能跑，后者只证明这两个对象各自对；「有没有登记」只能静态查。
 # 2026-12-14：36 → 37。新增 DoneLibraryStore（判据库单例）——它的写点有两个
 # （回合收尾、备份恢复），与 PitStore 同一个「不收敛到一个入口就会互相覆盖」的理由。
+# 2026-12-14：37 → 38 → 39。新增 AutoBackupStore（自动备份策略与结果）、PageStamp（结构指纹缓存）。
+#   前者决定「什么时候写备份」，后者决定「同一个 App 的哪一屏」——两者都有跨用例残留。
 # 2026-12-14：37 → 38。新增 AutoBackupStore（自动备份策略与结果）——
 # 它按 filesDir 缓存一份状态，与 PitStore / DoneLibraryStore 同一条：
 # 「上次成功时间」若有两个实例各持一份，界面与写入方各说各话。
-check("A1 清单条数为 38", len(entries) == 38, f"实际 {len(entries)}")
+check("A1 清单条数为 39", len(entries) == 39, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

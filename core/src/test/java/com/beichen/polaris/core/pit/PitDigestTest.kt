@@ -194,4 +194,53 @@ class PitDigestTest {
         assertTrue("首页那行", lines.any { "「LauncherUI」页" in it.title })
         assertTrue("支付页那行", lines.any { "「Pay」页" in it.title })
     }
+
+    @Test
+    fun `带指纹段的键拆出指纹，工具与锚点不被污染`() {
+        assertEquals(
+            PitDigest.Site("com.x", "ui_tap", "确认", "Pay", "1a2b3c4d"),
+            PitDigest.site("com.x/a:Pay/s:1a2b3c4d/ui_tap#确认")
+        )
+        assertEquals(
+            "只有指纹时 page 为空、stamp 仍在",
+            PitDigest.Site("com.x", "ui_tap", "确认", "", "1a2b3c4d"),
+            PitDigest.site("com.x/s:1a2b3c4d/ui_tap#确认")
+        )
+    }
+
+    @Test
+    fun `结构指纹不出现在界面文案里`() {
+        val lines = PitDigest.group(
+            listOf(pit("com.x/s:1a2b3c4d/ui_tap#确认", 4)),
+            now
+        ) { "X" }.single().lines
+        val all = lines.joinToString(" ") { "${it.title} ${it.action} ${it.reason}" }
+        assertFalse("指纹是内部编码，不能印给用户：$all", "s:" in all)
+        assertFalse("指纹十六进制不能漏出来：$all", "1a2b3c4d" in all)
+        assertEquals("点了「确认」", lines.single().title)
+    }
+
+    @Test
+    fun `同一页同一动作同一原因的多屏记录合并展示，次数相加`() {
+        val pits = listOf(
+            pit("com.x/s:11111111/ui_tap#确认", 1, lastAt = now - 60_000),
+            pit("com.x/s:22222222/ui_tap#确认", 2, lastAt = now)
+        )
+        val lines = PitDigest.group(pits, now) { "X" }.single().lines
+        assertEquals("不能显示两行一模一样的动作", 1, lines.size)
+        assertEquals("次数是各屏之和", 3, lines.single().hits)
+        assertTrue("相加后到 3 次就该标会提醒", lines.single().warns)
+        assertEquals("时间取最近一次", now, lines.single().lastAt)
+    }
+
+    @Test
+    fun `合并按页面加动作加原因分组，不同原因不合并`() {
+        val pits = listOf(
+            pit("com.x/a:Pay/s:11111111/ui_tap#确认", 1, code = "click_not_found"),
+            pit("com.x/a:Pay/s:22222222/ui_tap#确认", 1, code = "timeout"),
+            pit("com.x/a:Home/s:33333333/ui_tap#确认", 1, code = "click_not_found")
+        )
+        val lines = PitDigest.group(pits, now) { "X" }.single().lines
+        assertEquals("不同页面、不同原因各占一行", 3, lines.size)
+    }
 }
