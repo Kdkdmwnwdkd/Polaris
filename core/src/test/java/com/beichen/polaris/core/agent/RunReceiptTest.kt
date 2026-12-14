@@ -157,4 +157,77 @@ class RunReceiptTest {
         val cards = listOf("old" to 9_000L)
         assertEquals(0L, RunReceipt.traffic(cards, emptySet()))
     }
+
+    // ---- §11.21.5 未做项：失败 / 被停止的回合也记账 -------------------------------
+
+    @Test
+    fun `被打断的回合开头就说没跑完`() {
+        val line = RunReceipt.ofInterrupted(
+            steps = 3,
+            elapsedMs = 41_000,
+            promptTokens = 20_000,
+            completionTokens = 2_000,
+            modelId = model,
+            end = RunReceipt.End.STOPPED
+        )!!
+        assertTrue("开头要明说没跑完", line.startsWith("这轮没跑完（已停止）："))
+        assertTrue("后面的量与完整回合同格式", "3 步 · 41 秒 · 约 0.05 元" in line)
+        // 不许与完整回合长得一样（否则用户会把半截任务当完成）。
+        assertFalse("不能读成完整回合", line.startsWith("这轮 3 步"))
+    }
+
+    @Test
+    fun `失败和停止各有各的前缀`() {
+        val failed = RunReceipt.ofInterrupted(2, 5_000, 20_000, 2_000, model, RunReceipt.End.FAILED)!!
+        assertTrue("失败说清楚是出错了", failed.startsWith("这轮没跑完（出错了）："))
+        assertFalse("不能混成停止", "已停止" in failed)
+    }
+
+    @Test
+    fun `用量没回传不说不到一分钱也不说免费`() {
+        val line = RunReceipt.of(
+            steps = 3,
+            elapsedMs = 10_000,
+            promptTokens = 0,
+            completionTokens = 0,
+            modelId = model,
+            usageReported = false
+        )!!
+        assertTrue("要说清是没回传", "费用未知（用量未回传）" in line)
+        assertFalse("0 tokens 不等于不到 1 分钱", "不到 1 分钱" in line)
+        assertFalse("更不等于免费", "免费" in line)
+    }
+
+    @Test
+    fun `用量没回传时没干活就不打扰`() {
+        // 1 步、1 秒、无用量：快步失败 / 立刻停止不该多占一行（错误气泡已经说了）。
+        assertNull(
+            RunReceipt.ofInterrupted(
+                1, 1_000, 0, 0, model, RunReceipt.End.FAILED, usageReported = false
+            )
+        )
+    }
+
+    @Test
+    fun `用量没回传但跑了两步以上照样要说`() {
+        val line = RunReceipt.ofInterrupted(
+            2, 1_000, 0, 0, model, RunReceipt.End.STOPPED, usageReported = false
+        )
+        assertTrue("两步以上要出现", line != null && "用量未回传" in line)
+    }
+
+    @Test
+    fun `用量没回传时没牌价的模型也按步数门槛说`() {
+        // 没牌价 + 没用量，但确实跑了两步：不能因为算不出钱就整条吞掉。
+        val line = RunReceipt.of(2, 1_000, 0, 0, "some-private-model", usageReported = false)
+        assertTrue("要出现并说未知", line != null && "用量未回传" in line)
+    }
+
+    @Test
+    fun `被打断但已回传用量照常算钱`() {
+        val line = RunReceipt.ofInterrupted(
+            2, 5_000, 9_000, 900, "acme-private-1", RunReceipt.End.FAILED
+        )!!
+        assertTrue("没牌价仍说未知并带模型名", "费用未知（acme-private-1 没有牌价）" in line)
+    }
 }

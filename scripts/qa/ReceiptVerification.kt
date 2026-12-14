@@ -1,4 +1,10 @@
+import com.beichen.polaris.core.AssistantMessage
+import com.beichen.polaris.core.SystemMessage
+import com.beichen.polaris.core.TokenUsage
+import com.beichen.polaris.core.ToolMessage
+import com.beichen.polaris.core.UserMessage
 import com.beichen.polaris.core.agent.RunReceipt
+import com.beichen.polaris.core.agent.TurnGauge
 
 /**
  * 成本小票 harness（总表 §11.21.5，2026-12-10）。
@@ -144,6 +150,100 @@ fun main() {
         assertEquals("上一版的卡不算", 0L, traffic)
         val line = RunReceipt.of(3, 41_000, 20_000, 2_000, "deepseek-chat", traffic)!!
         assertTrue("不许出现字节单位", " B" !in line && "KB" !in line && "MB" !in line)
+    }
+
+    // ---- §11.21.5 未做项：失败 / 被停止的回合也记账 --------------------------------
+
+    check("R-17 被打断的回合开头就说没跑完") {
+        val line = RunReceipt.ofInterrupted(
+            steps = 3,
+            elapsedMs = 41_000,
+            promptTokens = 20_000,
+            completionTokens = 2_000,
+            modelId = "deepseek-chat",
+            end = RunReceipt.End.STOPPED
+        )!!
+        assertTrue("开头要明说没跑完", line.startsWith("这轮没跑完（已停止）："))
+        assertTrue("量与完整回合同格式", "3 步 · 41 秒 · 约 0.05 元" in line)
+        assertTrue("不能读成完整回合", !line.startsWith("这轮 3 步"))
+    }
+
+    check("R-18 失败和停止各有各的前缀") {
+        val failed = RunReceipt.ofInterrupted(
+            2, 5_000, 20_000, 2_000, "deepseek-chat", RunReceipt.End.FAILED
+        )!!
+        assertTrue("失败前缀", failed.startsWith("这轮没跑完（出错了）："))
+        assertTrue("不混成停止", "已停止" !in failed)
+    }
+
+    check("R-19 用量没回传不说免费也不说不到一分钱") {
+        val line = RunReceipt.of(
+            steps = 3,
+            elapsedMs = 10_000,
+            promptTokens = 0,
+            completionTokens = 0,
+            modelId = "deepseek-chat",
+            usageReported = false
+        )!!
+        assertTrue("要说清没回传", "费用未知（用量未回传）" in line)
+        assertTrue("不许说不到一分钱", "不到 1 分钱" !in line)
+        assertTrue("不许说免费", "免费" !in line)
+    }
+
+    check("R-20 用量没回传时快步沉默、两步要说") {
+        assertEquals(
+            "一步一秒不打扰",
+            null,
+            RunReceipt.ofInterrupted(1, 1_000, 0, 0, "deepseek-chat", RunReceipt.End.FAILED, usageReported = false)
+        )
+        val line = RunReceipt.ofInterrupted(
+            2, 1_000, 0, 0, "deepseek-chat", RunReceipt.End.STOPPED, usageReported = false
+        )
+        assertTrue("两步以上要说", line != null && "用量未回传" in line)
+    }
+
+    check("R-21 被打断但已回传用量照常算钱") {
+        val line = RunReceipt.ofInterrupted(
+            2, 5_000, 9_000, 900, "acme-private-1", RunReceipt.End.FAILED
+        )!!
+        assertTrue("没牌价仍说未知并带模型名", "费用未知（acme-private-1 没有牌价）" in line)
+    }
+
+    check("R-22 快照只算本轮，上一回合用量不进来") {
+        val g = TurnGauge()
+        val prefix = listOf(SystemMessage("sys"), UserMessage("上一轮"), ToolMessage("old", content = "x"), UserMessage("这一轮"))
+        g.observe(prefix)
+        g.observe(
+            prefix + listOf(
+                AssistantMessage("", usage = TokenUsage(20_000, 2_000)),
+                ToolMessage("c1", content = "ok")
+            )
+        )
+        val r = g.reading()
+        assertEquals("只数本轮步数", 1, r.steps)
+        assertEquals("只算本轮 id", setOf("c1"), r.toolIds)
+        assertEquals("只算本轮用量", TokenUsage(20_000, 2_000), r.usage)
+        assertTrue("回传标记为真", r.usageReported)
+    }
+
+    check("R-23 附截图回灌的合成用户消息不切掉前面的步") {
+        val g = TurnGauge()
+        val prefix = listOf(SystemMessage("sys"), UserMessage("看看这个"))
+        g.observe(prefix)
+        g.observe(
+            prefix + listOf(
+                ToolMessage("c1", content = "ok"),
+                UserMessage("请看下面由工具返回的画面：", listOf("img")),
+                ToolMessage("c2", content = "ok")
+            )
+        )
+        assertEquals("两步都要在", 2, g.reading().steps)
+    }
+
+    check("R-24 没有快照时是空读数，不是零元") {
+        val r = TurnGauge().reading()
+        assertEquals("零步", 0, r.steps)
+        assertTrue("没回传用量", !r.usageReported)
     }
 
     println("[receipt] PASS=$pass FAIL=$fail")

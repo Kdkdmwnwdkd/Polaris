@@ -8,6 +8,7 @@ import com.beichen.polaris.core.UiItem
 import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.DoneCriteria
 import com.beichen.polaris.core.agent.RunReceipt
+import com.beichen.polaris.core.agent.TurnGauge
 import com.beichen.polaris.core.compensate.Compensation
 import com.beichen.polaris.core.compensate.Note
 import com.beichen.polaris.core.llm.ModelPricing
@@ -53,6 +54,13 @@ class ReceiptFacade(
      * 找清单——不在这里说一句，那一页就等于没写。
      */
     private val boundaryNotes: (Long) -> List<Note> = { emptyList() },
+    /**
+     * §11.21.5 未做项：失败 / 被停止的回合从 loop 的 checkpoint 快照里读到的量。
+     *
+     * 默认空读数（不是「0 元」）：没接测量时打断的小票不编数字——步骤与耗时门槛
+     * 仍会让它按「没有执行动作」如实说。
+     */
+    private val gauge: () -> TurnGauge.Reading = { TurnGauge.Reading.EMPTY },
 ) {
 
     private val _notice = MutableStateFlow<String?>(null)
@@ -79,29 +87,22 @@ class ReceiptFacade(
      * @param tail    本回合显示的界面项（用于流量：截图以 data URL 存在工具卡上）
      */
     fun finish(history: List<ChatMessage>, tail: List<UiItem>, modelId: String) {
-        val usage = TokenUsage.sum(history.filterIsInstance<AssistantMessage>().map { it.usage })
+        val assistants = history.filterIsInstance<AssistantMessage>()
+        val usage = TokenUsage.sum(assistants.map { it.usage })
         val steps = history.count { it is ToolMessage }
         // §11.21.5：只算本回合的截图。两条错法各有一道闸：
         // ① 重来时上一版的工具卡还在 tail 里 → 按本回合工具 id 过滤（RunReceipt.traffic）；
         // ② 人已切到别的对话 → tail 根本不属于这一回合，整段不算（ownerActive）。
         val turnIds = history.filterIsInstance<ToolMessage>().mapTo(HashSet()) { it.id }
-        val traffic = RunReceipt.traffic(
-            if (ownerActive()) {
-                tail.filterIsInstance<UiItem.Tool>().map { card ->
-                    card.call.id to card.images.sumOf { url -> (url.length.toLong() * 3) / 4 }
-                }
-            } else {
-                emptyList()
-            },
-            turnIds
-        )
+        val traffic = trafficOf(tail, turnIds)
         val receipt = RunReceipt.of(
             steps = steps,
-            elapsedMs = if (startedAt > 0) System.currentTimeMillis() - startedAt else 0,
+            elapsedMs = elapsedSinceStart(),
             promptTokens = usage.promptTokens,
             completionTokens = usage.completionTokens,
             modelId = modelId,
-            trafficBytes = traffic
+            trafficBytes = traffic,
+            usageReported = assistants.any { it.usage != null }
         )
         // §11.21.8 ①：模型说「已完成」不算完成，判据才算了。
         // 判据来自本回合批准的计划（ActivePlaybook 与计划同生命周期，过期/清空即无）。
@@ -125,6 +126,51 @@ class ReceiptFacade(
             Compensation.summaryOf(boundaryNotes(startedAt), System.currentTimeMillis())
         ).joinToString("　").ifBlank { null }
     }
+
+    /**
+     * §11.21.5 未做项：失败 / 被用户停止的回合也记账。
+     *
+     * 与 [finish] 共用同一句格式与同一条流量过滤，差别只在两处：
+     *  - 读数来自 [TurnGauge]（接住 loop 的 checkpoint 快照），不是 history——
+     *    这两条路径的 history 跟着异常一起丢了；
+     *  - 前缀明说「这轮没跑完（已停止 / 出错了）」，不让被打断的回合看起来像完整回合。
+     *
+     * 判据（计划是否完成）不跑：没跑完的回合不该把「这次没做成」记成判据库样本，
+     * 也不该在判据不满足时说「没核过」——它根本没走到核的那一步。
+     */
+    fun interrupted(tail: List<UiItem>, modelId: String, stopped: Boolean) {
+        val r = gauge()
+        val line = RunReceipt.ofInterrupted(
+            steps = r.steps,
+            elapsedMs = elapsedSinceStart(),
+            promptTokens = r.usage.promptTokens,
+            completionTokens = r.usage.completionTokens,
+            modelId = modelId,
+            end = if (stopped) RunReceipt.End.STOPPED else RunReceipt.End.FAILED,
+            trafficBytes = trafficOf(tail, r.toolIds),
+            usageReported = r.usageReported
+        )
+        _notice.value = listOfNotNull(
+            line,
+            // 边界外的动作即使停在半路也已经发生：清单该说的一句不能因为失败/停止就吞掉。
+            Compensation.summaryOf(boundaryNotes(startedAt), System.currentTimeMillis())
+        ).joinToString("　").ifBlank { null }
+    }
+
+    private fun elapsedSinceStart(): Long =
+        if (startedAt > 0) System.currentTimeMillis() - startedAt else 0
+
+    /** 只算本回合的截图：按调用 id 对齐，且人已切走时整段 tail 不属于这一回合。 */
+    private fun trafficOf(tail: List<UiItem>, turnIds: Set<String>): Long = RunReceipt.traffic(
+        if (ownerActive()) {
+            tail.filterIsInstance<UiItem.Tool>().map { card ->
+                card.call.id to card.images.sumOf { url -> (url.length.toLong() * 3) / 4 }
+            }
+        } else {
+            emptyList()
+        },
+        turnIds
+    )
 
     /**
      * 当前会话的费用下钻（W-RT7，按模型聚合，参考价）。

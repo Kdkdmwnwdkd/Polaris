@@ -57,6 +57,20 @@ object RunReceipt {
     }
 
     /**
+     * 这一轮怎么结束的（只用于被打断的回合）。
+     *
+     * 成功回合说「这轮 …」；被打断的必须在最前面就说清楚「没跑完」，
+     * 否则用户会把「这轮 2 步 · 0.03 元」读成一次完整任务的结果。
+     */
+    enum class End(val label: String) {
+        /** 用户点了停止。 */
+        STOPPED("已停止"),
+
+        /** 网络/接口/超时等失败。 */
+        FAILED("出错了")
+    }
+
+    /**
      * 生成那句人话；不该说时返回 null（调用方据此不显示，不显示空串）。
      *
      * @param steps      本回合执行的工具步数
@@ -64,6 +78,7 @@ object RunReceipt {
      * @param promptTokens / completionTokens 本回合合计用量
      * @param modelId    用于查牌价；查不到就如实说未知
      * @param trafficBytes 截图/附件等实测流量；0 表示没有可报的量
+     * @param usageReported 供应商是否回传过 usage；false 时 0 tokens 不是「免费」
      */
     fun of(
         steps: Int,
@@ -71,15 +86,69 @@ object RunReceipt {
         promptTokens: Long,
         completionTokens: Long,
         modelId: String,
-        trafficBytes: Long = 0
+        trafficBytes: Long = 0,
+        usageReported: Boolean = true
     ): String? {
         val tokens = promptTokens + completionTokens
+        val costUsd = costUsdOf(promptTokens, completionTokens, modelId)
+        if (!worthShowing(steps, elapsedMs, costUsd, tokens, usageReported)) return null
+        return body(steps, elapsedMs, costUsd, tokens, modelId, trafficBytes, usageReported, "这轮 ")
+    }
+
+    /**
+     * §11.21.5 未做项：失败 / 被停止的回合的小票。
+     *
+     * 这两条路径拿不到 loop 的 history，读数来自 [TurnGauge] 接住的 checkpoint 快照。
+     * 前缀必须带 [End]：「这轮没跑完（已停止）：…」/「这轮没跑完（出错了）：…」——
+     * 少了它，被打断的回合与完整回合长得一模一样。
+     *
+     * 拿不到的部分说不知道：供应商没回传 usage 时（`usageReported = false`）不写
+     * 「费用不到 1 分钱」，写「费用未知（用量未回传）」；没有快照读数时按零步/零用量
+     * 处理，不编造。
+     */
+    fun ofInterrupted(
+        steps: Int,
+        elapsedMs: Long,
+        promptTokens: Long,
+        completionTokens: Long,
+        modelId: String,
+        end: End,
+        trafficBytes: Long = 0,
+        usageReported: Boolean = true
+    ): String? {
+        val tokens = promptTokens + completionTokens
+        val costUsd = costUsdOf(promptTokens, completionTokens, modelId)
+        if (!worthShowing(steps, elapsedMs, costUsd, tokens, usageReported)) return null
+        return body(
+            steps, elapsedMs, costUsd, tokens, modelId, trafficBytes, usageReported,
+            "这轮没跑完（${end.label}）："
+        )
+    }
+
+    /**
+     * 值不值得说。
+     *
+     * 与 [shouldShow] 的差别只在「用量没回传」：那时 costUsd 为 0 或 null，按原判据
+     * 会永远沉默（「没有可说的」）；但确实跑了多步/耗时很久，用户有权知道这是一轮
+     * 没跑完的消费。门槛仍用同一组：2 步或 20 秒，任一满足才说。
+     */
+    private fun worthShowing(
+        steps: Int,
+        elapsedMs: Long,
+        costUsd: Double?,
+        tokens: Long,
+        usageReported: Boolean
+    ): Boolean {
+        if (!usageReported) return steps >= SHOW_MIN_STEPS || elapsedMs >= SHOW_MIN_ELAPSED_MS
+        return shouldShow(steps, elapsedMs, costUsd, tokens)
+    }
+
+    /** 牌价换算成美元；查不到返回 null（与「0 元」严格区分）。 */
+    private fun costUsdOf(promptTokens: Long, completionTokens: Long, modelId: String): Double? {
         val price = ModelPricing.priceFor(modelId)
-        val costUsd = price?.let {
+        return price?.let {
             (promptTokens / 1_000_000.0) * it.per1MIn + (completionTokens / 1_000_000.0) * it.per1MOut
         }
-        if (!shouldShow(steps, elapsedMs, costUsd, tokens)) return null
-        return body(steps, elapsedMs, costUsd, tokens, modelId, trafficBytes)
     }
 
     private fun body(
@@ -88,14 +157,16 @@ object RunReceipt {
         costUsd: Double?,
         tokens: Long,
         modelId: String,
-        trafficBytes: Long
+        trafficBytes: Long,
+        usageReported: Boolean,
+        lead: String
     ): String {
         val parts = ArrayList<String>(5)
         parts += if (steps <= 0) "没有执行动作" else "$steps 步"
         elapsed(elapsedMs)?.let { parts += it }
-        parts += cost(costUsd, modelId, tokens)
+        parts += cost(costUsd, modelId, tokens, usageReported)
         trafficText(trafficBytes)?.let { parts += it }
-        return "这轮 " + parts.joinToString(" · ")
+        return lead + parts.joinToString(" · ")
     }
 
     /** 耗时：0 或负数说明没记到，不写「0 秒」——那会被读成「瞬间完成」。 */
@@ -112,7 +183,14 @@ object RunReceipt {
      * 三种错法都在这里被挡住：把未知当 0（用户以为免费）、把 0.003 元显示成
      * 「0.00 元」（用户以为算错了）、把美元符号和人民币混着写（0.05$ 写成 0.05 元差七倍）。
      */
-    private fun cost(costUsd: Double?, modelId: String, tokens: Long): String {
+    private fun cost(
+        costUsd: Double?,
+        modelId: String,
+        tokens: Long,
+        usageReported: Boolean
+    ): String {
+        // 没回传用量时 0 tokens 不是免费，也不是「不到 1 分钱」——根本不知道用了多少。
+        if (!usageReported) return "费用未知（用量未回传）"
         if (costUsd == null) {
             val who = modelId.trim().ifEmpty { "当前模型" }
             return if (tokens > 0) "费用未知（$who 没有牌价）" else "费用未知"

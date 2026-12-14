@@ -62,6 +62,9 @@ FACADE="$ROOT/app/src/main/java/com/beichen/polaris/ui/ReceiptFacade.kt"
 SRCS=(
   "$SRC_CORE/core/llm/ModelPricing.kt"
   "$SRC_CORE/core/agent/RunReceipt.kt"
+  "$SRC_CORE/core/agent/TurnGauge.kt"
+  "$SRC_CORE/core/AgentContract.kt"
+  "$SRC_CORE/core/ToolResult.kt"
   "$ROOT/scripts/qa/ReceiptVerification.kt"
 )
 
@@ -100,6 +103,19 @@ has "人已切走时整段 tail 不算（别人的卡与这一回合无关）" "
 # 它要钉的是「人切走时整段 tail 不算」，而不是构造写法长什么样。
 has "切走判定接到真实运行态（不是写死的 true）" "$VM" "ownerActive = { isOwnerActive() }"
 
+# 2026-12-14：§11.21.5 未做项——失败/被停止的回合也要有成本小票。
+# 读数来自 loop 的 checkpoint 快照（TurnGauge）：若 checkpoint 没接、回合开始没 reset、
+# 三条打断路径（send 停止 / send 失败 / 重来停止或失败）漏接，小票要么永远不出现，
+# 要么带着上一回合的量出现，都不报错。
+has "loop 的 checkpoint 必须接进 TurnGauge" "$VM" "checkpoint = { turnGauge.observe(it) }"
+has "新回合开始必须清空 TurnGauge（否则上一轮的量留到下一轮）" "$VM" ".also { turnGauge.reset() }"
+has "TurnGauge 读数要装进 ReceiptFacade" "$VM" "gauge = { turnGauge.reading() }"
+has "ReceiptFacade 打断入口用 ofInterrupted" "$FACADE" "RunReceipt.ofInterrupted("
+has "打断前缀由 stopped 决定（停止/失败分开）" "$FACADE" "if (stopped) RunReceipt.End.STOPPED else RunReceipt.End.FAILED"
+has "打断读数按快照的 reported 标记传下去" "$FACADE" "usageReported = r.usageReported"
+n_int=$(grep -c 'receipt\.interrupted(' "$VM" 2>/dev/null || true)
+if [ "$n_int" -eq 3 ]; then pass "三条打断路径都记小票（send 停止/失败 + 重来失败，共 3 处）"; else fail "receipt.interrupted 出现 ${n_int:-0} 次（应为 3：send 停止 / send 失败 / 重来）"; fi
+
 rm -rf "$OUT" && mkdir -p "$OUT"
 
 echo "[1/2] compiling receipt harness ..."
@@ -115,7 +131,7 @@ fi
 
 echo "[2/2] running ..."
 if java -cp "$OUT:$DEPS" ReceiptVerificationKt; then
-  pass "行为断言（R-1…R-16）全过"
+  pass "行为断言（R-1…R-24）全过"
 else
   fail "行为断言有红"
 fi

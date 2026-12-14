@@ -218,7 +218,13 @@ text scripts/qa/UndoAskVerification.kt 14
 # 而 ChatViewModel 与 ReceiptFacade 依赖 Android，编不进 kotlinc 门禁。
 # 后两条钉「人已切到别的对话时整段 tail 不算」：不判 ownerActive 就会把
 # 当前那段对话的截图算进这一回合（数字看着正常，只是别人的）。
-text scripts/qa/run-receipt-verification.sh 6
+# 2026-12-14：6 → 12（§11.21.5 未做项：失败/被停止回合也记账的接线断言）。
+#   算钱与流量的行为有 RunReceiptTest 24 条 + ReceiptVerification R-1…R-24 + TurnGaugeTest 9 条；
+#   这 6 条只钉 Android 层看不见的线：loop 的 checkpoint 要真接进 TurnGauge、
+#   新回合要 reset、读数要装进 ReceiptFacade、打断入口走 ofInterrupted、
+#   stopped 决定前缀、reported 标记要传下去，以及 send 停止/失败 + 重来三条路径都要调。
+#   漏任一处都是「小票永远不出现 / 带着上一轮的量出现」，不报错。
+text scripts/qa/run-receipt-verification.sh 12
 # 2026-12-14：1855 → 1864，新增 PreferencePortabilityVerification.kt 9 条（§11.21.8 ①）。
 #   这 9 条只钉 Android 层看不见的那几根线：导出时档位必须 ifBlank{null}（空串进包会被
 #   normalize 成「用户明确选了智能审核」——他从没做过这个选择）、manifest 要挂挡、
@@ -282,3 +288,5 @@ text __TOTAL__ 1952
 #   不是拿文本冒充行为。
 text scripts/qa/CompensationVerification.kt 27
 text __TOTAL__ 1979
+# 2026-12-14：1979 → 1985（run-receipt-verification.sh 6 → 12，理由见上）。
+text __TOTAL__ 1985

@@ -609,6 +609,19 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.RunReceiptTest"],
     },
+    # 打断回合的读数（§11.21.5 未做项，2026-12-14）。零 Android：TurnGauge 只吃
+    # AgentContract 的消息类型，靠 loop 的 checkpoint 快照在失败/取消后仍能报成本。
+    # 守的坏法全是「数字不对但不报错」：把上一回合用量算进来、附截图后切掉前面的步、
+    # 没回传 usage 被当成 0 元、reset 不清旧读数。
+    "turngauge": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/TurnGauge.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/TurnGaugeTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.TurnGaugeTest"],
+    },
     # 停止语（§11.21.7 可中断性，2026-12-08）。零逻辑依赖组：StopSummary 只用 stdlib
     # 与 ChatMessage/ToolMessage 的字段，编译闭包 = 一个源文件 + 契约。
     # 为什么单独成组：它的三条口径都与「用户看不看漏」有关，跟审批、存储毫无关系；
@@ -2903,6 +2916,79 @@ MUTATIONS = [
         "old": "        cards.sumOf { (id, bytes) -> if (id in turnToolIds) bytes else 0L }",
         "new": "        cards.sumOf { (id, bytes) -> if (id !in turnToolIds) bytes else 0L }",
         "expect": ["本回合没有工具调用时流量为零"],
+    },
+    {
+        # 打断前缀写成和完整回合一样：用户会把「半截任务」读成「这轮做完了」。
+        "id": "RC9 被打断的回合说成完整回合",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "            \"这轮没跑完（${end.label}）：\"",
+        "new": "            \"这轮 \"",
+        "expect": ["被打断的回合开头就说没跑完"],
+    },
+    {
+        # 用量没回传仍按 0 元算：界面说「费用不到 1 分钱」，用户以为白用。
+        "id": "RC10 用量未回传仍当成零元",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        if (!usageReported) return \"费用未知（用量未回传）\"",
+        "new": "        if (false) return \"费用未知（用量未回传）\"",
+        "expect": ["用量没回传不说不到一分钱"],
+    },
+    {
+        # 没用量时永远弹：一步一秒的失败也占一行，三天就被条件反射无视。
+        "id": "RC11 用量未回传时不看门槛",
+        "group": "receipt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+        "old": "        if (!usageReported) return steps >= SHOW_MIN_STEPS || elapsedMs >= SHOW_MIN_ELAPSED_MS",
+        "new": "        if (!usageReported) return true",
+        "expect": ["用量没回传时没干活就不打扰"],
+    },
+    # ---- 打断回合读数（§11.21.5 未做项，2026-12-14）--------------------------
+    {
+        # 锚点跟着每次快照往后挪：上一回合的历史全被算进这一轮。
+        "id": "TG1 锚点跟着快照往后挪",
+        "group": "turngauge",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TurnGauge.kt",
+        "old": "            if (anchor < 0) anchor = messages.lastIndex",
+        "new": "            anchor = messages.lastIndex",
+        "expect": ["后续快照不会挪动锚点"],
+    },
+    {
+        # 不复制快照：loop 之后追加消息，读到的「当时那一下」被悄悄改写。
+        "id": "TG2 快照不复制只存引用",
+        "group": "turngauge",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TurnGauge.kt",
+        "old": "            snapshot = messages.toList()",
+        "new": "            snapshot = messages",
+        "expect": ["快照必须复制"],
+    },
+    {
+        # 一律当成回传过用量：0 tokens 被当成免费。
+        "id": "TG3 没回传用量也标成已回传",
+        "group": "turngauge",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TurnGauge.kt",
+        "old": "                    usageReported = assistants.any { it.usage != null },",
+        "new": "                    usageReported = true,",
+        "expect": ["供应商没回传 usage 时 reported 为假"],
+    },
+    {
+        # 不按锚点切：整段历史（含上一回合）都算进本轮。
+        "id": "TG4 不按锚点切整段都算",
+        "group": "turngauge",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TurnGauge.kt",
+        "old": "                val from = anchor.coerceIn(0, messages.size)",
+        "new": "                val from = 0",
+        "expect": ["只算本轮，上一回合的工具与用量不进来"],
+    },
+    {
+        # reset 不清锚点：下一轮快照更长时，上一回合的中间消息被当成这一轮算进来。
+        "id": "TG5 reset 不清锚点",
+        "group": "turngauge",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TurnGauge.kt",
+        "old": "            anchor = -1",
+        "new": "            anchor = anchor",
+        "expect": ["reset 清空并按新回合重新定锚"],
     },
     # ---- 判据可携带（§11.21.8 ①）------------------------------------------------------
     {

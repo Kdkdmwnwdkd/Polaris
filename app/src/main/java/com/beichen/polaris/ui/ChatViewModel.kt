@@ -30,6 +30,7 @@ import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.automation.PageStamp
+import com.beichen.polaris.core.agent.TurnGauge
 import com.beichen.polaris.core.agent.TurnObservers
 import com.beichen.polaris.core.agent.DoneLibrary
 import com.beichen.polaris.core.agent.HistoryCompactor
@@ -201,11 +202,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     private val workspace = File(app.filesDir, "agent_workspace")
 
     /**
-     * B 批：Agent 写文件的自动备份仓。
-     *
-     * 每次 write_file / edit_file 之前自动留一份旧内容，用户可在编辑器里一键回滚到上一步。
-     * 与 [com.beichen.polaris.core.workspace.CheckpointStore]（整目录手动快照）互补：
-     * 那是人工拍点，这个是自动逐次留底。
+     * B 批：Agent 写文件的自动备份仓。每次 write_file / edit_file 之前自动留一份旧内容，
+     * 用户可在编辑器里一键回滚到上一步。与 [com.beichen.polaris.core.workspace.CheckpointStore]
+     * （整目录手动快照）互补：那是人工拍点，这个是自动逐次留底。
      */
     private val fileBackupStore = FileBackupStoreFactory.default(app)
 
@@ -218,26 +217,19 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     private val agentRunStateStore = AgentRunStateStore(File(app.filesDir, "agent_run_state.json"))
 
     /**
-     * 冷启动对账的结论，交给类体**末尾**的 init 去做自动续跑。
+     * 冷启动对账的结论，交给类体**末尾**的 init 去做自动续跑。为什么要绕这一道：对账写在上面那个 init 里、跑在 IO 线程，
+     * 而自动续跑要用 `_activeConversationId`（本类第 1150 行才初始化）和 [modelReady]；直接跑的话低端机上 IO 协程会抢在属性
+     * 初始化之前执行——2026-11-09 模拟器上就是这么 NPE 的。用一个 Deferred 把「结果」和「执行」拆开，时序问题就没了。
      *
-     * 为什么要绕这一道：对账写在上面那个 init 里、跑在 IO 线程，而自动续跑要用
-     * `_activeConversationId`（本类第 1150 行才初始化）和 [modelReady]。在那个 init 里
-     * 直接跑，低端机上 IO 协程会抢在属性初始化之前执行——2026-11-09 模拟器上
-     * 就是这么 NPE 的。用一个 Deferred 把「结果」和「执行」拆开，时序问题就没了。
-     *
-     * 类型是 [StartupRecovery] 而不是单个运行态：自动续跑必须同时知道「日志里有没有
-     * 结局未知的写操作」，否则它会在一份「可能已经写过」的历史上再发一句「继续」。
-     * 两件事在同一条 IO 链上先后完成，Deferred 一 complete 就代表**两份证据都到齐**。
-     *
+     * 类型是 [StartupRecovery] 而不是单个运行态：自动续跑必须同时知道「日志里有没有结局未知的写操作」，否则它会在一份
+     * 「可能已经写过」的历史上再发一句「继续」。两件事在同一条 IO 链上先后完成，Deferred 一 complete 就代表**两份证据都到齐**。
      * 必定 complete（含异常路径），否则末尾的 await 会永远挂着，功能静默失效。
      */
     private val runStateReady = CompletableDeferred<StartupSnapshot?>()
 
     /**
      * 两份证据的合流点：自动续跑要同时知道「任务做到哪」与「日志里有没有结局未知的写」。
-     *
-     * 合成一个对象而不是传两个参数，是为了让「只拿到一半」在类型上不可能——
-     * 这正是第七批要修的那个洞（续跑先于日志扫描）。
+     * 合成一个对象而不是传两个参数，是为了让「只拿到一半」在类型上不可能——这正是第七批要修的那个洞（续跑先于日志扫描）。
      */
     private data class StartupSnapshot(val state: AgentRunState?, val journal: StartupRecovery)
 
@@ -907,10 +899,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     private val msgLock = Any()
 
     /** 一轮生成的运行态都在 [GenerationRunController]；这里只暴露流 + 收尾钩子（清横幅→落盘→重建→刷日志）。
-     *  必须排在 [projection] 之前：它的 init 会读 `ownerId()`，本属性晚于它构造就只能读到 null，
-     *  启动即崩「Cannot create an instance of ChatViewModel」——lambda 延迟求值，编译期毫无征兆；
-     *  by lazy 也救不了（delegate 字段同样按声明序赋值）。类型显式标注是因为三个 lambda 反向
-     *  引用本类成员，交给推断会撞上 K1 的 recursive problem，且报错指向无关调用。 */
+     *  必须排在 [projection] 之前：它的 init 会读 `ownerId()`，本属性晚于它构造就只能读到 null，启动即崩「Cannot create an instance of ChatViewModel」。
+     *  lambda 延迟求值、by lazy 同样按声明序赋值，救不了；类型显式标注是因为三个 lambda 反向引用本类成员，交给推断会撞上 K1 的 recursive problem。 */
     private val runtime = AgentRuntime.shared()  // 与 loop 同一实例；取消时靠它作废旧代次
 
     private val generation: GenerationRunController = GenerationRunController(
@@ -919,7 +909,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         activeId = { _activeConversationId.value },
         onStarted = {
             _truncationNotice.value = null
-            receipt.begin().also { chatUndo.beginTurn() }
+            receipt.begin().also { chatUndo.beginTurn() }.also { turnGauge.reset() }
         },
         onSettling = { owner -> projection.settleInterrupted(owner) },
         onFinished = { rebuildMessages ->
@@ -1293,6 +1283,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                 refreshConversations()
             }
             outcome.onFailure {
+                // §11.21.5：重来被打断也要记账（停止 / 失败各说各的前缀），读数取自 checkpoint 快照。
+                receipt.interrupted(messages.value.takeLastWhile { it !is UiItem.User }, modelCtl.currentModel(), it is CancellationException)
                 if (it is CancellationException) {
                     // 用户主动停止：不算失败，也不追加空变体（草稿已清）
                     AgentLogger.i("Chat", "重新生成已停止")
@@ -1561,6 +1553,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             outcome == true
         }
 
+    /** §11.21.5：失败/停止回合的小票读数，接住 loop 的 checkpoint 快照（见 TurnGauge）。 */
+    private val turnGauge = TurnGauge()
+
     private val loop = AgentLoopFactory.create(
         llmProvider = { buildMainClient() },
         registry = registry,
@@ -1569,6 +1564,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // 接缝③：第一个真实守卫（此前 `productionSeams` 全仓零调用）。必须走它而不是
         // `AgentSeams(...)`：日志口子只在那里接回 AgentLogger，直接构造会让拒绝记录静默丢失。
         seams = productionSeams(toolGuards = listOf(egressGuard)),
+        checkpoint = { turnGauge.observe(it) },
         // R1：回合日志是崩溃恢复的唯一依据；进程在「工具已执行、结果未落盘」时被杀，重进会重放写操作。
         journal = turnJournal, pits = PitStore.of(app.filesDir),
         // §11.21.2/§11.21.8：位置键用「新鲜」前台包名、页面与结构指纹，自家界面不算坑。
@@ -1644,7 +1640,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** §11.21.5 小票与会话总账；§11.21.8 ① 判据入库；§11.20.5 本回合出了边界的动作。 */
     private val receipt = ReceiptFacade(ownerActive = { isOwnerActive() }, rememberDone = { p, l ->
         DoneLibraryStore.of(app.filesDir).remember(DoneLibrary.tasks(p), l)
-    }, boundaryNotes = { since -> CompensationStore.of(app.filesDir).snapshot().filter { it.at >= since } })
+    }, boundaryNotes = { since -> CompensationStore.of(app.filesDir).snapshot().filter { it.at >= since } }, gauge = { turnGauge.reading() })
     override val receiptNotice: StateFlow<String?> get() = receipt.notice
     override fun dismissReceiptNotice() = receipt.dismiss()
 
@@ -2250,9 +2246,11 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                         )
                         // hotfix30：停止气泡只上屏当前显示的正是 owner 会话时（切走期间只落盘）
                         emitTo(stopItem)
+                        receipt.interrupted(messages.value.takeLastWhile { it !is UiItem.User }, modelCtl.currentModel(), true)
                         return@onFailure
                     }
                     AgentLogger.e("Chat", "运行失败", it)
+                    receipt.interrupted(messages.value.takeLastWhile { it !is UiItem.User }, modelCtl.currentModel(), false)
                     // R-09：已生成的部分不能丢——重试被放弃时，它可能就是用户等的全部内容。
                     // 修前只有「用户点停止」这条路会抢救草稿，网络失败这条路直接连残稿一起丢。
                     partialDraft?.trim()?.takeIf { p -> p.isNotBlank() }?.let { p ->

@@ -1553,6 +1553,35 @@ bail 混成了停整轮；(4) 30 秒超时＝取消也早已有，只补了文�
 分不出没发出 / 没回音）未纳入未知判定；真机验证看真机矩阵 AH 组（超时后模型是否
 真的先去核实，而不是换工具再点一次）。
 
+---
+
+**2026-12-14 第三十五轮**：§11.21.5 未做项——失败与被打断的回合也记账。
+
+成功回合的小票读 loop 返回的 history；失败与取消两条路径的 history 跟着异常一起丢了
+（`loop.send` 要么返回、要么抛），于是用户点停止那一刻，前面几步的钱已经花出去，
+小票却沉默。新增 `core/agent/TurnGauge.kt`（零 Android），接住 `AgentLoopFactory`
+本来就有的 `checkpoint` 快照：
+
+| 判据 | 写歪了会怎样 |
+|---|---|
+| **第一声快照的最后一条消息是锚点** | 每声都挪 → 上一回合的用量与工具全算进这一轮 |
+| **附截图回灌的合成 UserMessage 不重置锚点** | 一附截图，前面的步数被切掉（那是一条合成用户消息，不是新问题） |
+| **快照必须复制** | loop 传的是可变 `messages`，持有引用后「当时那一下」会被后续追加改写 |
+| **没回传 usage ≠ 0 元** | `usageReported=false` 时说「费用未知（用量未回传）」，门槛改按 2 步 / 20 秒 |
+
+`RunReceipt.ofInterrupted` 首句就说没跑完（「这轮没跑完（已停止）：…」/「（出错了）：…」）；
+`ReceiptFacade.interrupted` 与 `finish` 共用流量过滤（重来旧卡不算、切走整段不算）
+并照报本回合已发生的边界清单；打断回合不记判据库。接线：`ChatViewModel` 在 `onStarted`
+重置 `TurnGauge`、loop 传 `checkpoint`，send 停止/失败与 regenerate 停止/失败三处都记。
+
+判据：`RunReceiptTest` +7 条、`TurnGaugeTest` 9 条、`ReceiptFacadeInterruptTest` 8 条、
+`ReceiptVerification` R-17…R-24 + harness 6 条新静态 + 变异 `receipt` RC9–RC11 与
+新组 `turngauge` TG1–TG5 全捕获；文本断言 1979 → 1985、单测 1400 → 1424（111 文件）、
+harness 基线 206 不变。
+
+**仍未做**：被打断时正在生成的那一次请求没有 Completed 事件、拿不到 usage，不计入；
+两档报价（无策略层）、电量归因不做。真机验证看真机矩阵 AI 组。
+
 ## 1. 上手三条命令
 
 ```bash
