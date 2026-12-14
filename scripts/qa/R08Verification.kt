@@ -21,6 +21,8 @@
 
 import com.beichen.polaris.core.agent.ApprovalGrant
 import com.beichen.polaris.core.agent.ApprovalGrouping
+import com.beichen.polaris.core.agent.ApprovalRelax
+import com.beichen.polaris.core.agent.ApprovalTier
 import com.beichen.polaris.core.agent.ApprovalScope
 import com.beichen.polaris.core.agent.ShellCommandRules
 import kotlinx.serialization.json.JsonObject
@@ -432,6 +434,48 @@ fun testUiScopedToApp() {
     }
 }
 
+/* -------------------- I. 放宽要按住 1.5 秒，任务进行中冻结（2026-12-14） -------------------- */
+
+fun testRelaxHold() {
+    println("[I] 放宽审批的按住与冻结")
+
+    check("I1 只有往宽松方向调才要按住") {
+        expect(ApprovalRelax.needsHold(ApprovalTier.STRICT, ApprovalTier.STANDARD)) { "逐步确认→智能审核没要求按住" }
+        expect(ApprovalRelax.needsHold(ApprovalTier.STANDARD, ApprovalTier.AUTO)) { "智能审核→完全放权没要求按住" }
+        expect(!ApprovalRelax.needsHold(ApprovalTier.AUTO, ApprovalTier.STANDARD)) { "收紧也被要求按住" }
+        expect(!ApprovalRelax.needsHold(ApprovalTier.AUTO, ApprovalTier.AUTO)) { "同档也被要求按住" }
+    }
+
+    check("I2 任务进行中冻结一切放宽，但允许收紧") {
+        expect(ApprovalRelax.blocked(ApprovalTier.STANDARD, ApprovalTier.AUTO, taskRunning = true)) { "运行中放宽没被冻结" }
+        expect(!ApprovalRelax.blocked(ApprovalTier.AUTO, ApprovalTier.STRICT, taskRunning = true)) { "运行中收紧也被冻住了" }
+        expect(!ApprovalRelax.blocked(ApprovalTier.STANDARD, ApprovalTier.AUTO, taskRunning = false)) { "任务结束后仍被冻住" }
+    }
+
+    check("I3 按住必须满 1.5 秒，差 1 毫秒不算") {
+        eq(ApprovalRelax.HOLD_MS, 1500L, "按住时长")
+        expect(!ApprovalRelax.completed(1499L)) { "1499ms 就生效了" }
+        expect(ApprovalRelax.completed(1500L)) { "1500ms 还没生效" }
+        expect(ApprovalRelax.completed(0L) == false) { "没按也算生效" }
+    }
+
+    check("I4 进度按毫秒换算并截在 0 到 1") {
+        expect(ApprovalRelax.progress(0L) == 0f) { "起点不是 0" }
+        expect(ApprovalRelax.progress(750L) == 0.5f) { "一半不是 0.5" }
+        expect(ApprovalRelax.progress(1500L) == 1f) { "到点不是 1" }
+        expect(ApprovalRelax.progress(9999L) == 1f) { "超时不截断" }
+        expect(ApprovalRelax.progress(-1L) == 0f) { "负耗时不是 0" }
+    }
+
+    check("I5 提示文案与判定同源") {
+        eq(ApprovalRelax.hintOf(ApprovalTier.AUTO, ApprovalTier.STANDARD, false), "", "收紧不提示")
+        eq(ApprovalRelax.hintOf(ApprovalTier.STANDARD, ApprovalTier.AUTO, false),
+            "按住 1.5 秒生效（中途松手取消）", "放宽提示")
+        eq(ApprovalRelax.hintOf(ApprovalTier.STANDARD, ApprovalTier.AUTO, true),
+            "任务进行中，放宽已冻结——等它结束再改", "冻结提示")
+    }
+}
+
 /* --------------------------------- 主流程 --------------------------------- */
 
 fun main() {
@@ -443,6 +487,7 @@ fun main() {
     testElevatedAndNetwork()
     testMcpNeverMemorized()
     testUiScopedToApp()
+    testRelaxHold()
     println()
     println("$passed 通过 / ${failures.size} 失败")
     if (failures.isNotEmpty()) {

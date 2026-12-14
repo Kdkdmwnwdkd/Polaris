@@ -8,9 +8,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Column
@@ -52,11 +55,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -69,6 +75,7 @@ import android.widget.Toast
 import com.beichen.polaris.core.uiKeySeq
 import com.beichen.polaris.audio.VoiceDiagnostics
 import com.beichen.polaris.core.agent.ApprovalTier
+import com.beichen.polaris.core.agent.ApprovalRelax
 import com.beichen.polaris.core.agent.SurvivalCheckService
 import com.beichen.polaris.pet.PetState
 import com.beichen.polaris.runtime.lease.LeaseRegistry
@@ -297,6 +304,7 @@ fun SettingsScreen(
                 // 为什么放在「先计划后执行」下面：两者都是「动手前问多严」的档位，
                 // 一个管任务级（要不要先出方案），一个管动作级（这一步要不要确认）。
                 val approvalTier by vm.approvalTier.collectAsStateWithLifecycle()
+                val isTaskRunning by vm.isTaskRunning.collectAsStateWithLifecycle()
                 val tierOptions = listOf(
                     ApprovalTier.STRICT to ApprovalTier.descriptionOf(ApprovalTier.STRICT),
                     ApprovalTier.STANDARD to ApprovalTier.descriptionOf(ApprovalTier.STANDARD),
@@ -309,30 +317,20 @@ fun SettingsScreen(
                 )
                 Column(Modifier.padding(vertical = AgentSpacing.space2)) {
                     tierOptions.forEachIndexed { index, (mode, hint) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { vm.setApprovalTier(mode) }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = approvalTier == mode,
-                                onClick = { vm.setApprovalTier(mode) }
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "危险操作审批：" + (tierTitle[mode] ?: mode),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = hint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        // §11.17.3 (3)：放宽要按住 1.5 秒、任务进行中冻结；收紧点一下即可。
+                        // 判定全走 ApprovalRelax——界面不自己比档位大小。
+                        ApprovalTierOptionRow(
+                            title = "危险操作审批：" + (tierTitle[mode] ?: mode),
+                            hint = hint,
+                            holdHint = ApprovalRelax.hintOf(approvalTier, mode, isTaskRunning),
+                            selected = approvalTier == mode,
+                            holdMs = if (ApprovalRelax.needsHold(approvalTier, mode)) ApprovalRelax.HOLD_MS else 0L,
+                            frozen = ApprovalRelax.blocked(approvalTier, mode, isTaskRunning),
+                            onPick = { vm.setApprovalTier(mode) },
+                            onFrozen = {
+                                Toast.makeText(context, "任务进行中，放宽审批已冻结", Toast.LENGTH_SHORT).show()
                             }
-                        }
+                        )
                         if (index != tierOptions.lastIndex) {
                             Spacer(Modifier.height(AgentSpacing.space1))
                         }
@@ -1028,3 +1026,91 @@ private fun formatIdle(ms: Long): String = when {
 private fun hasRecordAudioPermission(context: Context): Boolean =
     ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
         PackageManager.PERMISSION_GRANTED
+
+/**
+ * 审批档位的一行：普通项点一下生效，放宽项必须按住 [holdMs] 毫秒（进度条画在行下），
+ * 被任务冻结点一下只提示不生效（§11.17.3 (3)）。
+ *
+ * 按住用 `detectTapGestures(onPress = ...)` + `tryAwaitRelease()`：松手即取消，
+ * 满 [ApprovalRelax.HOLD_MS] 才调 [onPick]。真判定在 [ApprovalRelax]，这里只搬手势。
+ */
+@Composable
+private fun ApprovalTierOptionRow(
+    title: String,
+    hint: String,
+    holdHint: String,
+    selected: Boolean,
+    holdMs: Long,
+    frozen: Boolean,
+    onPick: () -> Unit,
+    onFrozen: () -> Unit,
+) {
+    var progress by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val holdEnabled = holdMs > 0L && !frozen
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (holdEnabled) Modifier.pointerInput(holdMs, frozen) {
+                        detectTapGestures(
+                            onPress = {
+                                val job = scope.launch {
+                                    val start = System.nanoTime()
+                                    while (isActive) {
+                                        val elapsed = (System.nanoTime() - start) / 1_000_000L
+                                        progress = ApprovalRelax.progress(elapsed)
+                                        if (ApprovalRelax.completed(elapsed)) {
+                                            onPick()
+                                            break
+                                        }
+                                        delay(16)
+                                    }
+                                }
+                                tryAwaitRelease()
+                                job.cancel()
+                                progress = 0f
+                            }
+                        )
+                    } else Modifier.clickable {
+                        if (frozen) onFrozen() else onPick()
+                    }
+                )
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadioButton(selected = selected, onClick = null)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (holdHint.isNotEmpty()) {
+                    Text(
+                        text = holdHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (frozen) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+        if (progress > 0f) {
+            Box(Modifier.fillMaxWidth().height(2.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress)
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+        }
+    }
+}

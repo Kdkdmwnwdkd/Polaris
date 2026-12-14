@@ -235,7 +235,7 @@ fun main() {
         assertContains(
             "构造 SettingsFacade 时必须传 onAutomationApplied（外观与背景端口插在它前面）",
             vm,
-            "SettingsFacade(configStore, automationPrefs, appearanceLookPort(app), appearanceFacade) { refreshCapabilityPlans() }"
+            "SettingsFacade(configStore, automationPrefs, appearanceLookPort(app), appearanceFacade, { refreshCapabilityPlans() }, { isRunning.value })"
         )
         assertContains(
             "宿主 setter 不能自己再调一次 refresh（那说明重算没进 facade）",

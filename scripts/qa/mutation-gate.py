@@ -61,6 +61,7 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/ApprovalGrouping.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalRelax.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/NotificationScope.kt",
             "core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt",
             "core/src/main/java/com/beichen/polaris/core/llm/JsonSafe.kt",
@@ -73,6 +74,7 @@ GROUPS = {
             "core/src/test/java/com/beichen/polaris/core/agent/ApprovalTierTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/EgressDowngradeTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/ApprovalAppScopeTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/ApprovalRelaxTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/EgressGuardTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/ToolGuardChainTest.kt",
             "core/src/test/java/com/beichen/polaris/core/tool/ToolCatalogTest.kt",
@@ -81,6 +83,7 @@ GROUPS = {
             "com.beichen.polaris.core.agent.ShellCommandRulesTest",
             "com.beichen.polaris.core.agent.ApprovalTierTest",
             "com.beichen.polaris.core.agent.ApprovalAppScopeTest",
+            "com.beichen.polaris.core.agent.ApprovalRelaxTest",
             "com.beichen.polaris.core.agent.EgressDowngradeTest",
             "com.beichen.polaris.core.agent.EgressGuardTest",
             "com.beichen.polaris.core.agent.ToolGuardChainTest",
@@ -4257,6 +4260,62 @@ MUTATIONS = [
         "old": "            label = \"「$name」里的$body\",\n            memorizable = true",
         "new": "            label = \"「$name」里的$body\",\n            memorizable = false",
         "expect": ["界面点击按当前应用绑定键"],
+    },
+    {
+        # 放宽不用按住：用户以为点一下还在当前档，实际一键切到完全放权。
+        "id": "AR1 放宽不用按住",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalRelax.kt",
+        "old": "        ApprovalTier.rankOf(to) > ApprovalTier.rankOf(from)",
+        "new": "        false",
+        "expect": ["只有往宽松方向调才需要按住"],
+    },
+    {
+        # 收紧也要按住：用户想把审批调严，点一下没反应，以为坏了。
+        "id": "AR2 收紧也要按住",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalRelax.kt",
+        "old": "        ApprovalTier.rankOf(to) > ApprovalTier.rankOf(from)",
+        "new": "        true",
+        "expect": ["只有往宽松方向调才需要按住"],
+    },
+    {
+        # 任务进行中不冻结：提示注入引导用户当场开档就无防线了。
+        "id": "AR3 任务进行中不冻结",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalRelax.kt",
+        "old": "        taskRunning && needsHold(from, to)",
+        "new": "        needsHold(from, to)",
+        "expect": ["任务进行中冻结一切放宽"],
+    },
+    {
+        # 没按满就算生效：手抖点一下就可能触发放宽。
+        "id": "AR4 没按满就算生效",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalRelax.kt",
+        "old": "    fun completed(elapsedMs: Long): Boolean = elapsedMs >= HOLD_MS",
+        "new": "    fun completed(elapsedMs: Long): Boolean = elapsedMs >= HOLD_MS - 500L",
+        "expect": ["按住时长是一点五秒"],
+    },
+    {
+        # 进度不截上限：进度条画出圈外（视觉坏了，判定仍对）。
+        "id": "AR5 进度不截上限",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalRelax.kt",
+        "old": "        (elapsedMs.coerceAtLeast(0L).toFloat() / HOLD_MS).coerceIn(0f, 1f)",
+        "new": "        (elapsedMs.coerceAtLeast(0L).toFloat() / HOLD_MS)",
+        "expect": ["进度按毫秒换算并截在 0 到 1"],
+    },
+    {
+        # 进度不截下限：时钟回拨画出反向进度条。
+        "id": "AR6 进度不截下限",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalRelax.kt",
+        "old": "        (elapsedMs.coerceAtLeast(0L).toFloat() / HOLD_MS).coerceIn(0f, 1f)",
+        "new": "        (-elapsedMs.coerceAtMost(0L).toFloat() / HOLD_MS).coerceIn(0f, 1f)",
+        "expect": ["进度按毫秒换算并截在 0 到 1"],
+    },
+    {
+        # 冻结时不说冻结：用户以为按住就能生效，按了半天没反应。
+        "id": "AR7 冻结时提示不写冻结",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalRelax.kt",
+        "old": '        taskRunning -> "任务进行中，放宽已冻结——等它结束再改"',
+        "new": '        taskRunning -> "按住 1.5 秒生效（中途松手取消）"',
+        "expect": ["提示文案与判定同源"],
     },
 ]
 

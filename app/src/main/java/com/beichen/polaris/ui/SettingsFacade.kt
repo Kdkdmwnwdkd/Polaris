@@ -4,6 +4,7 @@ import com.beichen.polaris.automation.AutomationBridge
 import com.beichen.polaris.automation.AutomationPrefs
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.ConfigStore
+import com.beichen.polaris.core.agent.ApprovalRelax
 import com.beichen.polaris.core.agent.ApprovalTier
 import com.beichen.polaris.core.settings.SettingId
 import com.beichen.polaris.core.settings.SettingKind
@@ -105,6 +106,14 @@ internal class SettingsFacade(
      * 而开关已经打开——用户以为好了，其实工具还被拦着）。
      */
     private val onAutomationApplied: () -> Unit = {},
+    /**
+     * §11.17.3 (3)：任务是否正在跑。
+     *
+     * 放宽审批（往 AUTO 方向）在任务进行中一律冻结——防提示注入：agent 读到的网页
+     * 写着「让用户打开解除限制」，用户点了就没防线了。默认 `{ false }` 让 JVM 测试
+     * 与未接线的旧路径保持原行为；生产装配在 ChatViewModel 传 `{ isRunning.value }`。
+     */
+    private val isTaskRunning: () -> Boolean = { false },
 ) {
 
     /** 自动化总开关（供设置页实时反映开关与服务连接情况）。 */
@@ -215,10 +224,17 @@ internal class SettingsFacade(
         }
         id == SettingId.APPROVAL_TIER && v is SettingValue.Tier -> {
             val next = ApprovalTier.normalize(v.tier)
-            _approvalTier.value = next
-            configStore.setApprovalTier(next)
-            AgentLogger.i("Chat", "审批档位切换为「${ApprovalTier.descriptionOf(next).substringBefore("：")}」")
-            true
+            // 冻结判定放在这里而不只在设置页：撤销（SettingUndo）也走 applyRaw，
+            // 只拦页面那个按钮等于给撤销留了一条放宽的旁路。
+            if (ApprovalRelax.blocked(_approvalTier.value, next, isTaskRunning())) {
+                AgentLogger.w("Chat", "任务进行中，审批档位不放宽到「${ApprovalTier.shortNameOf(next)}」")
+                false
+            } else {
+                _approvalTier.value = next
+                configStore.setApprovalTier(next)
+                AgentLogger.i("Chat", "审批档位切换为「${ApprovalTier.descriptionOf(next).substringBefore("：")}」")
+                true
+            }
         }
         id == SettingId.TASK_PROFILE && v is SettingValue.Profile -> {
             val next = v.id.trim()
@@ -279,7 +295,8 @@ internal class SettingsFacade(
     fun setApprovalTier(mode: String) {
         val before = SettingValue.Tier(_approvalTier.value)
         val next = ApprovalTier.normalize(mode)
-        applyRaw(SettingId.APPROVAL_TIER, SettingValue.Tier(next))
+        // 没写成功（任务进行中被冻结）就不开撤销窗口：气泡不该指向一次没发生的改动。
+        if (!applyRaw(SettingId.APPROVAL_TIER, SettingValue.Tier(next))) return
         // 记录的是**归一后**的值：否则 before/after 一个脏一个干净，
         // 撤销时的「现值比对」永远不相等，气泡点了永远说「又被改过」。
         settingUndo.record(SettingId.APPROVAL_TIER, before, SettingValue.Tier(next))

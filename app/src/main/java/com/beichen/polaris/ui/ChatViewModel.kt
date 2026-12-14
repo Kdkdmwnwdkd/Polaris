@@ -7,8 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Base64
-// R-14：窄接口都定义在 ui.contract 包，实现类要认全 30 个契约；
-// 逐个显式 import 会占掉近 20 行（本项目对 >1500 行文件有行数冻结），故用通配符。
+// R-14：窄接口都在 ui.contract 包，实现类要认全 30 个契约；逐个 import 占近 20 行（>1500 行冻结），故通配符。
 import com.beichen.polaris.ui.contract.*
 import java.io.ByteArrayOutputStream
 import android.content.Intent
@@ -962,7 +961,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     // 四个设置开关 + 外观四项：必须晚于 configStore/automationPrefs（facade 构造时读）。
     /** 聊天背景图（SAF URI + 浓度）。背景撤销要验「那张图还读得到吗」，探测只能在这里做。 */
     private val appearanceFacade = AppearanceFacade(configStore) { u -> runCatching { app.contentResolver.openInputStream(Uri.parse(u))?.use { it.read() } != null }.getOrDefault(false) }
-    private val settingsFacade = SettingsFacade(configStore, automationPrefs, appearanceLookPort(app), appearanceFacade) { refreshCapabilityPlans() }
+    private val settingsFacade = SettingsFacade(configStore, automationPrefs, appearanceLookPort(app), appearanceFacade, { refreshCapabilityPlans() }, { isRunning.value })
 
     /** 回答完成提醒开关（用户显式 opt-in，跨启动保持）。 */
     override val completionNotifyEnabled: StateFlow<Boolean> get() = settingsFacade.completionNotifyEnabled
@@ -1068,6 +1067,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun editInput(transform: (String) -> String) = composer.edit(transform)
 
     override val isRunning: StateFlow<Boolean> = generation.running
+    override val isTaskRunning: StateFlow<Boolean> get() = isRunning
     override val generatingConvId: StateFlow<String?> = generation.generating
     override val streamDraft: StateFlow<String?> = generation.draft
     override val reasoningDraft: StateFlow<String?> = generation.reasoning
@@ -1357,7 +1357,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     // —— L10 危险操作审批：Agent 想操控手机必须先过人 ——
 
-    /** 当前待用户确认的危险工具调用；非 null 时 UI 弹出审批 Dialog。 */
+    /** 当前待确认的危险工具调用（非 null 时弹审批 Dialog）。 */
     private val _pendingApproval = MutableStateFlow<ApprovalRequest?>(null)
     override val pendingApproval: StateFlow<ApprovalRequest?> = _pendingApproval.asStateFlow()
 

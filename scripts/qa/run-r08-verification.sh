@@ -56,6 +56,8 @@ SOURCES=(
   "$SRC_CORE/core/tool/ToolCatalog.kt"
   "$SRC_CORE/core/agent/ApprovalGrouping.kt"
   "$SRC_CORE/core/agent/ApprovalScope.kt"
+  "$SRC_CORE/core/agent/ApprovalTier.kt"
+  "$SRC_CORE/core/agent/ApprovalRelax.kt"
   "$SRC_CORE/core/agent/NotificationScope.kt"
 )
 
@@ -154,6 +156,28 @@ if grep -q 'ApprovalScope.scopeToApp' "$VM" && grep -q 'DeviceContextStore.foreg
   g_good "G6 界面授权按当前 App 绑定（带应用名）"
 else
   g_bad "G6 ChatViewModel 没有把界面授权绑到当前 App"
+fi
+
+# G7：放宽审批必须「按住 1.5 秒」且任务进行中冻结（§11.17.3 (3)）。
+# 三道都在：设置页用 ApprovalRelax 判定并接 isTaskRunning、按住走 HOLD_MS；
+# 写入口（SettingsFacade.applyRaw）统一拦，撤销也走同一条路；ChatViewModel 把 isRunning 接进去。
+SETTINGS=app/src/main/java/com/beichen/polaris/ui/SettingsScreen.kt
+FACADE=app/src/main/java/com/beichen/polaris/ui/SettingsFacade.kt
+if grep -q 'ApprovalRelax\.needsHold' "$SETTINGS" && grep -q 'ApprovalRelax\.blocked' "$SETTINGS" \
+   && grep -q 'ApprovalRelax\.HOLD_MS' "$SETTINGS" && grep -q 'vm\.isTaskRunning' "$SETTINGS"; then
+  g_good "G7a 设置页放宽走按住与冻结判定"
+else
+  g_bad "G7a 设置页没有用 ApprovalRelax 判放宽/冻结"
+fi
+if grep -q 'ApprovalRelax\.blocked' "$FACADE" && grep -q 'isTaskRunning()' "$FACADE"; then
+  g_good "G7b 写入口（含撤销）统一拦截任务中放宽"
+else
+  g_bad "G7b SettingsFacade 没有冻结任务中放宽"
+fi
+if grep -q 'isTaskRunning.*isRunning\.value' "$VM" || grep -q '{ isRunning\.value }' "$VM"; then
+  g_good "G7c ChatViewModel 把 isRunning 接到设置门面"
+else
+  g_bad "G7c ChatViewModel 没把任务运行状态接到设置门面"
 fi
 
 # ── 反向验证（可选，会改源码） ─────────────────────────────────────────────

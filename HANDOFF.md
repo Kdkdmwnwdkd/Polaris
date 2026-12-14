@@ -1496,6 +1496,31 @@ harness 基线 204 不变。
 
 ---
 
+**2026-12-14 第三十三轮**：§11.17.3 (3) 兑现——放宽审批要按住 1.5 秒，任务进行中冻结。
+（顺带核对：(2) 现状早已是「拒绝只作废这一条、本轮继续」，文档上一版把单条调用的守卫链
+bail 混成了停整轮；(4) 30 秒超时＝取消也早已有，只补了文档。）
+
+新增 `core/agent/ApprovalRelax.kt`（零 Android）：
+
+| 函数 | 判据 |
+|---|---|
+| `needsHold(from, to)` | 只有 `ApprovalTier.rankOf(to) > rankOf(from)` 才算放宽——收紧点一下即可 |
+| `HOLD_MS = 1500` | 按住满 1.5 秒才生效，差 1 毫秒不算（`completed`） |
+| `progress(elapsedMs)` | 截在 0..1，时钟回拨不会画反向进度 |
+| `blocked(from, to, taskRunning)` | 任务进行中只冻结放宽，不冻结收紧 |
+| `hintOf(...)` | 直接点 / 被冻住 / 按住提示三句与判定同源 |
+
+接线：设置页档位行换成 `ApprovalTierOptionRow`（`detectTapGestures(onPress)` +
+`tryAwaitRelease()`，行下进度条，松手取消）；**写入口统一拦**——`SettingsFacade.applyRaw`
+的 `APPROVAL_TIER` 分支调 `ApprovalRelax.blocked`（撤销也走 applyRaw，只拦页面按钮会留旁路），
+`ChatViewModel` 把 `{ isRunning.value }` 接进 `SettingsFacade`，`SettingsScreenContract` 暴露
+`isTaskRunning`。判据：7 条 `ApprovalRelaxTest` + R08 harness 5 条行为（I1–I5）+ 3 条接线
+（G7a/b/c）+ `approval` 组新增 7 条变异（AR1–AR7）全捕获；文本断言 1979（未增），
+单测 1378 → 1385（108 文件），harness 基线 204 不变。
+
+**仍未做**：`(2)` 未新增「危险到必须停」的单独 bail 档（拒一次不终止本轮；真要停由用户
+点停止）；按住手势与任务冻结的 UI 只能真机验（真机矩阵 AG 组）。
+
 ## 1. 上手三条命令
 
 ```bash

@@ -42,6 +42,9 @@ interface AppSettingsContract {
     /** 后台任务用哪套模型档案；空串 = 跟随当前。 */
     val taskProfileId: StateFlow<String>
 
+    /** §11.17.3 (3)：当前有没有任务在跑——设置页据此冻结「放宽审批」的入口。 */
+    val isTaskRunning: StateFlow<Boolean>
+
     /** Key 池一行摘要（几把可用 / 几把冷却 / 最早多久恢复）。 */
     val keyPoolSummary: StateFlow<String>
 
