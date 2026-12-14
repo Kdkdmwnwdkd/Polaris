@@ -67,6 +67,22 @@ class DoneBook(
         return snapshot()
     }
 
+    /**
+     * 忘掉某一类（判据库页面上的「忘掉这一类」）。
+     *
+     * 与 [clear] 分开存在，因为需求不同：某一类的提示过时了（App 改版后那句话不再出现），
+     * 用户只想丢掉这一类；全清会把另外六类的经验一起抹掉，而他下次遇到同类任务时
+     * 仍然希望被提醒。
+     *
+     * 只按 id 精确匹配：任务类是我们自己判出来的有限集合，不需要模糊匹配，
+     * 匹配错了会删掉用户没想删的记录。
+     */
+    fun forget(task: String): List<DoneNote> {
+        synchronized(lock) { notes = notes.filter { it.task != task } }
+        persist()
+        return snapshot()
+    }
+
     /** 清空（备份恢复前的一键重置与设置页用）。 */
     fun clear() {
         synchronized(lock) { notes = emptyList() }

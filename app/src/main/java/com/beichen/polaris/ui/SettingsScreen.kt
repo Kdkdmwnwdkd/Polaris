@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
@@ -681,6 +682,14 @@ fun SettingsScreen(
                     title = "踩过的坑",
                     description = "它记住的反复出错的位置",
                     onClick = { onNavigate(AppDest.PITS) }
+                )
+                // 判据库（§11.21.8 未做项 ③）：与「踩过的坑」成对——一个是「老在哪儿出错」，
+                // 一个是「这类事做成了长什么样」。用户想核「它凭什么说做完了」时来这里。
+                AkListItem(
+                    icon = Icons.Outlined.TaskAlt,
+                    title = "做完的样子",
+                    description = "它学到的这类事做完长什么样",
+                    onClick = { onNavigate(AppDest.DONE_LIBRARY) }
                 )
                 AkListItem(
                     icon = Icons.Outlined.Save,

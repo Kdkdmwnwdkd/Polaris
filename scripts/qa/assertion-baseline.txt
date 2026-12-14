@@ -244,7 +244,16 @@ text scripts/qa/DoneCriteriaVerification.kt 18
 #   ReceiptFacade / PlanTool / PlanCard / BackupUseCase 依赖 Android 与 Compose，
 #   编不进 kotlinc 门禁——与 DoneCriteriaVerification 同一个理由，不是拿文本冒充行为。
 text scripts/qa/DoneLibraryVerification.kt 20
-text __TOTAL__ 1905
+# 2026-12-14：1905 → 1926，新增 DoneLibraryUiVerification.kt 21 条（§11.21.8 ③ 判据库界面）。
+#   12 个上下文里一共 21 条断言：同一个 check 里「说清门槛 + 不说暂无数据」这类成对断言
+#   要一起看，拆成两个 check 反而会让失败信息失去上下文。
+#   9 条走被测函数（记→落盘→翻人话、次数措辞、过期与提示两处一致、忘掉一类、全清、
+#   时钟快、脏数据、解析器复用、汇总）；6 条读源码钉接线（必须走单例、忘掉后重读快照、
+#   空态说清门槛、判据行不截断、路由与设置入口、只读不可编辑）。
+#   DoneLibraryScreen / AppDest / SettingsScreen 依赖 Compose，编不进 kotlinc 门禁——
+#   与 DoneCriteriaVerification 同一个理由，不是拿文本冒充行为。
+text scripts/qa/DoneLibraryUiVerification.kt 21
+text __TOTAL__ 1926
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

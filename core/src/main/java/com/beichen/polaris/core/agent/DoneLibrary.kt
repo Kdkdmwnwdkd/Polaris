@@ -135,6 +135,30 @@ object DoneLibrary {
     fun isTask(id: String): Boolean = LABELS.containsKey(id)
 
     /**
+     * 这类事的中文说法（「退款」而不是 `refund`）。
+     *
+     * 公开出来是给判据库页面用的：界面与提示里说的必须是**同一句话**——界面写「退款」、
+     * 提示写「refund」，用户会以为是两样东西。所以表只留一张，界面来取，不另抄一份。
+     *
+     * 未知 id 原样返回：它来自磁盘（备份文件、老版本写的），我们不会为它崩，
+     * 但也不假装认识它。
+     */
+    fun label(task: String): String = LABELS[task] ?: task
+
+    /**
+     * 这条记录还在「值得提示」的期内吗。
+     *
+     * **界面与 [hint] 必须共用这一处**：一处说「还在提示」、另一处不提示，用户会以为
+     * 界面在骗他，从此不再信这一页。分成两份判定迟早走偏，所以只留一份。
+     */
+    fun fresh(note: DoneNote, now: Long): Boolean {
+        val last = note.lastAt.coerceAtMost(now)
+        // lastAt <= 0 只可能来自损坏的文件：算出来是 1970 年，按「过期」处理。
+        if (last <= 0L) return false
+        return now - last <= KEEP_DAYS * DAY_MS
+    }
+
+    /**
      * 从计划的文字里判任务类（`summary + steps` 拼起来传进来即可）。
      *
      * 返回按「命中词长度降序」排的前两个：长词更具体（「退差价」比「退款」窄），
@@ -209,14 +233,12 @@ object DoneLibrary {
     fun hint(note: DoneNote?, now: Long, zone: ZoneId = ZoneId.systemDefault()): String? {
         val n = note ?: return null
         if (n.lines.isEmpty()) return null
+        if (!fresh(n, now)) return null
         val last = n.lastAt.coerceAtMost(now)
-        // lastAt <= 0 只可能来自损坏的文件：算出来是 1970 年，提示会变成一句荒唐话。
-        if (last <= 0L) return null
-        if (now - last > KEEP_DAYS * DAY_MS) return null
         val day = Instant.ofEpochMilli(last).atZone(zone).format(DAY)
         val shown = n.lines.take(SHOW_LINES).joinToString("；")
         val more = if (n.lines.size > SHOW_LINES) "（还有 ${n.lines.size - SHOW_LINES} 条）" else ""
-        val label = LABELS[n.task] ?: n.task
+        val label = label(n.task)
         return "上次做${label}这类事，做完时是这样的（$day）：$shown$more。" +
             "仅供参考——换一个 App 提示语可能不一样，这不是本次判据。"
     }

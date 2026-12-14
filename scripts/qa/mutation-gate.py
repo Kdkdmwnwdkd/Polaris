@@ -350,6 +350,27 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.DoneLibraryTest"],
     },
+    # 判据库界面（§11.21.8 未做项 ③，2026-12-14）。零 Android 组：DoneDigest 只翻人话，
+    # 但它与判定共用两处——DoneCriteria.parse（判据怎么读）与 PitDigest.age（多久以前），
+    # 所以编译闭包把这两条链都带上：谁在界面里另写一套，这组先编译失败。
+    # 这一组守的坏法全是「页面能打开、数据也在，只是意思反了」。
+    "donelibui": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/DoneCriteria.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/DoneDigestTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.DoneDigestTest"],
+    },
     # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
     # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
     # 与审批/存储无关，单独成组每条变异不到两秒。
@@ -2884,6 +2905,107 @@ MUTATIONS = [
         "old": "            if (seen.add(line)) out += line",
         "new": "            out += line",
         "expect": ["重复的判据只留一条"],
+    },
+    # ---- 判据库界面（§11.21.8 未做项 ③）--------------------------------------------
+    {
+        # 说成「错过 N 次」：这数越大说明这类事被反复验证过、这条提示越可信，
+        # 说反了就是在劝用户别信它——而界面上不会报任何错。
+        "id": "DU1 次数说成「错过」",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "    fun hitsText(hits: Int): String = \"核对过 ${hits.coerceAtLeast(1)} 次\"",
+        "new": "    fun hitsText(hits: Int): String = \"错过 ${hits.coerceAtLeast(1)} 次\"",
+        "expect": ["次数说的是核对过，不是错过"],
+    },
+    {
+        # 损坏文件里的 0 直接显示成「核对过 0 次」：等于告诉用户这条不可信，正好说反。
+        "id": "DU2 次数为零时不夹到一",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "    fun hitsText(hits: Int): String = \"核对过 ${hits.coerceAtLeast(1)} 次\"",
+        "new": "    fun hitsText(hits: Int): String = \"核对过 $hits 次\"",
+        "expect": ["次数文案自己也夹零"],
+    },
+    {
+        # 一律说「还在提示」：界面上看着都是新鲜的，提计划时却不给——用户会以为页面在骗他。
+        "id": "DU3 过期的也标成还在提示",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "                    fresh = DoneLibrary.fresh(n, now)",
+        "new": "                    fresh = true",
+        "expect": ["过期记录仍显示，但标成不再提示"],
+    },
+    {
+        # 不夹未来：另一台机器时钟快五天，这一页就写「-5 天前」，看着像算错了。
+        "id": "DU4 未来时间不夹到现在",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "                val last = n.lastAt.coerceAtMost(now)",
+        "new": "                val last = n.lastAt",
+        "expect": ["未来时间夹到现在"],
+    },
+    {
+        # 排序反了：最旧的一条顶在第一位，用户以为它最近刚核过。
+        "id": "DU5 排序反了",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "            .sortedWith(compareByDescending<Task> { it.lastAt }.thenByDescending { it.hits })",
+        "new": "            .sortedWith(compareBy<Task> { it.lastAt }.thenBy { it.hits })",
+        "expect": ["最近核过的排前面"],
+    },
+    {
+        # 依赖调用方顺序：界面每帧都重算，磁盘上表的顺序一变，这一页的顺序就跟着变。
+        "id": "DU6 不排序，依赖输入顺序",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "            .sortedWith(compareByDescending<Task> { it.lastAt }.thenByDescending { it.hits })",
+        "new": "            .sortedWith(compareBy<Task> { 0 })",
+        "expect": ["不依赖输入顺序"],
+    },
+    {
+        # 脏任务类不丢：备份包里一个未知 id 就变成一张没有类名的空卡片。
+        "id": "DU7 未知任务类也显示",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "            .filter { DoneLibrary.isTask(it.task) }",
+        "new": "            .filter { true }",
+        "expect": ["未知任务类与空记录都不显示"],
+    },
+    {
+        # 空行不丢：界面上多出一行没有主语的点，读起来像少了一条判据。
+        "id": "DU8 空判据不丢",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "            (c?.describe() ?: raw.trim()).takeIf { it.isNotBlank() }",
+        "new": "            (c?.describe() ?: raw.trim())",
+        "expect": ["空行丢掉"],
+    },
+    {
+        # 不翻人话：把「不出现：X」原样印在界面上，用户得自己记住这套前缀的意思。
+        "id": "DU9 判据不翻人话",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "            (c?.describe() ?: raw.trim()).takeIf { it.isNotBlank() }",
+        "new": "            raw.trim().takeIf { it.isNotBlank() }",
+        "expect": ["三种写法都翻成人话"],
+    },
+    {
+        # 空库也拼一句「0 类任务」：看着像故障，而这本来是「还没学到」的正常空态。
+        "id": "DU10 空库也拼汇总句",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "        if (tasks.isEmpty()) return \"\"",
+        "new": "        if (tasks.isEmpty()) return \"0 类任务\"",
+        "expect": ["空库的汇总是空串"],
+    },
+    {
+        # 过期行只说「太旧了」不说「不再提示」：用户会以为它只是旧，提计划时照样会看到。
+        "id": "DU11 过期说明不提不再提示",
+        "group": "donelibui",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneDigest.kt",
+        "old": "    fun staleText(age: String): String = \"$age，太旧了不再提示\"",
+        "new": "    fun staleText(age: String): String = \"$age，太旧了\"",
+        "expect": ["过期说明要带多久以前"],
     },
     # ---- 偏好跨设备（§11.21.8 ①）---------------------------------------------------
     {

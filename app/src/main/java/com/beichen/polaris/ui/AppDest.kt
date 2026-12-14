@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.VolumeUp
@@ -69,6 +70,14 @@ enum class AppDest(
      * 与存储明细、运行日志同类——排查页，不是工作页。
      */
     PITS("pits", "踩过的坑", "踩过的坑", Icons.Outlined.AdsClick),
+    /**
+     * 判据库（§11.21.8 未做项 ③）：用户能看到「它学到的这类事做完长什么样」。
+     *
+     * 与坑图同一条：不进抽屉。它不是工作页，而是「它到底记住了什么」的查看页，
+     * 用户想起来才会进。名字用「做完的样子」而不是「判据库」——后者是本项目的
+     * 内部词，用户不知道什么叫判据。
+     */
+    DONE_LIBRARY("done-library", "做完的样子", "做完的样子", Icons.Outlined.TaskAlt),
     PROMPTS("prompts", "提示词库", "提示词库", Icons.Outlined.AutoAwesome),
     BOOKMARKS("bookmarks", "收藏", "收藏", Icons.Outlined.Bookmark),
     /** W-69：全部对话——抽屉只留最近 8 条，旧的按标题找不到了，补一个完整列表页。 */
