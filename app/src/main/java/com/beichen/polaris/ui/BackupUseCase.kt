@@ -18,6 +18,7 @@ import com.beichen.polaris.core.PromptStore
 import com.beichen.polaris.core.llm.KeyPoolStore
 import com.beichen.polaris.core.pit.Pit
 import com.beichen.polaris.core.pit.PitPortability
+import com.beichen.polaris.core.settings.PreferencePortability
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.net.BoundedBody
 import kotlinx.coroutines.CoroutineScope
@@ -121,6 +122,16 @@ internal class BackupUseCase(
                     githubPat = null,
                     githubWorkflow = gh?.workflow
                 )
+                // §11.21.8 ①：偏好跟着走。只带与设备无关的取向——背景图是 SAF 授权、
+                // SSH 是「这台机器怎么连」，换台机器都不成立（见 PreferencePortability 类注释）。
+                // 档位读**原始字符串**，空串（从没设过）必须落成 null：写空串进包，
+                // 恢复侧 normalize("") 会退成 STANDARD，等于替用户「明确选了一次智能审核」。
+                val prefs = PreferencePortability.Carried(
+                    planMode = config.isPlanModeEnabled(),
+                    completionNotify = config.isCompletionNotifyEnabled(),
+                    autoResume = config.isAutoResumeEnabled(),
+                    approvalTier = config.approvalTier().ifBlank { null }
+                )
                 val manifest = BackupManifest(
                     version = BackupArchive.VERSION,
                     createdAt = System.currentTimeMillis(),
@@ -132,7 +143,9 @@ internal class BackupUseCase(
                     hasPrompts = true,
                     // §11.21.8：坑图（导出侧已剔除坐标类，条数是剔除后的）
                     pitCount = carried.items.size,
-                    hasPits = true
+                    hasPits = true,
+                    // §11.21.8 ①：偏好（成员里可能一项都没记，那也是合法的「从没设过」）
+                    hasPreferences = true
                 )
                 val bytes = BackupArchive.create(
                     manifest,
@@ -143,7 +156,9 @@ internal class BackupUseCase(
                     // W-26：备用 Key 池一并备份（槽位与名字保留，Key 脱敏）
                     BackupRedaction.redactKeyPool(keyPool.exportAll()),
                     // §11.21.8：坑图（已剔除坐标类；恢复侧是合并，不是覆盖）
-                    json.encodeToString(carried.items)
+                    json.encodeToString(carried.items),
+                    // §11.21.8 ①：偏好（逐项恢复，包里没记的项不动）
+                    json.encodeToString(prefs)
                 )
                 val out = app.contentResolver.openOutputStream(uri)
                     ?: error("无法写入所选位置（可能已被移除）")
@@ -156,7 +171,10 @@ internal class BackupUseCase(
                             // 不解释就成了「导出漏了」。理由（坐标只在本机成立）放在文档里。
                             (if (carried.dropped > 0) "（${carried.dropped} 条只在本机成立，没带走）" else "")
                     } else "") +
-                    "（API Key 不随备份导出，恢复后需重新填写）"
+                    // §11.21.8 ①：把**不带的东西**也说出来。用户换机恢复后找不到背景图、
+                    // SSH 连不上，第一反应是「备份坏了」；一句「属于这台设备」把「坏了」
+                    // 变成「本来就不带」。反面教材是 W-47 之前那句与实现相反的文案。
+                    "（API Key 不随备份导出，恢复后需重新填写；${PreferencePortability.EXCLUDED_NOTE}）"
             }
             _state.value = result.fold(
                 onSuccess = { BackupUiState.Done(it) },
@@ -232,6 +250,31 @@ internal class BackupUseCase(
                                     )
                                 }
                         }
+                        // §11.21.8 ①：偏好逐项落。包里没记的项保持本机（null 不是 false）；
+                        // 审批档位只往严的方向——把「完全放权」从别的机器带过来，等于在新机上
+                        // 少问很多次，而用户此刻的注意力在「把数据搬回来」。放宽不报错、不弹窗，
+                        // 只是以后少问一句，所以这条必须拦在代码里，而不是写在文档里。
+                        var prefNote: String? = null
+                        read.preferencesJson?.let { prefText ->
+                            runCatching {
+                                json.decodeFromString<PreferencePortability.Carried>(prefText)
+                            }.getOrNull()?.let { incoming ->
+                                val r = PreferencePortability.resume(
+                                    incoming,
+                                    PreferencePortability.Local(
+                                        planMode = config.isPlanModeEnabled(),
+                                        completionNotify = config.isCompletionNotifyEnabled(),
+                                        autoResume = config.isAutoResumeEnabled(),
+                                        approvalTier = config.approvalTier()
+                                    )
+                                )
+                                r.planMode?.let { config.setPlanModeEnabled(it) }
+                                r.completionNotify?.let { config.setCompletionNotifyEnabled(it) }
+                                r.autoResume?.let { config.setAutoResumeEnabled(it) }
+                                r.approvalTier?.let { config.setApprovalTier(it) }
+                                prefNote = r.note()
+                            }
+                        }
                         // UI 重载（StateFlow.value 可跨线程设；loadConversation 内部同步）
                         onRestored(prompts.list())
                         "已恢复 ${convs.size} 个会话、${mems.size} 条记忆" +
@@ -239,7 +282,10 @@ internal class BackupUseCase(
                             // 「已合并」三个字不能省：用户以为是覆盖，看到本机原有的坑还在
                             // 会当成「恢复没生效」。
                             (if (read.manifest.hasPits && read.manifest.pitCount > 0)
-                                "、${read.manifest.pitCount} 条踩坑记录（已合并）" else "")
+                                "、${read.manifest.pitCount} 条踩坑记录（已合并）" else "") +
+                            // §11.21.8 ①：「没做什么、为什么」也要说——少这一句，用户在新机上
+                            // 看到档位没变，会以为恢复失败。
+                            (if (prefNote != null) "、$prefNote" else "")
                     }
                     _state.value = result.fold(
                         onSuccess = { BackupUiState.Done(it) },

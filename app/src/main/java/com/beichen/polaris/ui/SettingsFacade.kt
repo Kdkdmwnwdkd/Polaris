@@ -285,6 +285,23 @@ internal class SettingsFacade(
         settingUndo.record(SettingId.APPROVAL_TIER, before, SettingValue.Tier(next))
     }
 
+    /**
+     * 恢复备份后重读四项偏好（§11.21.8 ①）。
+     *
+     * 为什么必须有这一步：这四个值是 `MutableStateFlow`，只在构造时读一次盘。恢复备份写的是
+     * `ConfigStore`——盘上变了、内存里的 StateFlow 没变，于是恢复回执说「偏好 3 项已按备份
+     * 设置」，而同一屏上的开关还是旧的，直到重启 App。用户正是拿这个界面判断恢复成没成的。
+     *
+     * 只重读偏好，不碰外观/背景：那两项不是备份成员（SAF 授权与配色属于本机），
+     * 一起重读反而会把用户在恢复期间刚调的外观抹掉。
+     */
+    fun reloadPreferences() {
+        _planMode.value = configStore.isPlanModeEnabled()
+        _completionNotifyEnabled.value = configStore.isCompletionNotifyEnabled()
+        _autoResume.value = configStore.isAutoResumeEnabled()
+        _approvalTier.value = ApprovalTier.normalize(configStore.approvalTier())
+    }
+
     /** 设置任务模型档案；传空串 = 跟随主配置。 */
     fun setTaskProfile(id: String) {
         val before = SettingValue.Profile(_taskProfileId.value)

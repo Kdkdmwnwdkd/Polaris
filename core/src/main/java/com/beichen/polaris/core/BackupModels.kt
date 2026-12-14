@@ -15,6 +15,8 @@ import kotlinx.serialization.Serializable
  *  - keypool.json       —— 备用 Key 池（W-26；Key 已脱敏）
  *  - pits.json          —— 坑图（§11.21.8；**只含能跨设备成立的条目**，坐标类在
  *    导出侧就已被剔除，见 `PitPortability`）
+ *  - preferences.json   —— 偏好（§11.21.8 未做项 ①：计划模式 / 完成提醒 / 自动续跑 /
+ *    审批档位；**只含与设备无关的取向**，背景图与 SSH 属于本机设置，见 `PreferencePortability`）
  *
  * 设计取舍：
  *  - **恢复走公开 API**（ConfigStore.restoreFrom / ConversationStore.replaceAll /
@@ -25,8 +27,9 @@ import kotlinx.serialization.Serializable
  *    避免把半成品包灌进生产数据（「给了个坏包也不能毁了好数据」）；
  *  - **W-47 起 PAT 不再进 ZIP**：备份件常被存到网盘/微信，明文 token 外流等于送仓库权限；
  *    恢复时若备份不带 PAT，则沿用本机已存的 PAT（见 `ConfigStore.restoreFrom`）。
- *  - 模型 Key / 媒体 Key 仍随备份走（用户恢复配置的刚需）：这是**已知取舍**，与
- *    SharedPreferences 明文存储同等待遇；备份页应提示「此文件含密钥」。
+ *  - 模型 Key / 媒体 Key / 备用 Key 池**也不再进 ZIP**（审计 F6，2026-11-10）：与 PAT 同一个
+ *    理由——包会被存到网盘、发微信。脱敏在线上 JSON 层做（见 `BackupRedaction`），
+ *    恢复时按 id 沿用本机已填的值。代价是跨设备恢复要重填 Key，导出文案会说清这一点。
  */
 @Serializable
 data class BackupManifest(
@@ -56,7 +59,15 @@ data class BackupManifest(
      */
     val pitCount: Int = 0,
     /** 是否携带坑图（false = 老备份件）。 */
-    val hasPits: Boolean = false
+    val hasPits: Boolean = false,
+    /**
+     * 是否携带偏好（§11.21.8 未做项 ①）。
+     *
+     * 偏好不是数组，没有「条数」可对——所以这里只有开关，没有 count 字段。校验的契约也因此
+     * 简单：声明带了就必须有该成员，成员在就不管它记了几项（可能一项都没记，那也是合法的
+     * 「这台机器从没设过」，恢复时整节跳过）。
+     */
+    val hasPreferences: Boolean = false
 )
 
 /**

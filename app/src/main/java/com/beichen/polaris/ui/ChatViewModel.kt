@@ -2443,15 +2443,13 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         onComposerHandoff = ::handoffComposerAttachments,
     )
 
-    /**
-     * 恢复完成后的 UI 重载。四组状态分属不同批次（提示词=杂项、会话=批 3、档案=批 4），
-     * 每批只改自己那个 reloadXxx。顺序不可换：`editor.adopt` 会重建消息列表。
-     */
+    /** 恢复后的 UI 重载。顺序不可换：`editor.adopt` 会重建消息列表。 */
     private fun onBackupRestored(items: List<PromptItem>) {
         reloadPrompts(items)
         reloadConversations()
         refreshMemories()
         reloadProfiles()
+        settingsFacade.reloadPreferences()
     }
 
     /** 恢复时提示词用**备份里的那份**，不是重读 store——store 可能还没落盘。 */

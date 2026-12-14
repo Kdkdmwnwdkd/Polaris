@@ -304,6 +304,22 @@ GROUPS = {
             "com.beichen.polaris.core.BackupPitsTest",
         ],
     },
+    # 偏好可携带（§11.21.8 未做项 ①，2026-12-14）。零 Android 组：PreferencePortability 只依赖
+    # ApprovalTier（档位宽严的唯一真相源——判决必须复用 rankOf，不许自己写 when）。
+    # 它守的是「换台机器之后取向对不对」——坏法全是「不报错、只是悄悄变了」：
+    # 老包把开关全关掉、更宽的档位被静默采纳、同值被当成改动、空串被当成一次明确选择。
+    "prefport": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/settings/PreferencePortability.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalGrouping.kt",
+            "core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt",
+            "core/src/main/java/com/beichen/polaris/core/BackupModels.kt",
+            "core/src/main/java/com/beichen/polaris/core/BackupArchive.kt",
+            "core/src/test/java/com/beichen/polaris/core/settings/PreferencePortabilityTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.settings.PreferencePortabilityTest"],
+    },
     # 两段式演练（§11.21.1，2026-12-09）。零逻辑依赖组：Rehearsal 只 import
     # UiDangerWords 的词表，编译闭包 = 两个源文件。风险判的是「用户会不会被误导」，
     # 与审批/存储无关，单独成组每条变异不到两秒。
@@ -2742,6 +2758,70 @@ MUTATIONS = [
         "old": "        cards.sumOf { (id, bytes) -> if (id in turnToolIds) bytes else 0L }",
         "new": "        cards.sumOf { (id, bytes) -> if (id !in turnToolIds) bytes else 0L }",
         "expect": ["本回合没有工具调用时流量为零"],
+    },
+    # ---- 偏好跨设备（§11.21.8 ①）---------------------------------------------------
+    {
+        # 同值也写：看不出「这次到底改了什么」，存储多一次无谓落盘。
+        "id": "PF1 同值也当成改动写下去",
+        "group": "prefport",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/PreferencePortability.kt",
+        "old": "        carried.planMode?.let { v ->\n            applied++\n            if (v != local.planMode) planMode = v\n        }",
+        "new": "        carried.planMode?.let { v ->\n            applied++\n            planMode = v\n        }",
+        "expect": ["同值算采纳但不写"],
+    },
+    {
+        # 同档（大小写/旧写法差异）被当成「更宽」：用户会看到一条莫名其妙的说明。
+        "id": "PF2 档位不归一，大小写差异被当成更宽",
+        "group": "prefport",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/PreferencePortability.kt",
+        "old": "            val inTier = ApprovalTier.normalize(raw)\n            val localTier = ApprovalTier.normalize(local.approvalTier)",
+        "new": "            val inTier = raw\n            val localTier = local.approvalTier",
+        "expect": ["同档不同写法不算改变"],
+    },
+    {
+        # 比较写反：更宽的档位被采纳，新机上以后少问很多次，不报错、不弹窗。
+        "id": "PF3 档位宽严比较写反（更宽反而采纳）",
+        "group": "prefport",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/PreferencePortability.kt",
+        "old": "                ApprovalTier.rankOf(inTier) < ApprovalTier.rankOf(localTier) -> {",
+        "new": "                ApprovalTier.rankOf(inTier) > ApprovalTier.rankOf(localTier) -> {",
+        "expect": ["档位更宽要按住，并说清是哪一档", "档位更严要采纳"],
+    },
+    {
+        # 把「没记」当成 false：老包恢复后，新机上刚打开的开关全被关掉。
+        "id": "PF4 null 当成 false，老包把开关全关掉",
+        "group": "prefport",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/PreferencePortability.kt",
+        "old": "        carried.autoResume?.let { v ->\n            applied++\n            if (v != local.autoResume) autoResume = v\n        }",
+        "new": "        carried.autoResume?.let { v ->\n            applied++\n            if (v != local.autoResume) autoResume = v\n        } ?: run { autoResume = false }",
+        "expect": ["包里只记一项时，其余三项保持本机"],
+    },
+    {
+        # 没东西可报时返回空串：恢复回执里多出一个空的「、」，句子断在半截。
+        "id": "PF5 无事可报时返回空串而非 null",
+        "group": "prefport",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/PreferencePortability.kt",
+        "old": "            return if (parts.isEmpty()) null else parts.joinToString(\"；\")",
+        "new": "            return parts.joinToString(\"；\")",
+        "expect": ["老备份件没有偏好成员时一项都不动"],
+    },
+    {
+        # 只报「保持本机」，不报「备份里想要哪一档」：用户以为恢复失败，或以为备份没这一项。
+        "id": "PF6 按住档位时不说备份里想要哪一档",
+        "group": "prefport",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/PreferencePortability.kt",
+        "old": "                parts += \"审批档位保持本机的「${ApprovalTier.shortNameOf(tierHeld)}」\" +\n                    \"（备份里是更宽松的「${ApprovalTier.shortNameOf(tierWanted)}」，未采纳）\"",
+        "new": "                parts += \"审批档位保持本机的「${ApprovalTier.shortNameOf(tierHeld)}」\"",
+        "expect": ["档位更宽要按住，并说清是哪一档"],
+    },
+    {
+        # 一项都没记也报「偏好 0 项已按备份设置」：用户会以为恢复动过设置。
+        "id": "PF7 一项没记也报「已按备份设置」",
+        "group": "prefport",
+        "file": "core/src/main/java/com/beichen/polaris/core/settings/PreferencePortability.kt",
+        "old": "            if (applied > 0) parts += \"偏好 $applied 项已按备份设置\"",
+        "new": "            if (applied >= 0) parts += \"偏好 $applied 项已按备份设置\"",
+        "expect": ["成员在但一项没记，也是什么都不动", "老备份件没有偏好成员时一项都不动"],
     },
     # ---- 永远别忘（§11.21.6）------------------------------------------------------
     {

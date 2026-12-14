@@ -41,6 +41,11 @@ object BackupArchive {
      * 老备份件没有该成员；恢复时是**合并**不是覆盖，理由见 [BackupManifest.pitCount]。
      */
     internal const val ENTRY_PITS = "pits.json"
+    /**
+     * §11.21.8 未做项 ①：与设备无关的偏好（计划模式 / 完成提醒 / 自动续跑 / 审批档位）。
+     * 老备份件没有该成员；恢复时是**逐项落**（包里没记的项不动），见 `PreferencePortability`。
+     */
+    internal const val ENTRY_PREFERENCES = "preferences.json"
 
     /** 解压累计上限（zip 炸弹防护）。 */
     private const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
@@ -67,7 +72,9 @@ object BackupArchive {
             /** W-26：备用 Key 池快照（null = 老备份件没带，恢复时不动现有 Key 池）。 */
             val keyPoolJson: String? = null,
             /** §11.21.8：坑图快照（null = 老备份件没带，恢复时不动现有记录）。 */
-            val pitsJson: String? = null
+            val pitsJson: String? = null,
+            /** §11.21.8 ①：偏好快照（null = 老备份件没带，恢复时一项不动）。 */
+            val preferencesJson: String? = null
         ) : ReadResult()
 
         /** 拒收：不是 ZIP / 缺 manifest / manifest 解析失败 / 版本不认识 / 条数不一致。 */
@@ -85,7 +92,8 @@ object BackupArchive {
         configJson: String?,
         promptsJson: String? = null,
         keyPoolJson: String? = null,
-        pitsJson: String? = null
+        pitsJson: String? = null,
+        preferencesJson: String? = null
     ): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zip ->
@@ -96,6 +104,7 @@ object BackupArchive {
             if (promptsJson != null) zip.putText(ENTRY_PROMPTS, promptsJson)
             if (keyPoolJson != null) zip.putText(ENTRY_KEYPOOL, keyPoolJson)
             if (pitsJson != null) zip.putText(ENTRY_PITS, pitsJson)
+            if (preferencesJson != null) zip.putText(ENTRY_PREFERENCES, preferencesJson)
         }
         return bos.toByteArray()
     }
@@ -171,9 +180,15 @@ object BackupArchive {
                 return ReadResult.Invalid("踩坑记录条数与清单不符（清单 ${manifest.pitCount}，实际 $pitCount）")
             }
         }
+        // §11.21.8 ①：声明带了偏好就必须有该成员。**不看内容**——偏好不是数组，没有条数可对；
+        // 成员里一项都没记（全 null）也是合法的「这台机器从没设过」，恢复时整节跳过。
+        val preferencesJson = texts[ENTRY_PREFERENCES]
+        if (manifest.hasPreferences && preferencesJson == null) {
+            return ReadResult.Invalid("缺少偏好数据")
+        }
         return ReadResult.Ok(
             manifest, conversationsJson, memoriesJson, texts[ENTRY_CONFIG], promptsJson,
-            texts[ENTRY_KEYPOOL], pitsJson
+            texts[ENTRY_KEYPOOL], pitsJson, preferencesJson
         )
     }
 
@@ -204,7 +219,8 @@ object BackupArchive {
         ENTRY_CONFIG,
         ENTRY_PROMPTS,
         ENTRY_KEYPOOL,
-        ENTRY_PITS
+        ENTRY_PITS,
+        ENTRY_PREFERENCES
     )
 
     private fun ZipOutputStream.putText(name: String, text: String) {

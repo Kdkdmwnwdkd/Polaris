@@ -219,7 +219,14 @@ text scripts/qa/UndoAskVerification.kt 14
 # 后两条钉「人已切到别的对话时整段 tail 不算」：不判 ownerActive 就会把
 # 当前那段对话的截图算进这一回合（数字看着正常，只是别人的）。
 text scripts/qa/run-receipt-verification.sh 6
-text __TOTAL__ 1855
+# 2026-12-14：1855 → 1864，新增 PreferencePortabilityVerification.kt 9 条（§11.21.8 ①）。
+#   这 9 条只钉 Android 层看不见的那几根线：导出时档位必须 ifBlank{null}（空串进包会被
+#   normalize 成「用户明确选了智能审核」——他从没做过这个选择）、manifest 要挂挡、
+#   偏好成员要真的进包、恢复必须经 resume 且逐项 ?.let、回执要拼 note、
+#   导出文案要带「哪些属于这台设备」那句。
+#   判决规则本身有 PreferencePortabilityTest 14 条行为断言，这里不重复。
+text scripts/qa/PreferencePortabilityVerification.kt 12
+text __TOTAL__ 1867
 # 2026-12-07：1777 → 1778，run-wiring 40 → 41。
 #   `ui_key` 的兜底命令搬进 `core/hand/ShellCommand.kt`（§5.2 第二块），原来那条
 #   「源码里有 "input keyevent $c"」的断言钉的是 lambda 的位置，一搬就假红。

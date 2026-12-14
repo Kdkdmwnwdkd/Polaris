@@ -5966,10 +5966,64 @@ harness 基线 187 → 188。<strong>未做</strong>：批量钉、按钉住状�
 而不是空数组、声明带却没成员拒收、条数不符拒收）+ 10 条 harness（端到端：A 机记录 →<br />
 打包 → B 机读包 → 合并 → 问「要不要提醒」；另两条读源码钉「导出必须经 portable()」<br />
 「恢复必须 mergeAll」）；变异组 <code>pitport</code> 8 条全捕获。harness 基线 189 → 190。</p>
-<p><strong>尚未做</strong>：① 偏好与完成判据的可携带——偏好跟着备份走，但形态是整份模型档案（换机要重填<br />
-Key），完成判据还没有独立的数据层；② 自动同步——现在要用户手动传一个文件，这是「能带过去」<br />
-不是「到处都有」；③ 同一 App 内页面特征（首页的「确认」与支付页的「确认」仍是同一个坑），<br />
-属数据源问题，与坑图那条线是同一个尾巴。</p>
+<p><strong>已做（2026-12-14）：偏好跟着备份走——但审批档位只往严的方向。</strong></p>
+<p>坑图能带过去之后，剩下的是这张表的第一行：用户偏好。查下来它原本没有独立的数据层——<br />
+「带」的形态是整份模型档案（<code>ConfigBackup.profilesJson</code>），而档案里最要紧的是 Key；<br />
+F6 之后 Key 不进包，于是「带过去」实际是「带过去一个要重填 Key 的空壳」。真正与设备无关的<br />
+取向——计划模式、完成提醒、自动续跑、审批档位——一项都没带。</p>
+<p>所以新开一个成员 <code>preferences.json</code>，与 <code>config.json</code> <strong>分开</strong>。分开不是为了整齐：<br />
+<code>ConfigBackup</code> 的语义是「模型配置」，它和凭据纠缠在一起（脱敏逻辑盯着「像 Key 的字段」）；<br />
+偏好回答的是另一个问题——「这个人喜欢怎么被服务」。混在一起的直接坏处有两个：<code>hasConfig</code><br />
+为 false 的包（用户压根没配模型，只想搬数据）会连偏好一起搬不动；而将来某次脱敏正则收紧，<br />
+就可能把字符串型的档位一起抹空。</p>
+<p>哪些带、哪些不带，判据是「换台机器还成不成立」：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr><th>项</th><th>带吗</th><th>为什么</th></tr>
+</thead>
+<tbody>
+<tr><td>计划模式 / 完成提醒 / 自动续跑</td><td>带</td><td>纯取向，与设备无关</td></tr>
+<tr><td>审批档位</td><td>带，但只往严的方向</td><td>见下</td></tr>
+<tr><td>背景图 URI</td><td><strong>不带</strong></td><td>SAF 授权是<strong>本机</strong>的，换台机器读不到——§11.21.3 ⑤ 踩过同一个坑（写回一个读不到的 URI 不报错，屏幕上什么都没有）</td></tr>
+<tr><td>背景浓度</td><td><strong>不带</strong></td><td>单独一个浓度没有意义：没有背景图时它不起作用，带过去只会让用户以为「背景还在」</td></tr>
+<tr><td>SSH 主机 / 端口 / 用户 / 私钥路径</td><td><strong>不带</strong></td><td>这是「这台机器怎么连」，换台机器往往连的是另一台</td></tr>
+<tr><td>API Key / 媒体 Key / GitHub PAT / 备用 Key</td><td><strong>不带</strong></td><td>凭据，F6 与 W-47 早已定论</td></tr>
+</tbody>
+</table></div>
+<p>一句话：<strong>带的是「怎么被服务」，不带的是「这台机器怎么连、长什么样、拿什么钥匙」。</strong></p>
+<p><strong>档位为什么是单向棘轮。</strong> 恢复备份是用户主动动作，看起来「备份说什么就是什么」才对。<br />
+但档位是<strong>权限</strong>：把「完全放权」从另一台机器带过来，等于在新机上少问很多次——而用户此刻的<br />
+注意力在「把数据搬回来」，不在「新机的审批变松了」。这类放宽<strong>不报错、不弹窗</strong>，只是以后少问<br />
+一句。所以规则是：备份更严就采纳，更宽就不动，并在恢复回执里说清是哪一档、为什么没带。<br />
+用户真想要那一档，恢复完去设置里点一下即可——那时他是清醒地看着这个选项点的。这与<br />
+<code>ApprovalTier.normalize</code> 的「坏配置永不放大权限」是同一条纪律。</p>
+<p>四条口径，每条都对着一种「不报错、只是悄悄变了」的坏法：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr><th>口径</th><th>写歪了会怎样</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>null 不是 false</strong>（包里没记的项不动）</td><td>老包恢复后，新机上刚打开的开关全被关掉</td></tr>
+<tr><td><strong>空串档位不进包</strong>（<code>ifBlank { null }</code>）</td><td><code>approvalTier()</code> 读不到时是空串；空串进包，恢复侧 <code>normalize</code> 会把空串退成智能审核，等于替用户「明确选了一次」——他从没做过这个选择</td></tr>
+<tr><td><strong>档位比较复用 <code>rankOf</code></strong></td><td>每个调用方自己写 <code>when(mode)</code> 比较，迟早有一处把 <code>AUTO</code> 判成更严——那种错不报错，只是把「拦住放宽」变成了「悄悄放宽」</td></tr>
+<tr><td><strong>同值算采纳但不写</strong></td><td>写一遍同值没有副作用，却让「这次到底改了什么」看不出来，也多一次无谓落盘</td></tr>
+</tbody>
+</table></div>
+<p>还有一处是查的时候才发现的：四项偏好在 <code>SettingsFacade</code> 里是 <code>MutableStateFlow</code>，<strong>只在构造时读一次盘</strong>。<br />
+恢复备份写的是 <code>ConfigStore</code>——盘上变了、内存里没变，于是恢复回执说「偏好 3 项已按备份设置」，<br />
+而同一屏上的开关还是旧的，直到重启 App。用户正是拿这屏判断恢复成没成。所以恢复后补一次<br />
+<code>settingsFacade.reloadPreferences()</code>；harness 取 <code>onBackupRestored</code> 的<strong>函数体</strong>再查调用，<br />
+而不是全文件 grep——后者挪到别处也绿。</p>
+<p>判据：14 条 <code>PreferencePortabilityTest</code> + 12 条 harness（6 条端到端：包往返 / 老包放行 /<br />
+声明带却没成员拒收 / 逐项恢复 / 更宽的档位按住 / 空串不进包；6 条读源码钉接线）、变异组<br />
+<code>prefport</code> 7 条全捕获（其中一条专门钉「按住时不说备份里想要哪一档」——少那半句，用户会以为<br />
+恢复失败）。写这组时被变异门禁抓到一次真事故：漏写了一条「包里只记一项时其余三项保持本机」，<br />
+前六条变异全绿，直到 PF4 才露馅——<strong>门禁发现的不是代码错，是测试自身的空洞</strong>。</p>
+<p><strong>仍未做</strong>：① <strong>完成判据仍不可携带</strong>——它现在还不是一个数据对象，只是任务描述里的一句话；<br />
+要能存、能判、能带，先得让它成为独立数据层，那是另一格的活（与偏好分开做，因为改的是<br />
+「判据怎么写」，不是「哪些设置跟着走」）；② 自动同步——现在要用户手动传一个文件，这是<br />
+「能带过去」不是「到处都有」；③ 同一 App 内页面特征（首页的「确认」与支付页的「确认」<br />
+仍是同一个坑），属数据源问题，与坑图那条线是同一个尾巴。</p>
 <h4>11.21.9 明确不做的：拟人化人格</h4>
 <p>市面上有一类做法：给小模型"上课"、加遗忘、加惩罚，养成一个有性格的陪伴体。机制骨架可以借（衰减、试用、退役，§11.5 和 §11.17 已经借了），但<strong>人格包装不做</strong>。</p>
 <p>原因不是审美，是责任：<strong>一旦它像人，用户就会用对人的标准要求它，而它承担不了那个责任。</strong> 我们要的是"它老实"，不是"它可爱"。老实靠账本和判据，可爱靠人设和文案——后者一旦被识破，前面积累的信任会一起塌。</p>
@@ -6021,7 +6075,10 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <li><strong>跨设备已落地（2026-12-11）</strong>：<code>core/pit/PitPortability.kt</code> 与备份包新增的 <code>pits.json</code> 成员——<br />
   坑图跟着备份走，但<strong>只带坐标以外的条目</strong>（坐标换块屏幕就指到别处），且恢复是<br />
 <strong>合并</strong>不是覆盖（次数相加，两台各错 2 次与 1 次合起来正好到提醒门槛）。<br />
-  偏好与完成判据的可携带、以及自动同步仍未做。</li>
+  （2026-12-14：<strong>偏好也带过去了</strong>——备份包新增 <code>preferences.json</code>，只装与设备无关的取向<br />
+  （计划模式 / 完成提醒 / 自动续跑 / 审批档位），背景图与 SSH 属于本机设置不带；档位是<br />
+  <strong>单向棘轮</strong>：备份更严就采纳，更宽就按住并在回执里说清。完成判据仍不可携带——<br />
+  它还不是一个数据对象，只是任务描述里的一句话。自动同步仍未做。）</li>
 </ul>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
 <p>这一节是回答一个具体问题：<strong>"是不是有些东西真机验完了，但没传上去？"</strong></p>
@@ -6309,7 +6366,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>198 个 runner 全跑到，PASS=197 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1855 条 / 78 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-14 复跑）+ JVM 单测 <strong>96 个文件 / 1198 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>199 个 runner 全跑到，PASS=198 / SKIP=1 / FAIL=0</strong>（SKIP 是缺 APK 的装机项，已登记在 <code>skip-allowlist.txt</code>，<code>gate.sh</code> 六条全过；2026-12-12 复跑）+ 文本断言 <strong>1867 条 / 79 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-14 复跑）+ JVM 单测 <strong>97 个文件 / 1212 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -6796,6 +6853,7 @@ Key），完成判据还没有独立的数据层；② 自动同步——现在�
 | 2026-12-13 | <strong>§11.21.3 未做项 ⑤：聊天背景撤销——旧值是指针，不是值</strong>。背景一直是设置里唯一没有撤销的一项：它绕开 <code>SettingsFacade</code>，由 <code>AppearanceFacade</code> 直写 <code>ConfigStore</code>，撤销窗口根本不知道发生过这次改动。收进同一条通道后冒出一个别的设置项没有的问题——写回 <code>#FF8800</code> 一定成功，写回 <code>content://</code> URI 却可能指向一张已删除的照片、或一个权限被收回的文件；不验证就写，用户看到「撤销成功」，屏幕上是白板。六条口径：<strong>先验可读再落盘</strong> / <strong>读不到就说「可能已删除或权限被收回，请重新选」</strong> / <strong>空串与 null 同一状态</strong> / <strong>撤「清除」与撤「换图」文案分开</strong> / <strong>浓度不登记</strong>（滑杆每格写盘，撤销撤的是上一格）/ <strong>背景单列 <code>SettingKind.BACKGROUND</code> 不混 <code>LOOK</code></strong>。结构性一条：写入口必须与其它设置同一扇门。局限：只探「能否打开」不保证能解码；探测与渲染间仍有毫秒窗口；URI 失效与文件删除在系统层是同一件事。判据：11 条 <code>SettingBackgroundTest</code> + harness 10 条 + <code>bgundo</code> 组 5 条全捕获。<strong>未做</strong>：④ 自动批准档下的「退化为事前问」 |
 | 2026-12-14 | <strong>§11.21.3 未做项 ④：撤销失败后的「事前问」——这一格的前提写错了</strong>。原文记的是「等自动批准真放开了再补」，但 <code>ApprovalTier.AUTO</code>（完全放权）现在就能选，<code>FILE_WRITE</code> 在这一档静默放行，所以「撤销失败就退化成事前问」只在编辑器里成立（<code>needsAsk</code> 有落点，对话页没人读）。用户按了撤销、看到「没撤回来：写入 notes/a.txt 现在仍是改过之后的样子」，下一句 agent 就把它又改了一遍，全程没有一句确认。做法不新增状态机：<code>ChatUndoFacade</code> 在 <code>take</code> 失败时记住文件路径，审批链在<strong>跳过判定之前</strong>问一次 <code>askNote</code>。四条口径：<strong>只问同一个文件</strong>（问错比不问更贵）/ <strong>只问一次</strong>（不清会把完全放权变成每步都问）/ <strong>路径按结构比不按显示比</strong>（<code>shortPath</code> 把两个不同目录的同名文件压成一样）/ <strong>只认写工具 + 空路径不猜</strong>。结构性一条：判定必须在跳过判定之前，卡片与跨应用浮层必须同源。已知局限：失败标记只在本进程内（跨进程恢复的窗口按撤销失败时反推路径会猜错，宁可不问）；用户后来手改过时提示语不推断版本。判据：15 条 <code>UndoAskTest</code> + 6 条 <code>ChatUndoAskTest</code> + harness 12 条；<code>undoask</code> 组 6 条全捕获。harness 基线 197 → 198；文本断言 1834 → 1849（新增文件 14 条 + <code>SystemRoleVerification</code> 12 → 13，均已登记理由）；单测 1175 → 1196。<strong>§11.21.3 六格至此全部落地</strong> |
 | 2026-12-14 | <strong>§11.21.5 未做项 ②：重来这一条路也在花钱，小票却没挂上</strong>。小票从 12-10 起只挂在 <code>send</code> 上。<code>regenerate</code> 走同一个开场（<code>onStarted</code> 里 <code>receipt.begin()</code> 会清掉上一张），却没有任何收尾——点「重来」、又花一遍钱，全程无言；因为开场是共用的，连「上一张过期小票」都不会残留，所以这条缺陷唯一的症状就是<strong>沉默</strong>。补的时候冒出两个只在重来时出现的坑：<strong>流量必须按本回合工具 id 对齐</strong>（上一版尝试的工具卡还挂在同一轮里，直接求和的表现是「刚点重来流量翻倍」——数字看着合理，只是不是这次花的）；<strong>人已切到别的对话就整段不算</strong>（后台跑完时传进来的 tail 是当前显示的那段对话，它的截图与这一回合无关，算进去就是「这轮 12 MB」，别人的）。还有一处顺序不能动：收尾必须在 <code>reloadActiveMessages()</code> 之前——reload 之后屏幕只剩选中变体，本轮工具卡已不在 tail 里，那时再算流量恒为 0（不报错，只是「2.1 MB」再也不出现）。判据：<code>RunReceiptTest</code> +2 条、<code>ReceiptVerification</code> R-15/R-16、harness 6 条静态、变异 <code>RC7</code>/<code>RC8</code> 全 CAUGHT；文本断言 1849 → 1855；单测 1196 → 1198。<strong>未做</strong>：失败与被用户停止的回合仍沉默、两档报价（无策略层）、电量归因 |
+| 2026-12-14 | <strong>§11.21.8 未做项 ①：偏好跟着备份走，但审批档位只往严的方向</strong>。坑图能带过去之后，剩下这张表的第一行是「用户偏好」。查下来它根本没有独立的数据层：「带」的形态是整份模型档案（<code>ConfigBackup.profilesJson</code>），而档案里最要紧的是 Key——F6 之后 Key 不进包，「带过去」实际是「带过去一个要重填 Key 的空壳」；真正与设备无关的取向（计划模式 / 完成提醒 / 自动续跑 / 审批档位）一项都没带。所以新开 <code>preferences.json</code> 成员，与 <code>config.json</code> 分开：<code>ConfigBackup</code> 的语义是「模型配置」、与凭据纠缠（脱敏逻辑盯着「像 Key 的字段」），偏好回答的是「这个人喜欢怎么被服务」；混在一起的坏处是 <code>hasConfig=false</code> 的包连偏好都搬不动，且将来某次脱敏正则收紧会把它一起抹空。带什么按「换个地方还成不成立」判：取向带，背景图 URI（SAF 授权是本机的，换台机器读不到——§11.21.3 ⑤ 同一个坑）、背景浓度、SSH、各类 Key 一律不带。<strong>档位是单向棘轮</strong>：恢复备份是主动动作，但档位是权限，把「完全放权」从别的机器带过来等于在新机上少问很多次，而用户此刻的注意力在「把数据搬回来」；放宽不报错、不弹窗，只是以后少问一句，所以拦在代码里——更严就采纳，更宽就按住并在回执里说清是哪一档、为什么没带。三个坑都长得像「算对了」：<strong>null 不是 false</strong>（老包把开关全关掉）、<strong>空串档位不进包</strong>（<code>approvalTier()</code> 读不到是空串，进包后 normalize 退成智能审核，等于凭空造出一次明确选择）、<strong>同值算采纳但不写</strong>（写一遍同值让「改了什么」看不出来）。判据：14 条 <code>PreferencePortabilityTest</code> + 12 条 harness（6 端到端 + 6 读源码钉接线）+ 变异组 <code>prefport</code> 7 条全捕获；文本断言 1855 → 1867（新增 9 条 Android 接线断言，已登记理由）、单测 1198 → 1212、harness 基线 197 → 198。写这组时变异门禁抓到一次<strong>真事故</strong>：漏掉一条「包里只记一项时其余三项保持本机」，前六条变异全绿，直到 PF4 才露馅——门禁发现的不是代码错，是测试自身的空洞。<strong>未做</strong>：完成判据仍不可携带（它还不是数据对象，只是任务描述里的一句话，要能存能判能带得先让它成为独立数据层）、自动同步、页面特征 |
 <p>| 手机端工程细节 | Droidrun 91.4% AndroidWorld 复盘：Manager→单步→Manager 紧反馈、0.5s 屏幕稳定化、差分状态、<code>complete()</code> 信号、app 卡片（YAML）、文本原子替换 |<br />
 | 开源源码 | OpenHands（架构文档 + 源码）、Cline（硬编码预算、#14563、#4370）、WeKnora（<code>truncate.go</code> 24k rune 头 70/尾 30）、mobile-use、droidrun、blurr |<br />
 | 国内实录 | 坐标 6.7% 偏差、转场空树、浮窗被读进无障碍树、<code>flagIncludeNotImportantViews</code> |<br />
