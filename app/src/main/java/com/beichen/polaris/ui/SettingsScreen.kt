@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.PieChart
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartToy
@@ -691,6 +692,14 @@ fun SettingsScreen(
                     title = "做完的样子",
                     description = "它学到的这类事做完长什么样",
                     onClick = { onNavigate(AppDest.DONE_LIBRARY) }
+                )
+                // 出了边界的事（§11.20.5）：与「踩过的坑」同一组——都是「发生过什么」，
+                // 差别是这里记的动作**撤不回来**，所以每一条都带补救路子。
+                AkListItem(
+                    icon = Icons.Outlined.ReceiptLong,
+                    title = "出了边界的事",
+                    description = "付款、转账之后的补救路子",
+                    onClick = { onNavigate(AppDest.BOUNDARY) }
                 )
                 AkListItem(
                     icon = Icons.Outlined.Save,

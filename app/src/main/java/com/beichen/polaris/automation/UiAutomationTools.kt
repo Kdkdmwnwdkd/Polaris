@@ -1,5 +1,6 @@
 package com.beichen.polaris.automation
 
+import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.core.llm.primOrNull
 import com.beichen.polaris.automation.shizuku.ShizukuShell
 import com.beichen.polaris.core.AgentLogger
@@ -113,6 +114,16 @@ private suspend fun runOnService(
             // 动作前的这一屏：位置键在 ToolExecutor 里已经算过了（早于本函数），
             // 这里记下是为了「模型没先 ui_tree、直接连点两次」时第二次有指纹可用。
             PageStamp.remember(beforeSnap.rootPackage.orEmpty(), PitStamp.of(beforeSnap.json))
+            // §11.20.5 补偿清单：动手之前先记下「点的是哪个按钮」。动作一发出这一屏就没了，
+            // 而清单要的正是**点击那一刻**的文案。拿不到文字就不记（见 labelAt 注释）。
+            CompensationStore.note(
+                svc.filesDir,
+                when (action) {
+                    is HandAction.Tap -> svc.labelAt(action.x, action.y)
+                    is HandAction.LongPress -> svc.labelAt(action.x, action.y)
+                    else -> null
+                }
+            )
             ok = block(svc)
             if (ok && expectScreenChange) {
                 changed = awaitFingerprintChange(before) { svc.uiFingerprint() }
@@ -667,6 +678,9 @@ class UiClickTool : AgentTool {
                 else svc.clickByText(text!!)
             }
             if (ok) {
+                // §11.20.5：`ui_click` 的文案就在参数里，不必再问屏幕——但**要真点成功**才记：
+                // 失败那次什么都没发生，记进清单会让用户去找一笔不存在的订单。
+                CompensationStore.note(svc.filesDir, text ?: rid)
                 ToolResult.ok(code = "click_ok", message = "已点击「${text ?: rid}」")
             } else {
                 // 真机第三轮 Bug B：失败必须带候选（归一化/包含/前缀都落空时，把屏幕上最相近

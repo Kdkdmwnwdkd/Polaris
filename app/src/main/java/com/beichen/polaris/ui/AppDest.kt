@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
@@ -86,6 +87,13 @@ enum class AppDest(
      * 也正因为不需要他记得，失败必须在这一页看得见——见 AutoBackupScreen 类注释。
      */
     AUTO_BACKUP("auto-backup", "自动备份", "自动备份", Icons.Outlined.CloudUpload),
+    /**
+     * 出了设备边界的事（§11.20.5）：付款 / 转账 / 发消息之后「怎么撤、找谁」。
+     *
+     * 与坑图、判据库同一条：不进抽屉。它不是工作页，而是「刚才那笔还能退吗」时
+     * 才会打开的一页——而那一刻用户往往已经在翻账单了。
+     */
+    BOUNDARY("boundary", "出了边界的事", "出了边界的事", Icons.Outlined.ReceiptLong),
     PROMPTS("prompts", "提示词库", "提示词库", Icons.Outlined.AutoAwesome),
     BOOKMARKS("bookmarks", "收藏", "收藏", Icons.Outlined.Bookmark),
     /** W-69：全部对话——抽屉只留最近 8 条，旧的按标题找不到了，补一个完整列表页。 */

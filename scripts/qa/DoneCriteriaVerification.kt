@@ -154,7 +154,7 @@ fun main() {
         assertTrue("空时要归 null", receiptSrc.contains(".ifBlank { null }"))
         // 2026-12-14：judge 的结果从一句变成 Report（要读 met/total 决定记不记），
         // 但「空的时候不拼」这条没变——钉住那个 joinToString + ifBlank 的组合。
-        assertTrue("不能拼出空段", receiptSrc.contains("listOfNotNull(receipt, report.line())"))
+        assertTrue("不能拼出空段", listOf("receipt,", "report.line(),", ".ifBlank { null }").all { receiptSrc.contains(it) })
     }
 
     check("D-11 计划卡片在批准前就显示「做完的标准」") {

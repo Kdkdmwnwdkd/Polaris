@@ -27,6 +27,7 @@ import com.beichen.polaris.core.runtime.AgentRuntime
 import com.beichen.polaris.core.runtime.RunSource
 import com.beichen.polaris.core.runtime.RuntimeSessions
 import com.beichen.polaris.pit.PitStore
+import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.automation.PageStamp
@@ -1640,19 +1641,18 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 「知道了」→ 收起截断提示（下一条消息发出前不再打扰）。 */
     override fun dismissTruncationNotice() { _truncationNotice.value = null }
 
-    /** §11.21.5 小票与会话总账；§11.21.8 ① 顺带把全核过的判据记进库，见 [ReceiptFacade]。 */
+    /** §11.21.5 小票与会话总账；§11.21.8 ① 判据入库；§11.20.5 本回合出了边界的动作。 */
     private val receipt = ReceiptFacade(ownerActive = { isOwnerActive() }, rememberDone = { p, l ->
         DoneLibraryStore.of(app.filesDir).remember(DoneLibrary.tasks(p), l)
-    })
+    }, boundaryNotes = { since -> CompensationStore.of(app.filesDir).snapshot().filter { it.at >= since } })
     override val receiptNotice: StateFlow<String?> get() = receipt.notice
     override fun dismissReceiptNotice() = receipt.dismiss()
 
     /**
      * 本地历史超过 [ConversationStore.MAX_TURNS] 被挤出工作集时给一次可见提示。
      *
-     * 复用截断 banner（用户体验上是同一件事：屏幕上的对话变短了），但文案必须与
-     * 「回答达到输出上限」区分开——一个是我们的工作集装不下、早期的移走了，
-     * 一个是模型没写完。
+     * 复用截断 banner（用户体验上是同一件事：屏幕上的对话变短了），但文案必须与「回答达到
+     * 输出上限」区分开——一个是我们的工作集装不下、早期的移走了，一个是模型没写完。
      *
      * W-RT9 起措辞从「已删除」改成「已转入归档」：数据不再真丢，说「删除」是错的，
      * 会让用户白心疼一遍。但仍要提示——工作集确实变短了，不吭声才更可疑。

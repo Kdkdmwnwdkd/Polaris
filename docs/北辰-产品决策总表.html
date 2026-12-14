@@ -64,7 +64,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-14 17:55</p>
+<p class="sub">最后更新 2026-12-14 18:55</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
@@ -718,7 +718,8 @@ else   -&gt; 组在放行清单 且 可记忆 -&gt; 不问
   单独排期；在那之前，用户点「允许」仍然能删——这叫「确认」，不叫「拦住」。</li>
 <li><strong>隐身 App</strong>：<strong>零实现</strong>，全仓没有包名黑名单，<code>ui_tree</code> 与截图都不做 App 级过滤。<br />
   所以第 2 档<strong>不放行截图组</strong>：否则等于把银行页面直接交给模型。</li>
-<li>补偿机制的「全程可见、随时能掐」依赖 §2 的过程链，已落地；「事后清单 + 边界外补偿路径」未做。</li>
+<li>补偿机制的「全程可见、随时能掐」依赖 §2 的过程链，已落地；「事后清单 + 边界外补偿路径」<br />
+  2026-12-14 落地（<code>core/compensate/Compensation.kt</code> +「设置 → 数据 → 出了边界的事」，见 §11.20.5）。</li>
 </ul>
 </blockquote>
 <p><strong>补偿机制（回收站只在设备内有效，所以要补两样）</strong>：</p>
@@ -4571,6 +4572,36 @@ commit(action = &quot;退款&quot;)
 <p>现在账本记"做了什么"。边界外的动作要多记三个字段：<strong>怎么撤、多久内能撤、找谁</strong>。</p>
 <p>出事故的时候，用户要的不是"对不起我错了"，是"<strong>现在还能怎么办</strong>"。这一条正好落在"记性"和"良心"两个外设上，不新增部件。</p>
 <p>有个副产品值得注意：<strong>补偿路径会过期。</strong> "24 小时内可取消"这句话，过了 24 小时就是错的——所以它必须是<strong>带 TTL 的记忆</strong>，直接接 §11.5 那套失效机制，而不是普通日志。</p>
+<p><strong>已做（2026-12-14）：事后清单落地——「这一笔还能怎么办」。</strong></p>
+<p>新增 <code>core/compensate/Compensation.kt</code>（零 Android）：九类出边界的动作（转账 / 付款 / 下单 /<br />
+退款 / 发出去的内容 / 账号操作 / 提现 / 充值还款 / 借款），每条给三样东西——怎么撤、<br />
+找谁、多久内。<code>core/compensate/CompensationLedger.kt</code> 是那份<strong>带 TTL 的记忆</strong>：<br />
+48 小时保留、40 条上限、原子写；app 侧 <code>CompensationStore</code> 是唯一入口。</p>
+<p>判定不看工具名，看<strong>点中的那个控件上写着什么</strong>：<code>ui_tap</code> 只有坐标，所以<br />
+<code>AgentAccessibilityService.labelAt(x, y)</code> 在动作发出前回溯到最深一层取文字<br />
+（拿不到就返回 null，不拿整屏文字凑数——那会把聊天记录里的「转账」记成一笔真账）。</p>
+<p>五条口径，每条都对着一种「说了等于没说」的坏法：</p>
+<ul>
+<li><strong>没期限就不编期限</strong>。只有转账（24 小时未接收自动退回）与聊天消息（多数 App 2 分钟）<br />
+  有写死的窗口，其余一律「没有确定期限，越早越好」。编一个「30 分钟内可取消」看着专业，<br />
+  用户照着做却可能早就过期。</li>
+<li><strong>过期必须改口</strong>。倒计时归零后不再出现「还剩」二字，改说「已经过期，只能协商」——<br />
+  这一步做错，用户会点进一个已经没有撤销入口的页面。</li>
+<li><strong>入口不是动作</strong>。「付款码 / 支付密码 / 收款码 / 扫码付 / 余额宝」点了只打开一页，<br />
+  钱还在；<code>COVER</code> 表把高危词逐个登记为动作或入口，<strong>双向对账</strong>：词表加了词不登记直接红，<br />
+  登记了词表里没有的词也算死规则。</li>
+<li><strong>两笔钱不能合成一笔</strong>。坑图把数字抹成 <code>*</code> 是为了「同一屏归一」，这里方向相反：<br />
+  单号与金额原样保留。同一个按钮连点两次（审批重试）在同一次记录里合并成 <code>×2</code>。</li>
+<li><strong>清单不进备份</strong>。这里存的是单号、金额、对方名字；备份包要传网盘（§11.21.8），<br />
+  把账单一起寄出去是拿便利换泄漏。</li>
+</ul>
+<p>落点两处：回合小票末尾一句「N 步出了设备边界（设置 → 数据 →「出了边界的事」）」，<br />
+以及设置 → 数据的新页——按时间倒序、过期的不删只改口、可清空。判据：15 条<br />
+<code>CompensationTest</code> + 9 条 <code>CompensationLedgerTest</code> + 7 条 <code>CompensationStoreTest</code><br />
++ harness 18 条（11 条走被测函数 + 7 条读源码钉接线）+ 变异组 <code>compensate</code> 14 条全捕获；<br />
+文本断言 1952 → 1979、单测 1335 → 1366、harness 基线 203 → 204。</p>
+<p><strong>仍未做</strong>：同一笔的「部分撤回」（退款金额可改，但清单只记「可申请退款」这条路）；<br />
+境外支付与订阅类（各家的取消期限差异大，硬写就是编）。</p>
 <h4>11.20.6 对第三档（全放权）的影响</h4>
 <p>§3.6 里我写第三档成立的前提是"全程可见、随时能掐"。加了这条，得再加一句：</p>
 <blockquote>
@@ -6455,6 +6486,13 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
   是指针（SAF URI），写回前必须探一次「还读得到吗」，读不到就说「重新选」而不是写白板；<br />
   浓度是连续滑杆，刻意不登记。2026-12-14 再补<strong>撤销失败后的「事前问」</strong>——审批链在静默放行之前<br />
   读失败标记，同一个文件多问一句、问过即收口（§11.21.3 六格至此全部落地）。）</li>
+<li><strong>事后清单已落地（2026-12-14）</strong>：<code>core/compensate/Compensation.kt</code> 给九类出边界的动作<br />
+  配「怎么撤 / 找谁 / 多久内」，<code>CompensationLedger</code> 把这份记忆带 TTL 落盘（48 小时、40 条），<br />
+  设置 → 数据新增「出了边界的事」，回合小票报一句条数。<br />
+  （判在不看工具名而看<strong>点中的控件上写着什么</strong>——<code>ui_tap</code> 只有坐标，所以动作发出前<br />
+  由 <code>labelAt(x, y)</code> 回溯到最深一层取文字，拿不到就不记。两条最贵的错法：过期了还说<br />
+  「还能撤」（用户点进一个没有撤销入口的页面）、把两笔不同金额的转账合成一条。<br />
+<strong>清单不进备份</strong>：单号与金额不该跟着网盘走。详见 §11.20.5。）</li>
 <li><strong>成本可见的第一半已落地（2026-12-10）</strong>：<code>core/agent/RunReceipt.kt</code> 一回合一句话（步数 / 耗时 / 费用 / 流量），<br />
   接在对话页顶部，门槛 2 步 / 20 秒 / 1 分钱。两档报价仍缺——它要先有「快 / 稳」两条执行路径才谈得上，<br />
   现在硬编两个数字就是编。<br />
@@ -7266,7 +7304,8 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 | 2026-12-14 | <strong>§11.21.8 未做项 ① 兑现：判据库——键不是 App，是任务类</strong>。上一轮把判据做成数据对象，但它跟着计划同生共死。要「带」缺的不是序列化，是<strong>归属</strong>。第一版按「包名 + 页面」归（坑图就这么归），查的时候才发现这条路是死的：坑图在<strong>执行那一刻</strong>记、也在那一刻查，前台就是被操作的 App；判据要<strong>在提计划时</strong>给用户看，那一刻用户正看着北辰的对话页，前台永远是北辰自己（<code>withoutOwner</code> 抹成空串）。硬用 App 键，查到的永远是空表——<strong>代码齐全、一条都不响</strong>，本项目最怕的那种坏法。所以键换成<strong>任务类</strong>（退款 / 付款 / 卸载 / 删除 / 注销 / 外发 / 安装），由计划的动词判出来：跨 App、跨设备都成立，「退款做完是退款成功」不因为换了 App 或换了手机而改。代价是类比「这件事」粗，同类的提示语未必一样，所以库里的话<strong>只当提示、绝不当判据</strong>，边界落在代码结构上——只进 <code>PlanBroker.Plan.hint</code>，不进 <code>expect</code>、不进 <code>ToolResult.data</code>（模型看见会照抄 = 拿上一次的证据宣布这一次完成）、不进 <code>DoneCriteria.judge</code>。三条口径都对着「不报错、结论却错」：<strong>只有全部核过才记</strong>（<code>total &gt; 0 &amp;&amp; met == total</code>，否则把「这次没做成」记成「做完的样子」）、<strong>入库前抹变量</strong>（复用坑图的规则；库跟着备份走，判据里的单号等于一起寄出去）、<strong>提示必须带「不是本次判据」</strong>（否则用户把库里那句当成这次要核的标准，而系统不会核它）。写的时候踩到一个真接口冲突：<code>PitSite.scrub</code> 硬截 24 字（锚点够用），处理判据会把整句剪成半句——<strong>半句判据比没有更误导</strong>，所以长度改成参数（锚点 24 / 判据 60）。携带走备份成员 <code>criteria.json</code>，恢复是合并（次数相加、判据跟新的一边、未来时间夹到现在），与坑图同一条语义。判据：27 条 <code>DoneLibraryTest</code> + 14 条 harness（7 端到端 + 7 读源码）+ 变异组 <code>donelib</code> 10 条全捕获；文本断言 1885 → 1905、单测 1237 → 1264、harness 基线 199 → 200。<strong>未做</strong>：自动同步（仍要手动传文件）、同一 App 内页面特征（要根节点结构指纹）、判据库的界面（攒下的提示看不到全貌、也清不掉） |<br />
 | 2026-12-14 | <strong>§11.21.8 未做项 ③：判据库的界面——「做完的样子」</strong>。上一轮让判据库开始攒，但它只在同类任务再次出现时露一行灰字；平时用户不知道它记了什么，也无从判断该不该信。这页与「踩过的坑」成对放进设置的数据组。三条排版决定，每条都对着一种「页面能打开、意思却错了」的坏法：<strong>次数写「核对过 N 次」</strong>（坑图页那一行是「错过 N 次」，照抄过来意思正好反了——这数越大说明这类事被反复验证过、这条越可信，说成出错等于劝用户别信它）、<strong>过期的不删只标「太旧了不再提示」</strong>（直接从列表消失，用户下次遇到同类任务会问「我明明记过，怎么不提醒」，那时他只会认为功能坏了）、<strong>判据翻人话复用 <code>DoneCriteria.parse</code></strong>（界面另写一套前缀判断，某天两处对「不出现」的理解分了岔，用户看到的就和系统核的不是一回事）。写的时候揪出一个真问题：<strong>「界面说还在提示」与「提计划时真的给」必须是同一个判定</strong>——<code>DoneLibrary.hint</code> 原来把「多久算过期」内联在自己身上，界面要显示新鲜度就得再写一遍，两处迟早走偏，走偏的表现是「这一页写着还在提示，卡片上永远没有那一行」；所以抽出 <code>DoneLibrary.fresh(note, now)</code> 两边共用，harness U-03 就钉这一条。另一条边界：这页<strong>只读 + 忘掉</strong>，不给编辑——判据是「上一次真的做成时看到的样子」，让用户手写一条就可能与判定用的解析器理解不一致，比没有更坏；想让它学新的，去做成一次。忘掉分两级：忘掉这一类（其余六类照留）与全部忘掉——只有全清的话，用户为了丢掉一句失效提示得把另外六类的经验一起抹掉。判据：15 条 <code>DoneDigestTest</code> + 15 条 harness（9 端到端 + 6 读源码）+ 变异组 <code>donelibui</code> 11 条全捕获；文本断言 1905 → 1926、单测 1264 → 1279、harness 基线 200 → 201。<strong>未做</strong>：自动同步、同一 App 内页面特征 |<br />
 | 2026-12-14 | <strong>§11.21.8 ① 最后一格：自动备份——从「能带过去」到「一直在那儿」</strong>。备份早就有，但要用户<strong>想起来</strong>点一次导出再传网盘；而备份真正的用户是「手机丢了的那个人」，那时他已经没法打开 App 去点导出。落地不是接云盘（没有服务器，也不该为聊天记录养一台）：用户用系统文件选择器指定一个目录——可以是某个云盘 App 的同步目录，北辰只管往那里写，上传由云盘自己做，<strong>不联网</strong>。触发点是「切到后台」而非定时任务：备份最该发生在用户不看它的时候，这个信号确定又免费；代价是切十次就想写十次，所以加了「有改动才写」与最小间隔两道闸。四条坏法各自对应一次「以为有、其实没有」：<strong>每次都写</strong>（云盘里十个一样的 25MB 包）、<strong>固定文件名覆盖</strong>（写到一半被杀，唯一一份就是坏的）、<strong>清理按「不是最新就删」</strong>（把用户自己放进去的文件删了，是数据损坏不是清理）、<strong>失败静默</strong>（三个月后换机发现最后一份是三个月前的）。所以文件名带时间戳、清理只认 <code>beichen-auto-</code> 且至少留一份、失败分类后写进页面、超过 7 天没成功就说重话。写的时候遇到两个真问题：① <strong>备份内容必须只有一处定义</strong>——原来组装逻辑长在 <code>exportTo</code> 里，自动备份再拼一份就会在某天「自动备份恢复出来少东西」，所以抽出 <code>composeBytes()</code> 两条路共用；② <strong>失败后的重试间隔不能用「上次成功」算</strong>（否则一次失败之后每次都试），也不能拿「尝试时」的指纹判有没有新数据（否则一次失败就永不重试）——指纹只在成功时写，间隔按 <code>lastAttemptAt</code> 分成功 / 失败两档（6 小时 / 30 分钟）。判据：19 条 <code>AutoBackupTest</code> + 20 条 harness（10 端到端 + 10 读源码）+ 变异组 <code>autobackup</code> 11 条全捕获；文本断言 1926 → 1952、单测 1279 → 1298、harness 基线 202 → 203。<strong>未做</strong>：同一 App 内页面特征（要根节点结构指纹） |<br />
-| 2026-12-14 | <strong>§11.21.8 最后一格：结构指纹——单 Activity App 的首页与支付页不再是同一个坑</strong>。页面段只认 Activity 类名，Flutter / ReactNative / Compose / 单 Activity+Fragment 全应用只有一个类名——首页与支付页在坑图里仍是同一条记录，而这类 App 恰恰最需要「别点错」。新增 <code>core/pit/PitStamp.kt</code> 从无障碍树的<strong>资源 id</strong> 算结构指纹，作为第四段进键（<code>pkg/a:Pay/s:1a2b3c4d/ui_tap#确认</code>）。<strong>不用屏幕文本</strong>：<code>UiScreenText</code> 一动作就 <code>invalidate()</code>，同一页连点两次一次带一次不带，<code>WARN_HITS=3</code> 永远够不到；且列表、金额、倒计时每秒都变。四条口径各对一种安静的坏法：数字抹成 <code>*</code>（<code>msg_item_3</code>/<code>msg_item_9</code> 同屏）、排序去重（遍历顺序抖动不换屏）、至少 3 个不同地标（1~2 个会把只有那个按钮的屏并坑，宁可退回 Activity 级）、全数字 id 不当第三个地标。app 侧新增 <code>PageStamp</code> 缓存三条边界：绑定包名（换 App 作废）、同一条 60 秒新鲜度、拿不到证据就清空（自绘/OCR 伪树/少地标不沿用上一屏）。回退链五级 <code>页面+指纹 → 页面 → 指纹 → App → 无 App</code> 永不跨 App，<code>PitSite.coarserNote</code> 按少哪一段说准精度；界面拆键跳过指纹段（不把 <code>s:.../ui_tap</code> 当工具名、不印十六进制），并按页面+动作+原因合并多屏记录、次数相加。判据：15 条 <code>PitStampTest</code> + 6 条 <code>PitSiteTest</code> + 4 条 <code>PitDigestTest</code> + 2 条 <code>PitBookSiteTest</code> + 9 条 <code>PageStampTest</code> + 17 条 harness + 变异组 <code>pitstamp</code> 14 条全捕获；文本断言 1952（未增）、单测 1298 → 1335、harness 基线 202 → 203（PASS=203 / SKIP=1，runner 204 个）。<strong>§11.21.8 跨设备这一格至此收口</strong>；仍不做把备份自动传到某个云（无服务器，云盘同步由用户的云盘 App 完成）与跨设备实时同步 |</p>
+| 2026-12-14 | <strong>§11.21.8 最后一格：结构指纹——单 Activity App 的首页与支付页不再是同一个坑</strong>。页面段只认 Activity 类名，Flutter / ReactNative / Compose / 单 Activity+Fragment 全应用只有一个类名——首页与支付页在坑图里仍是同一条记录，而这类 App 恰恰最需要「别点错」。新增 <code>core/pit/PitStamp.kt</code> 从无障碍树的<strong>资源 id</strong> 算结构指纹，作为第四段进键（<code>pkg/a:Pay/s:1a2b3c4d/ui_tap#确认</code>）。<strong>不用屏幕文本</strong>：<code>UiScreenText</code> 一动作就 <code>invalidate()</code>，同一页连点两次一次带一次不带，<code>WARN_HITS=3</code> 永远够不到；且列表、金额、倒计时每秒都变。四条口径各对一种安静的坏法：数字抹成 <code>*</code>（<code>msg_item_3</code>/<code>msg_item_9</code> 同屏）、排序去重（遍历顺序抖动不换屏）、至少 3 个不同地标（1~2 个会把只有那个按钮的屏并坑，宁可退回 Activity 级）、全数字 id 不当第三个地标。app 侧新增 <code>PageStamp</code> 缓存三条边界：绑定包名（换 App 作废）、同一条 60 秒新鲜度、拿不到证据就清空（自绘/OCR 伪树/少地标不沿用上一屏）。回退链五级 <code>页面+指纹 → 页面 → 指纹 → App → 无 App</code> 永不跨 App，<code>PitSite.coarserNote</code> 按少哪一段说准精度；界面拆键跳过指纹段（不把 <code>s:.../ui_tap</code> 当工具名、不印十六进制），并按页面+动作+原因合并多屏记录、次数相加。判据：15 条 <code>PitStampTest</code> + 6 条 <code>PitSiteTest</code> + 4 条 <code>PitDigestTest</code> + 2 条 <code>PitBookSiteTest</code> + 9 条 <code>PageStampTest</code> + 17 条 harness + 变异组 <code>pitstamp</code> 14 条全捕获；文本断言 1952（未增）、单测 1298 → 1335、harness 基线 202 → 203（PASS=203 / SKIP=1，runner 204 个）。<strong>§11.21.8 跨设备这一格至此收口</strong>；仍不做把备份自动传到某个云（无服务器，云盘同步由用户的云盘 App 完成）与跨设备实时同步 |<br />
+| 2026-12-14 | <strong>§11.20.5 兑现：事后清单——「这一笔还能怎么办」</strong>。撤销管不到设备边界（§11.20.4：不是不可逆，是可逆性不由我们掌握），能给的只有一张路线图。新增 <code>core/compensate/Compensation.kt</code>（零 Android，九类动作：转账 / 付款 / 下单 / 退款 / 发出去的内容 / 账号操作 / 提现 / 充值还款 / 借款）+ <code>CompensationLedger</code>（带 TTL 的记忆：48 小时保留、40 条上限、原子写）+ app 侧 <code>CompensationStore</code> 单例；落点是回合小票末尾一句与设置 → 数据的新页「出了边界的事」。判定不看工具名，看<strong>点中的控件上写着什么</strong>：<code>ui_tap</code> 只有坐标，所以 <code>AgentAccessibilityService.labelAt(x, y)</code> 在动作发出前回溯到最深一层取文字，拿不到就返回 null——<strong>不拿整屏文字凑数</strong>，那会把聊天记录里的「转账」记成一笔真账。五条口径各对一种「说了等于没说」：<strong>没期限就不编期限</strong>（只有转账 24 小时、聊天消息 2 分钟是写死的，其余说「越早越好」；编一个「30 分钟内可取消」用户会照着做）/ <strong>过期必须改口</strong>（倒计时归零后不再出现「还剩」，改说「已经过期，只能协商」——否则用户点进一个没有撤销入口的页面）/ <strong>入口不是动作</strong>（<code>COVER</code> 把高危词逐个登记为动作或入口，双向对账：词表加词不登记直接红、登记了不存在的词算死规则）/ <strong>两笔钱不能合成一笔</strong>（与坑图相反，单号与金额原样保留；同一按钮连点两次合并成 ×2，时间取最早的那次）/ <strong>清单不进备份</strong>（单号金额跟着网盘走是拿便利换泄漏）。判据：15 条 <code>CompensationTest</code> + 9 条 <code>CompensationLedgerTest</code> + 7 条 <code>CompensationStoreTest</code> + 18 条 harness（11 条走被测函数 + 7 条读源码钉接线）+ 变异组 <code>compensate</code> 14 条全捕获；文本断言 1952 → 1979、单测 1335 → 1366、harness 基线 203 → 204。<strong>未做</strong>：部分撤回（只记「可申请退款」这条路）、境外支付与订阅类（各家期限差异大，硬写就是编） |</p>
 <p class="foot">北辰 · Polaris · 这份文件由仓库内 markdown 生成，源文件：<code>北辰-产品决策总表.md</code></p>
 </div>
 </body>

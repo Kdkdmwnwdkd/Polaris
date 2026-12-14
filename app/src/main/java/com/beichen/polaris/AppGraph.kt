@@ -17,6 +17,7 @@ import com.beichen.polaris.mcp.McpHostRuntime
 import com.beichen.polaris.pet.PetConversation
 import com.beichen.polaris.pet.PetState
 import com.beichen.polaris.backup.AutoBackupStore
+import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
@@ -368,6 +369,16 @@ object AppGraph {
                     "与 PitStore 同一条：整表读入 + 整表写回，两个实例会互相覆盖——" +
                     "写点有两个（收尾、恢复），不收敛到一个入口就会丢记录",
                 reset = { DoneLibraryStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "CompensationStore",
+                packageName = "com.beichen.polaris.compensate",
+                link = "「出了设备边界的事」账本（点屏那一刻记、清单页读与清空、回合小票报条数）。" +
+                    "与 PitStore 同一条：整表读入 + 整表写回，两个实例时用户点了「清空」，" +
+                    "下一笔记一条就把旧表整份写回——清了没用，且不报错",
+                reset = { CompensationStore.reset() }
             )
         )
         add(

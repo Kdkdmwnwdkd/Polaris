@@ -249,6 +249,27 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.undo.UndoAskTest"],
     },
+    # 补偿清单（§11.20.5 的第二样：事后清单，2026-12-14）。零 Android 组：Compensation 只依赖
+    # UiDangerWords（词表对齐要双向对账，所以要带上它），Ledger 只依赖 AtomicJsonFile。
+    # 它守的是「说了等于没说」——坏法全是「不报错、只是把事说错」：
+    # 编一个用户会照着做的期限、过期了还说还能撤、入口被当成动作、两笔钱被合成一笔。
+    "compensate": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
+            "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+            "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+            "app/src/main/java/com/beichen/polaris/compensate/CompensationStore.kt",
+            "core/src/test/java/com/beichen/polaris/core/compensate/CompensationTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/compensate/CompensationLedgerTest.kt",
+            "app/src/test/java/com/beichen/polaris/compensate/CompensationStoreTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.compensate.CompensationTest",
+            "com.beichen.polaris.core.compensate.CompensationLedgerTest",
+            "com.beichen.polaris.compensate.CompensationStoreTest",
+        ],
+    },
     # 页面段（§11.21.2 未做项「页面特征」，2026-12-12）。零依赖组：PitPage 只用 stdlib，
     # 编译闭包 = 一个源文件 + 一个测试。它守的是「分组分得对不对」——坏法全是
     # 「不报错、只是分错组」：把 MainActivity 当页面（用户以为分了其实没分）、
@@ -4042,6 +4063,141 @@ MUTATIONS = [
         "old": """                if (note.isNotEmpty()) append("（$note）")""",
         "new": """                append("（这个应用里的记录，不区分页面）")""",
         "expect": ["指纹级没记录时退回页面级老账并说清不区分具体界面"],
+    },
+    {
+        # 把转账窗口编成 30 分钟：用户按这个数字去撤，实际早过期了。
+        "id": "CM1 转账窗口乱编",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": """            who = "对方；转账平台的客服",
+            windowMs = TRANSFER_WINDOW_MS""",
+        "new": """            who = "对方；转账平台的客服",
+            windowMs = 30L * 60 * 1000""",
+        "expect": ["转账给的是 24 小时窗口"],
+    },
+    {
+        # 给「没有确定期限」的动作编一个 7 天：看着更专业，实际是编的。
+        "id": "CM2 没期限的动作被编出期限",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": """            who = "商户；支付平台客服",
+            windowMs = NO_WINDOW""",
+        "new": """            who = "商户；支付平台客服",
+            windowMs = 7L * 24 * 60 * 60 * 1000""",
+        "expect": ["转账给的是 24 小时窗口"],
+    },
+    {
+        # 过期还挂「还剩」：用户点进一个已经没有撤销入口的页面。
+        "id": "CM3 过期还说还剩",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": '        State.EXPIRED -> "已经过期（${span(-(leftMs(e, now) ?: 0L))}前到期），只能按下面的路子协商"',
+        "new": '        State.EXPIRED -> "还剩不到 1 分钟"',
+        "expect": ["窗口内说还剩"],
+    },
+    {
+        # 不看排除词：点「付款码」被记成一次付款。
+        "id": "CM4 入口被当成动作",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": "            if (rule.notWith.any { t.contains(it) }) continue",
+        "new": "            if (false) continue",
+        "expect": ["入口不算动作"],
+    },
+    {
+        # 合并键不含对象：两笔不同金额的转账被合成一条。
+        "id": "CM5 两笔钱被合并",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+        "old": r'''            val key = e.rule + "\u0000" + e.subject''',
+        "new": "            val key = e.rule",
+        "expect": ["同一个对象的两笔不同金额不会被合并"],
+    },
+    {
+        # 次数不累加：重试两次看起来只发生了一次。
+        "id": "CM6 次数不累加",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+        "old": "                old.copy(at = minOf(old.at, e.at), hits = (old.hits + 1).coerceAtMost(MAX_HITS))",
+        "new": "                old.copy(at = minOf(old.at, e.at), hits = old.hits.coerceAtMost(MAX_HITS))",
+        "expect": ["同一批里同一个对象只记一条"],
+    },
+    {
+        # 时间取最晚：多报一分钟，用户以为还来得及。
+        "id": "CM7 时间取最晚",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+        "old": "                old.copy(at = minOf(old.at, e.at), hits = (old.hits + 1).coerceAtMost(MAX_HITS))",
+        "new": "                old.copy(at = maxOf(old.at, e.at), hits = (old.hits + 1).coerceAtMost(MAX_HITS))",
+        "expect": ["同一批里同一个对象只记一条"],
+    },
+    {
+        # 保留期缩到 1 小时：第二天回来看，记录已经没了。
+        "id": "CM8 保留期缩短",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+        "old": "        const val KEEP_MS: Long = 48L * 60 * 60 * 1000",
+        "new": "        const val KEEP_MS: Long = 1L * 60 * 60 * 1000",
+        "expect": ["超过 48 小时的记录会被清掉"],
+    },
+    {
+        # 不淘汰：清单无上限增长，且最新的会被挤走。
+        "id": "CM9 容量不淘汰",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+        "old": """        while (notes.size > MAX_NOTES) {
+            notes.removeAt(notes.lastIndex)
+        }""",
+        "new": """        if (notes.size > MAX_NOTES * 100) {
+            notes.removeAt(notes.lastIndex)
+        }""",
+        "expect": ["容量上限按最老的淘汰"],
+    },
+    {
+        # 全过期时说「还剩」：这一页最伤人的一种错。
+        "id": "CM10 全过期还说还剩",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": '            "都已经过期或没有确定期限"',
+        "new": '            "最近一笔还剩不到 1 分钟"',
+        "expect": ["全是过期条目时，小票不说还剩"],
+    },
+    {
+        # 时长写 0：「还剩 0 分钟」读起来像已经过期。
+        "id": "CM11 时长写 0",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": '            min < 1 -> "不到 1 分钟"',
+        "new": '            min < 1 -> "0 分钟"',
+        "expect": ["时长写法不写 0"],
+    },
+    {
+        # 空文案也发一条：点了个空白区域被记成付款。
+        "id": "CM12 空文案也记账",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": "        if (t.isEmpty()) return null",
+        "new": "        if (t.isEmpty()) return RULES.first()",
+        "expect": ["空文案与纯空白判不出规则"],
+    },
+    {
+        # 判不出规则时塞一条付款：清单里凭空多出一笔。
+        "id": "CM13 判不出也记一条",
+        "group": "compensate",
+        "file": "app/src/main/java/com/beichen/polaris/compensate/CompensationStore.kt",
+        "old": "        val entry = Compensation.entryOf(text, at) ?: return false",
+        "new": '        val entry = Compensation.entryOf(text, at) ?: Compensation.entryOf("确认支付", at)!!',
+        "expect": ["判不出规则的动作不记"],
+    },
+    {
+        # 清空不落盘：重开之后记录整份回来。
+        "id": "CM14 清空不落盘",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+        "old": """        synchronized(lock) { notes.clear() }
+        persist()""",
+        "new": """        synchronized(lock) { notes.clear() }""",
+        "expect": ["清空之后文件里也空"],
     },
 ]
 

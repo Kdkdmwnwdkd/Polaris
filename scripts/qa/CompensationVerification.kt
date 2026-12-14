@@ -1,0 +1,210 @@
+/**
+ * 补偿清单 harness（§11.20.5：出了设备边界的事，纯 JVM）。
+ *
+ * 单测钉每个函数的边界；这里钉**整条链路**与「代码在、入口不在」：
+ *  - 点中的文案 → 规则 → 账本 → TTL 文案 → 小票那一句；
+ *  - 接线：点屏那一刻有没有真的记、ui_click 是不是**成功才记**、
+ *    清单页是不是走单例、设置里进不进得去；
+ *  - 边界：清单不许进备份（单号与金额跟着网盘走是泄漏）。
+ */
+import com.beichen.polaris.compensate.CompensationStore
+import com.beichen.polaris.core.agent.UiDangerWords
+import com.beichen.polaris.core.compensate.Compensation
+import com.beichen.polaris.core.compensate.CompensationLedger
+import java.io.File
+
+private var pass = 0
+private var fail = 0
+
+private fun check(name: String, body: () -> Unit) {
+    try {
+        body()
+        pass++
+        println("  PASS  $name")
+    } catch (t: Throwable) {
+        fail++
+        println("  FAIL  $name → ${t.message}")
+    }
+}
+
+private fun assertTrue(msg: String, cond: Boolean) {
+    if (!cond) throw AssertionError(msg)
+}
+
+private fun assertEquals(expected: Any?, actual: Any?) {
+    if (expected != actual) throw AssertionError("期望 $expected，实际 $actual")
+}
+
+private fun tmpDir(name: String): File =
+    File(System.getProperty("java.io.tmpdir"), "qa-compensate-$name-${System.nanoTime()}").apply { mkdirs() }
+
+private fun read(path: String): String = File(path).readText()
+
+private const val HOUR = 3_600_000L
+
+fun main() {
+    println("=== §11.20.5 出了设备边界的事（Compensation）===")
+    val now = System.currentTimeMillis()
+    val dir = tmpDir("chain")
+
+    // ---------------------------------------------------------------- 链路
+    check("C-01 点中「确认支付」→ 记账 → 清单里有一条付款") {
+        val d = tmpDir("c01")
+        assertTrue("应当记下来", CompensationStore.note(d, "确认支付", now))
+        val notes = CompensationStore.of(d).snapshot()
+        assertEquals(1, notes.size)
+        assertEquals("payment", notes.first().rule)
+        assertEquals(0L, notes.first().deadlineAt)
+    }
+
+    check("C-02 点中「转账给张三 200 元」→ 24 小时窗口 → 还剩 23 小时") {
+        val d = tmpDir("c02")
+        CompensationStore.note(d, "转账给张三 200 元", now - HOUR)
+        val note = CompensationStore.of(d).snapshot().first()
+        val entry = Compensation.entryOf(note)
+        assertEquals(Compensation.State.OPEN, Compensation.state(entry, now))
+        val status = Compensation.statusText(entry, now)
+        assertTrue("文案应说还剩：$status", status.contains("还剩"))
+        assertTrue("应说 23 小时：$status", status.contains("23 小时"))
+        assertTrue("对象原文要留着：${note.subject}", note.subject.contains("200 元"))
+    }
+
+    check("C-03 窗口过了之后，文案改口且不再说「还剩」") {
+        val d = tmpDir("c03")
+        CompensationStore.note(d, "转账给张三", now - 25 * HOUR)
+        val entry = Compensation.entryOf(CompensationStore.of(d).snapshot().first())
+        val status = Compensation.statusText(entry, now)
+        assertEquals(Compensation.State.EXPIRED, Compensation.state(entry, now))
+        assertTrue("应说已过期：$status", status.contains("已经过期"))
+        assertTrue("过期不许说还剩：$status", !status.contains("还剩"))
+    }
+
+    check("C-04 点了个「返回」不记账（判不出规则就不记）") {
+        val d = tmpDir("c04")
+        assertEquals(false, CompensationStore.note(d, "返回", now))
+        assertEquals(0, CompensationStore.of(d).size())
+    }
+
+    check("C-05 小票那一句说清条数与去处，细节留给清单页") {
+        val d = tmpDir("c05")
+        CompensationStore.note(d, "转账给张三", now)
+        CompensationStore.note(d, "确认支付", now)
+        val line = Compensation.summaryOf(CompensationStore.of(d).snapshot(), now)
+        assertTrue("要报条数：$line", line != null && line.contains("2 步"))
+        assertTrue("要给去处：$line", line!!.contains("设置 → 数据"))
+        assertTrue("不应把怎么撤塞进小票：$line", !line.contains("怎么撤"))
+    }
+
+    check("C-06 同一个按钮连点两次合并成一条，次数显示 ×2") {
+        val d = tmpDir("c06")
+        val e = Compensation.entryOf("转账给张三", now)!!
+        CompensationLedger(File(d, "compensate/notes.json")) { now }.record(listOf(e, e), now)
+        val notes = CompensationLedger(File(d, "compensate/notes.json")) { now }.snapshot()
+        assertEquals(1, notes.size)
+        assertEquals(2, notes.first().hits)
+    }
+
+    check("C-07 两笔不同金额各自一条（不抹数字）") {
+        val d = tmpDir("c07")
+        CompensationStore.note(d, "转账给张三 200 元", now)
+        CompensationStore.note(d, "转账给张三 500 元", now)
+        val subjects = CompensationStore.of(d).snapshot().map { it.subject }
+        assertEquals(2, subjects.size)
+        assertTrue("两笔都得留着", subjects.any { it.contains("200") } && subjects.any { it.contains("500") })
+    }
+
+    check("C-08 清空之后重开不复现") {
+        val d = tmpDir("c08")
+        CompensationStore.note(d, "转账给张三", now)
+        CompensationStore.of(d).clear()
+        CompensationStore.reset()
+        assertEquals(0, CompensationStore.of(d).size())
+    }
+
+    check("C-09 超过 48 小时的老账在加载时清掉") {
+        val file = File(tmpDir("c09"), "compensate/notes.json")
+        val old = now - 60 * HOUR
+        CompensationLedger(file) { old }.record(listOf(Compensation.entryOf("转账给张三", old)!!), old)
+        assertEquals(0, CompensationLedger(file) { now }.size())
+    }
+
+    // ------------------------------------------------------------ 高危词归属
+    check("C-10 高危词表每一条都有归属") {
+        val missing = UiDangerWords.words().filter { Compensation.COVER[it] == null }
+        assertTrue("没登记的：$missing", missing.isEmpty())
+    }
+
+    check("C-11 动作类词都能给出补偿路径，入口类词都不记") {
+        UiDangerWords.words().forEach { w ->
+            val cover = Compensation.COVER[w]
+            if (cover == Compensation.Coverage.ACT) {
+                assertTrue("「$w」应能判出规则", Compensation.of(w) != null)
+            } else {
+                assertTrue("「$w」是入口，不该记", Compensation.of(w) == null)
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- 钉接线
+    check("C-12 读源码：点屏前必须真的记一次（Tap/LongPress 都算）") {
+        val src = read("app/src/main/java/com/beichen/polaris/automation/UiAutomationTools.kt")
+        assertTrue("runOnService 里没有 CompensationStore.note", src.contains("CompensationStore.note("))
+        assertTrue("Tap 必须取点中的文字", src.contains("is HandAction.Tap -> svc.labelAt("))
+        assertTrue("LongPress 也要取", src.contains("is HandAction.LongPress -> svc.labelAt("))
+        val noteAt = src.indexOf("CompensationStore.note(")
+        val actionAt = src.indexOf("ok = block(svc)")
+        assertTrue("必须在动作之前记：动作一发出这一屏就没了", noteAt in 1 until actionAt)
+    }
+
+    check("C-13 读源码：ui_click 只在成功分支记") {
+        val src = read("app/src/main/java/com/beichen/polaris/automation/UiAutomationTools.kt")
+        val okAt = src.indexOf("if (ok) {", src.indexOf("class UiClickTool"))
+        val note = src.indexOf("CompensationStore.note(svc.filesDir, text ?: rid)", okAt)
+        assertTrue("成功分支里没有记账", note > okAt)
+        val failAt = src.indexOf("click_not_found", okAt)
+        assertTrue("记账不能落到失败分支之后", note < failAt)
+    }
+
+    check("C-14 读源码：点中的文字取的是最深那一层，拿不到就不猜") {
+        val src = read("app/src/main/java/com/beichen/polaris/automation/AgentAccessibilityService.kt")
+        assertTrue("没有 labelAt", src.contains("fun labelAt(x: Int, y: Int): String?"))
+        assertTrue("必须从当前窗口取", src.contains("rootInActiveWindow"))
+        assertTrue("拿不到要返回 null 而不是整屏文字", src.contains("MAX_LABEL_DEPTH"))
+    }
+
+    check("C-15 读源码：小票真的接上清单") {
+        val src = read("app/src/main/java/com/beichen/polaris/ui/ReceiptFacade.kt")
+        assertTrue("小票没拼清单那一句", src.contains("Compensation.summaryOf("))
+        val vm = read("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt")
+        assertTrue("装配点没把账本接进去", vm.contains("boundaryNotes ="))
+        assertTrue("必须走单例", vm.contains("CompensationStore.of(app.filesDir)"))
+    }
+
+    check("C-16 读源码：清单页走单例、设置里进得去、路由有分支") {
+        val page = read("app/src/main/java/com/beichen/polaris/ui/CompensationScreen.kt")
+        assertTrue("页面自己 new 了账本（清空会被覆盖）", page.contains("CompensationStore.of(ctx.filesDir)"))
+        val settings = read("app/src/main/java/com/beichen/polaris/ui/SettingsScreen.kt")
+        assertTrue("设置里没有入口", settings.contains("AppDest.BOUNDARY"))
+        val scaffold = read("app/src/main/java/com/beichen/polaris/ui/AppScaffold.kt")
+        assertTrue("路由没有分支（页面写了进不去）", scaffold.contains("AppDest.BOUNDARY -> CompensationScreen()"))
+        val dest = read("app/src/main/java/com/beichen/polaris/ui/AppDest.kt")
+        assertTrue("路由表里没有这条", dest.contains("BOUNDARY(\"boundary\""))
+    }
+
+    check("C-17 清单不进备份（单号与金额不该跟着网盘走）") {
+        val backup = read("app/src/main/java/com/beichen/polaris/ui/BackupUseCase.kt")
+        assertTrue("备份里出现了清单：等于把账单寄出去", !backup.contains("compensate"))
+        assertTrue("备份里不该引用 Note", !backup.contains("Compensation"))
+    }
+
+    check("C-18 已登记的全局对象里能看到账本") {
+        val graph = read("app/src/main/java/com/beichen/polaris/AppGraph.kt")
+        assertTrue("AppGraph 没登记 CompensationStore", graph.contains("name = \"CompensationStore\""))
+        assertTrue("reset 没接上", graph.contains("CompensationStore.reset()"))
+    }
+
+    dir.deleteRecursively()
+    println()
+    println("==== 结果：PASS=$pass FAIL=$fail ====")
+    if (fail > 0) kotlin.system.exitProcess(1)
+}

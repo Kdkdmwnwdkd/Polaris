@@ -8,6 +8,8 @@ import com.beichen.polaris.core.UiItem
 import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.DoneCriteria
 import com.beichen.polaris.core.agent.RunReceipt
+import com.beichen.polaris.core.compensate.Compensation
+import com.beichen.polaris.core.compensate.Note
 import com.beichen.polaris.core.llm.ModelPricing
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,6 +45,14 @@ class ReceiptFacade(
      * 「这类事做完的样子」。没过、没法核的回合记的是「这次没做成」。
      */
     private val rememberDone: (String, List<String>) -> Unit = { _, _ -> },
+    /**
+     * §11.20.5：本回合记下的「出了设备边界的事」。
+     *
+     * 参数是回合开始时刻，返回这段时间里落进账本的记录。为什么让小票顺手报这一句：
+     * 出了边界的动作**跑完就再也看不见了**（界面已经翻页），用户不会主动去设置里
+     * 找清单——不在这里说一句，那一页就等于没写。
+     */
+    private val boundaryNotes: (Long) -> List<Note> = { emptyList() },
 ) {
 
     private val _notice = MutableStateFlow<String?>(null)
@@ -107,7 +117,13 @@ class ReceiptFacade(
                 rememberDone(ActivePlaybook.steps().joinToString("\n"), report.items.map { it.criterion.line })
             }
         }
-        _notice.value = listOfNotNull(receipt, report.line()).joinToString("　").ifBlank { null }
+        _notice.value = listOfNotNull(
+            receipt,
+            report.line(),
+            // §11.20.5：出了边界的动作在这里说一句，细节留在清单页。
+            // 没记到时返回 null——普通回合不多这一行。
+            Compensation.summaryOf(boundaryNotes(startedAt), System.currentTimeMillis())
+        ).joinToString("　").ifBlank { null }
     }
 
     /**

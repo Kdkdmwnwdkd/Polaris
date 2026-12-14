@@ -844,6 +844,46 @@ private fun AccessibilityService.ScreenshotResult.toSoftwareBitmap(): Bitmap? =
         return out
     }
 
+    /**
+     * 点 (x, y) 会点到哪个控件、那个控件上写着什么（§11.20.5 补偿清单的判据来源）。
+     *
+     * 为什么不能从工具参数里取：`ui_tap` 只有坐标，模型不需要（也拿不到）告诉我们是
+     * 「转账」还是「返回」。屏幕上是唯一知道答案的地方。
+     *
+     * 为什么取**最深**的一层：按钮的文字常在子节点上，父容器只有一个空 `LinearLayout`。
+     * 返回 null 表示这一处没有文字（图片按钮、自绘控件）——调用方据此**不记**，
+     * 不去拿整屏文字凑数：整屏里出现「转账」多半是聊天记录，记下来就是一笔假账。
+     */
+    fun labelAt(x: Int, y: Int): String? {
+        val root = rootInActiveWindow ?: return null
+        return try {
+            deepestLabel(root, x, y, 0)
+        } catch (_: Throwable) {
+            // 节点被回收/窗口正在销毁时会抛；这里是旁路记账，绝不因此打断点击。
+            null
+        } finally {
+            runCatching { root.recycle() }
+        }
+    }
+
+    private fun deepestLabel(node: AccessibilityNodeInfo, x: Int, y: Int, depth: Int): String? {
+        if (depth > MAX_LABEL_DEPTH) return null
+        val b = Rect()
+        node.getBoundsInScreen(b)
+        if (x < b.left || x >= b.right || y < b.top || y >= b.bottom) return null
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            val got = try {
+                deepestLabel(child, x, y, depth + 1)
+            } finally {
+                runCatching { child.recycle() }
+            }
+            if (!got.isNullOrBlank()) return got
+        }
+        val text = node.text?.toString()?.trim().orEmpty()
+        return text.ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }.ifEmpty { null }
+    }
+
     /** 执行动作：按节点 bounds 的中心派发点击（bounds 非法时退回 false，绝不崩）。 */
     private fun tapNodeByIndex(nodes: List<UiNodeSummary>, index: Int): Boolean {
         val node = nodes.firstOrNull { it.index == index } ?: return false
@@ -866,6 +906,9 @@ private fun AccessibilityService.ScreenshotResult.toSoftwareBitmap(): Bitmap? =
 
     companion object {
         private const val MAX_NODES = 250
+
+        /** 标签回溯的深度上限：再深的层级不是文字控件，是列表容器的套娃。 */
+        private const val MAX_LABEL_DEPTH = 40
 
         /** ui_tree 陈旧窗口防护的最长等待预算（毫秒）——等这么久就够了，不无限等。 */
         private const val FRESH_WINDOW_MAX_WAIT_MS = 1_500L

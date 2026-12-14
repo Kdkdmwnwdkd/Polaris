@@ -270,3 +270,15 @@ text __TOTAL__ 1952
 #   两条都是「某文件里必须出现/不得出现某串」——没有行为函数可调（`ShellCommand.of`
 #   的行为由 `ShellCommandTest` 17 条覆盖），所以只能看源码，这是正当的 +1。
 1778
+# 2026-12-14：1952 → 1979，新增 CompensationVerification.kt 27 条（§11.20.5 事后清单）。
+#   11 条走被测函数（点中「确认支付」→ 记账 → 清单有付款 / 转账 24 小时 → 还剩 23 小时 /
+#   过期改口不说还剩 / 点「返回」不记 / 小票说条数与去处 / 连点合并 ×2 / 两笔金额各自一条 /
+#   清空重开不复现 / 48 小时清老账 / 高危词归属双向对账）；
+#   7 条读源码钉 Android 侧接线（动作前必须记、ui_click 只在成功分支记、labelAt 取最深一层
+#   且拿不到返回 null、小票与装配点、清单页走单例 + 设置入口 + 路由分支、清单不进备份、
+#   AppGraph 登记）。
+#   UiAutomationTools / AgentAccessibilityService / ReceiptFacade / CompensationScreen
+#   依赖 Android 与 Compose，编不进 kotlinc 门禁——与 DoneCriteriaVerification 同一个理由，
+#   不是拿文本冒充行为。
+text scripts/qa/CompensationVerification.kt 27
+text __TOTAL__ 1979
