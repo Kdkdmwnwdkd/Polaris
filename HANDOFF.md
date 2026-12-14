@@ -1521,6 +1521,38 @@ bail 混成了停整轮；(4) 30 秒超时＝取消也早已有，只补了文�
 **仍未做**：`(2)` 未新增「危险到必须停」的单独 bail 档（拒一次不终止本轮；真要停由用户
 点停止）；按住手势与任务冻结的 UI 只能真机验（真机矩阵 AG 组）。
 
+---
+
+**2026-12-14 第三十四轮**：§11.17.7 第 3 条——结果不明的动作不许换通道重放。
+
+写操作超时的那一刻「成没成」不知道：原样重试可能做两遍；换个工具或换条通道
+（`ui_tap` → `ui_click`、容器 → 提权后端）还是同一件事做两遍，而且看起来像
+「换了条路」，日志里不留痕。新增 `core/agent/UnknownReplay.kt`（零 Android）：
+
+| 函数 / 状态 | 判据 |
+|---|---|
+| `isUnknownResult(code, isError, readOnly)` | 三个超时类码（`tool_timeout_unknown` / `timeout` / `mcp_timeout`）**只在写操作**上算未知；只读超时不算（无副作用） |
+| `isVerified(readOnly, isError)` | 只有**成功的只读调用**算核实；只读失败说明没看到东西 |
+| `UnknownReplayGuard.check(readOnly)` | 未知在案时写调用一律拦（`code = unknown_needs_verify`），不看工具名与参数——换哪条路都绕不过去；只读放行 |
+| `UnknownReplayGuard.onExecuted(...)` | 写超时记下待核实；成功的只读调用清掉它、写操作恢复 |
+| 生命周期 | 挂在 `FailureGuard.unknownReplay` 上共享回合作用域（W-8 同一个 reset 入口），`resetForTurn` / `clear` 一并清空；技能脚本每次执行新建 `FailureGuard`，自动获得同一守卫 |
+
+接线（`ToolExecutor.executeInner`）：拦截在 `failureGuard.check` 之后、`consent.decide`
+之前——同批重复仍先报，被拦的写调用不会先给用户弹一张允许卡；正常结果路径与
+`timeoutOutcome` 都调 `onExecuted` 记账。边界如实写：`exception` 与 `http_error`
+未归入（分不出动作发没发出，硬算会把断网也变成「必须核实才能动」）；
+`cancelled_unknown` 在用户停止路径上、回合已结束，沿用既有 `AutoResumePolicy`。
+
+判据：15 条 `UnknownReplayTest` + 10 条 harness 行为（真实 `RegistryToolExecutor`
+走超时 / 重试 / 换工具 / 只读失败 / 只读成功 / 只读超时 / 自报超时 / 普通失败 /
+审批前拦截 / 回合重置）+ 3 条 shell 接线断言 + 变异组 `unknownreplay` 9 条全捕获；
+文本断言 1979（未增）、单测 1385 → 1400（109 文件）、harness 基线 204 → 206
+（PASS=206 / SKIP=0 / FAIL=0，runner 206 个）。
+
+**仍未做**：`exception` 路径（工具抛异常时动作是否已发出）与 `http_error`（连接失败
+分不出没发出 / 没回音）未纳入未知判定；真机验证看真机矩阵 AH 组（超时后模型是否
+真的先去核实，而不是换工具再点一次）。
+
 ## 1. 上手三条命令
 
 ```bash

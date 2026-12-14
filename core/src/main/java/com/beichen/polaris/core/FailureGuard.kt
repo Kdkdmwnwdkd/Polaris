@@ -98,6 +98,15 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
     // 故换 ConcurrentHashMap 即足够：put/get/remove 均原子，无需额外同步。
     private val states = ConcurrentHashMap<String, FailureState>()
 
+    /**
+     * 「结果不明」重放守卫（§11.17.7 第 3 条）：与熔断共享同一份回合作用域。
+     *
+     * 放这里而不是另给 loop 加一个字段：两者的重置点必须是同一个（W-8 的教训——
+     * 第二份状态就会有第二个容易漏掉的 reset）。执行器只拿到 failureGuard 一个对象
+     * 就能用，接线不必再加参数。
+     */
+    val unknownReplay = com.beichen.polaris.core.agent.UnknownReplayGuard()
+
     /** 当前指纹状态（不存在则空态）。供日志与测试观测。 */
     fun state(fingerprint: String): FailureState = states[fingerprint] ?: FailureState()
 
@@ -240,11 +249,13 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
      */
     fun resetForTurn() {
         states.clear()
+        unknownReplay.clear()
     }
 
     /** 清空全部状态（切会话/重置时用）。 */
     fun clear() {
         states.clear()
+        unknownReplay.clear()
     }
 }
 

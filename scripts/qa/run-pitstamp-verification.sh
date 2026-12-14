@@ -37,6 +37,7 @@ echo "[1/2] compiling pitstamp harness ..."
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/FailureGuard.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt" \
   "$ROOT/app/src/main/java/com/beichen/polaris/automation/PageStamp.kt" \
   "$ROOT/scripts/qa/PitStampVerification.kt"
 

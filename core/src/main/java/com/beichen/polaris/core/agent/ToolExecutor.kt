@@ -410,6 +410,19 @@ class RegistryToolExecutor(
             GuardVerdict.Allow -> Unit
         }
 
+        val readOnly = ToolBudget.readOnlyOf(tool)
+        // §11.17.7 第 3 条：上一个动作结果不明（写超时）且尚未核实时，写调用一律拦——
+        // 原样重试、换工具、换通道都是把同一件事可能做第二遍；只读放行（它就是核实手段）。
+        val unknownBlocked = failureGuard.unknownReplay.check(readOnly)
+        if (unknownBlocked != null) {
+            AgentLogger.w("Tool", "结果不明未核实，拦截 ${call.name}：${unknownBlocked.message}")
+            return ToolCallOutcome.Completed(
+                toolMessageOf(call, ToolResult.fail(unknownBlocked.code, unknownBlocked.message, unknownBlocked.hint)),
+                emptyList(),
+                code = unknownBlocked.code
+            )
+        }
+
         // §11.21.1 第二段：用户批的是那份计划，不是一张空白支票。
         // 计划外的出界动作在这里拦下——否则「用户只批了查订单，模型顺手把款付了」
         // 在代码层面完全合法，只能靠 prompt 求它别这样。
@@ -552,7 +565,6 @@ class RegistryToolExecutor(
         //
         // 命令走另一张表：`Playbook.actionOf` 只认 text/title，`shell_run` 的参数叫
         // `command`——走自然语言那条恒为空，日志里就永远没有 `rm -rf` 这一行。
-        val readOnly = ToolBudget.readOnlyOf(tool)
         val isCommand = call.name in COMMAND_TOOLS
         val hits = if (isCommand) {
             CommandEffects.of(commandOf(call.arguments), readOnly)
@@ -620,6 +632,10 @@ class RegistryToolExecutor(
                 sample = call.arguments.toString().take(160),
                 site = site
             )
+            // §11.17.7 第 3 条：写超时记下待核实；成功的只读调用把待核实清掉（核实完成）。
+            if (failureGuard.unknownReplay.onExecuted(call.name, result.code, result.isError, readOnly)) {
+                AgentLogger.i("Tool", "只读核实成功，解除「结果不明」写操作拦截")
+            }
             // T02 + T06：统一契约格式化 + 单结果截断（UI 与模型历史共用同一份文本）
             val text = truncateToolResult(formatToolResult(result), maxResultChars)
             AgentLogger.toolResult(call.name, !result.isError, cost, text.take(300), logSensitive)
@@ -710,6 +726,8 @@ class RegistryToolExecutor(
             )
         }
         AgentLogger.toolResult(toolName, false, costMs, result.message)
+        // 写超时 = 结果不明（§11.17.7 第 3 条）：记下待核实，后续写调用先拦；只读超时不算。
+        failureGuard.unknownReplay.onExecuted(toolName, result.code, true, readOnly)
         return ToolCallOutcome.Completed(
             toolMessageOf(call, result), emptyList(), code = result.code, result = result
         )

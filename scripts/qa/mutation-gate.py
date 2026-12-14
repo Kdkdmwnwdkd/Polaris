@@ -258,6 +258,25 @@ GROUPS = {
     # UiDangerWords（词表对齐要双向对账，所以要带上它），Ledger 只依赖 AtomicJsonFile。
     # 它守的是「说了等于没说」——坏法全是「不报错、只是把事说错」：
     # 编一个用户会照着做的期限、过期了还说还能撤、入口被当成动作、两笔钱被合成一笔。
+    # 结果不明的动作不许重放（§11.17.7 第 3 条，2026-12-14）。零 Android 组：UnknownReplay
+    # 只依赖 GuardVerdict（在 FailureGuard.kt 里），FailureGuard 又依赖 PitSite 一族，
+    # 所以闭包照 pit 组带上。它守的是「未知在案时换个工具也没用」——坏法全是安静的：
+    # 只读超时被当成未知、只读失败被当成核实、回合切换不清掉、hint 叫模型「再试一次」。
+    "unknownreplay": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+            "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/UnknownReplayTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.UnknownReplayTest"],
+    },
     "compensate": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
@@ -4316,6 +4335,87 @@ MUTATIONS = [
         "old": '        taskRunning -> "任务进行中，放宽已冻结——等它结束再改"',
         "new": '        taskRunning -> "按住 1.5 秒生效（中途松手取消）"',
         "expect": ["提示文案与判定同源"],
+    },
+    {
+        # 只读超时也被当成结果不明：读一眼屏幕就要先「核实」，路被自己堵死。
+        "id": "UR1 只读超时也当未知",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+        "old": "        isError && !readOnly && code in UNKNOWN_CODES",
+        "new": "        isError && code in UNKNOWN_CODES",
+        "expect": ["只读工具的超时不算结果不明"],
+    },
+    {
+        # shell 自报 timeout 不算未知：模型换个通道重跑同一条命令，可能付两次钱。
+        "id": "UR2 漏掉通用 timeout 码",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+        "old": '        "tool_timeout_unknown",\n        "timeout",\n        "mcp_timeout"',
+        "new": '        "tool_timeout_unknown",\n        "mcp_timeout"',
+        "expect": ["写操作的超时类结果算结果不明"],
+    },
+    {
+        # MCP 写超时不算未知：远端可能已经执行，模型再调一次就是做两遍。
+        "id": "UR3 漏掉 MCP 超时码",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+        "old": '        "tool_timeout_unknown",\n        "timeout",\n        "mcp_timeout"',
+        "new": '        "tool_timeout_unknown",\n        "timeout"',
+        "expect": ["写操作的超时类结果算结果不明"],
+    },
+    {
+        # 未知在案时连只读也拦：模型连核实这条路都走不了。
+        "id": "UR4 只读也被拦",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+        "old": "        if (readOnly) return null",
+        "new": "        if (false) return null",
+        "expect": ["只读调用放行且不改变待核实状态"],
+    },
+    {
+        # 失败的只读也算核实：没看到屏幕上是什么就把写操作放开了。
+        "id": "UR5 只读失败也算核实",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+        "old": "    fun isVerified(readOnly: Boolean, isError: Boolean): Boolean = readOnly && !isError",
+        "new": "    fun isVerified(readOnly: Boolean, isError: Boolean): Boolean = readOnly",
+        "expect": ["只有成功的只读调用算核实"],
+    },
+    {
+        # 核实成功却不清掉未知：模型核实完照样被拦，永远解不开。
+        "id": "UR6 核实后不清未知",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+        "old": "        if (pending != null && UnknownReplay.isVerified(readOnly, isError)) {\n            pending = null\n            return true\n        }",
+        "new": "        if (pending != null && UnknownReplay.isVerified(readOnly, isError)) {\n            return true\n        }",
+        "expect": ["成功的只读调用解除拦截"],
+    },
+    {
+        # hint 叫模型再试一次：正是 DSH-Go 那条「不要自动重试」要拦的。
+        "id": "UR7 拦截文案叫模型再试",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+        "old": '        "不要重试，也不要换工具或换通道重放同一动作（例如把 ui_tap 换成 ui_click、把 shell 换一条通道）。" +',
+        "new": '        "可以再试一次。" +',
+        "expect": ["写超时记下待核实，之后同一工具再调用被拦"],
+    },
+    {
+        # 写超时不记账：下一个写调用照常执行——原样重试也可能做两遍。
+        "id": "UR8 写超时不记未知",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+        "old": "        if (UnknownReplay.isUnknownResult(code, isError, readOnly)) {\n            pending = UnknownPending(tool, code)\n            return false\n        }",
+        "new": "        if (false) {\n            pending = UnknownPending(tool, code)\n            return false\n        }",
+        "expect": ["写超时记下待核实，之后同一工具再调用被拦"],
+    },
+    {
+        # 换回合不清未知：上个回合的未知把新回合的写操作全挡死（W-8 同款）。
+        "id": "UR9 回合切换不清未知",
+        "group": "unknownreplay",
+        "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+        "old": "    fun resetForTurn() {\n        states.clear()\n        unknownReplay.clear()\n    }",
+        "new": "    fun resetForTurn() {\n        states.clear()\n    }",
+        "expect": ["回合入口清空未知状态，不跨回合继承"],
     },
 ]
 
