@@ -1,6 +1,6 @@
 package com.beichen.polaris.core.agent
 
-import com.beichen.polaris.core.effects.CommandEffects
+import com.beichen.polaris.core.effects.CommandReview
 import com.beichen.polaris.core.effects.Effects
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -83,8 +83,12 @@ object ApprovalPreview {
         // 命令走另一条判据：`Playbook.actionOf` 只认 text/title 这些字段，
         // `shell_run` 的参数叫 `command`，走自然语言那条恒为空——`rm -rf` 会
         // 一句不提地躺在 JSON 里。命令有自己的语法，就得用自己的规则表。
+        //
+        // §11.21.4 ③：命令的「读哪儿」与「丢什么」合成一次查询（CommandReview）。
+        // 原来只拼后果：读相册而弹窗的命令正文不说为什么问，混合命令（读相册 + 删目录）
+        // 只说删目录，用户以为批准的是删除。
         val note = if (toolName in COMMAND_TOOLS) {
-            CommandEffects.note(CommandEffects.of(commandOf(args)))
+            CommandReview.noteOf(commandOf(args))
         } else {
             Effects.note(Effects.of(actionText(toolName, args)))
         }

@@ -166,4 +166,35 @@ class ApprovalPreviewTest {
         val text = ApprovalPreview.of("shell_background", args)
         assertTrue("后台版也要报，实际：$text", text.contains("没提交的改动全没了"))
     }
+
+    // ---- 读哪儿与丢什么合在一张卡上（§11.21.4 未做项 ③） ---------------------
+
+    @Test
+    fun `只读命令读相册时卡片要解释为什么问`() {
+        val args = obj("""{"command":"cat /sdcard/DCIM/a.jpg"}""")
+        val text = ApprovalPreview.of("shell_run", args)
+        assertTrue("要说清读的是受保护目录，实际：$text", text.contains("会读取 /sdcard/DCIM 里的文件"))
+        assertTrue("要说不工作区之外，实际：$text", text.contains("不在应用的工作区里"))
+        assertTrue("只读命令不许说执行后会，实际：$text", !text.contains("执行后会"))
+    }
+
+    @Test
+    fun `读相册又删目录时后果与读边界两句都要有`() {
+        val args = obj("""{"command":"cat /sdcard/DCIM/a.jpg && rm -rf /sdcard/DCIM"}""")
+        val text = ApprovalPreview.of("shell_run", args)
+        assertTrue("后果句要在：$text", text.contains("执行后会："))
+        assertTrue("读边界句要在：$text", text.contains("会读取 /sdcard/DCIM"))
+        assertTrue(
+            "后果排在读边界之前：$text",
+            text.indexOf("执行后会：") < text.indexOf("会读取 /sdcard/DCIM")
+        )
+    }
+
+    @Test
+    fun `重定向写文件不冒充读取`() {
+        val args = obj("""{"command":"echo hi > /sdcard/notes.txt"}""")
+        val text = ApprovalPreview.of("shell_run", args)
+        assertTrue("覆盖要报：$text", text.contains("执行后会："))
+        assertTrue("不许说会读取：$text", !text.contains("会读取"))
+    }
 }

@@ -242,6 +242,10 @@ object ShellCommandRules {
             // 从 argv[1] 开始：argv[0] 是命令名，`cd /sdcard && cat DCIM/a.jpg` 里
             // 那个 `cat` 会被当成相对路径解析成 `/sdcard/cat`，把整条命令误判成读目录。
             for (token in words.drop(1)) {
+                // `>`/`>>` 后面是**写目标**，不是读入的文件。原来 `echo hi > /sdcard/notes.txt`
+                // 会把写目标当读路径：合并展示时会在「覆盖了 notes.txt」旁边多一句
+                // 「会读取 /sdcard」——说反了。`<` 是读入，继续往下扫。
+                if (isWriteRedirect(token)) break
                 val raw = pathTokenIn(token) ?: continue
                 val normalized = resolveAgainst(dir, raw) ?: continue
                 val root = PROTECTED_READ_ROOTS.firstOrNull {
@@ -251,6 +255,16 @@ object ShellCommandRules {
             }
         }
         return null
+    }
+
+    /**
+     * 这一枚 token 是不是写重定向（`>`、`>>`、`>|`、`2>`、`2>>`、`&>`、`>/sdcard/a`…）。
+     *
+     * 只要去掉前导数字与 `&` 后以 `>` 开头就算——`2>&1` 也在此列（fd 复制，后面没有读路径）。
+     */
+    private fun isWriteRedirect(token: String): Boolean {
+        val t = token.trim('"', '\'')
+        return t.trimStart { it.isDigit() || it == '&' }.startsWith(">")
     }
 
     /**

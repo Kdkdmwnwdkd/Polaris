@@ -58,6 +58,9 @@ GROUPS = {
     "approval": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/CommandReview.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/ApprovalScope.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/ApprovalGrouping.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
@@ -509,6 +512,19 @@ GROUPS = {
             "core/src/test/java/com/beichen/polaris/core/effects/CommandEffectsTest.kt",
         ],
         "classes": ["com.beichen.polaris.core.effects.CommandEffectsTest"],
+    },
+    # 命令体检单（§11.21.4 未做项 ③，2026-12-14）：读哪儿与丢什么合成一次查询。
+    # 这一组的坏法全是「只说一半」：读相册不解释为什么问、混合命令只说删目录、
+    # 纯读被写上「执行后会」、写重定向目标被当成读。
+    "cmdreview": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/CommandEffects.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/CommandReview.kt",
+            "core/src/test/java/com/beichen/polaris/core/effects/CommandReviewTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.effects.CommandReviewTest"],
     },
     # 回滚诚实性（§11.21.3，2026-12-09）。编译闭包 = 备份仓 + 原子写 + 文本 diff。
     # 这一组的坏法全是「装成功」：不报错、不崩溃，只是界面说「已回滚」而事实不是，
@@ -3681,6 +3697,70 @@ MUTATIONS = [
         "old": """        val parts = hits.sortedBy { it.effect.kind.ordinal }.map { it.effect.what }""",
         "new": """        val parts = hits.map { it.effect.what }""",
         "expect": ["会坏的排会丢的前面"],
+    },
+    # ---- 命令体检单：读哪儿与丢什么合成一次查询（§11.21.4 未做项 ③，2026-12-14）--
+    {
+        # 读边界丢了：读相册而弹窗的命令，卡片上只剩「运行命令：cat …」，不解释为什么问。
+        "id": "RV1 读边界恒为空",
+        "group": "cmdreview",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandReview.kt",
+        "old": """        val readRoot = ShellCommandRules.sensitiveReadRoot(command, cwd)""",
+        "new": """        val readRoot: String? = null""",
+        "expect": ["只读命令读相册"],
+    },
+    {
+        # 只读敏感目录不问了：`cat /sdcard/DCIM/a.jpg` 从弹窗退回静默放行（F7 回归）。
+        "id": "RV2 只读敏感目录不再弹窗",
+        "group": "cmdreview",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandReview.kt",
+        "old": """        val needsDialog = ShellCommandRules.needsApproval(command) || readRoot != null""",
+        "new": """        val needsDialog = ShellCommandRules.needsApproval(command)""",
+        "expect": ["只读命令读相册"],
+    },
+    {
+        # readOnly 参数没传下去：只读调用被说出「执行后会：删掉整棵目录」。
+        "id": "RV3 readOnly 参数被忽略",
+        "group": "cmdreview",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandReview.kt",
+        "old": """        val effects = CommandEffects.of(command, readOnly)""",
+        "new": """        val effects = CommandEffects.of(command)""",
+        "expect": ["只读调用没有后果"],
+    },
+    {
+        # 纯读命令把读边界吞了：读相册的卡片又变回只剩一行命令。
+        "id": "RV4 纯读命令的读边界被吞",
+        "group": "cmdreview",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandReview.kt",
+        "old": """            effectLine == null -> readLine""",
+        "new": """            effectLine == null -> null""",
+        "expect": ["只读命令读相册"],
+    },
+    {
+        # 混合命令只说后果：读相册又删目录，卡片只写删目录，用户以为批准的是删除。
+        "id": "RV5 混合命令丢掉读边界",
+        "group": "cmdreview",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandReview.kt",
+        "old": r'''            else -> "$effectLine；另外$readLine"''',
+        "new": r'''            else -> effectLine''',
+        "expect": ["混合命令"],
+    },
+    {
+        # 两句调换顺序：读边界排在最前面，像在说这只是个读操作。
+        "id": "RV6 读边界排在后果前面",
+        "group": "cmdreview",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/CommandReview.kt",
+        "old": r'''            else -> "$effectLine；另外$readLine"''',
+        "new": r'''            else -> "$readLine；另外$effectLine"''',
+        "expect": ["混合命令"],
+    },
+    {
+        # 写重定向目标被当成读：`echo hi > /sdcard/notes.txt` 卡片说「会读取 /sdcard」。
+        "id": "RV7 写重定向目标被当成读",
+        "group": "cmdreview",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
+        "old": """                if (isWriteRedirect(token)) break""",
+        "new": """                if (false) break""",
+        "expect": ["写进受保护目录不算读"],
     },
     {
         # 未知工具也给气泡：用户按了「撤销」，撤的可能是别的东西，而且不报错。

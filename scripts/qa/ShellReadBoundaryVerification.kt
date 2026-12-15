@@ -95,6 +95,13 @@ fun testDetection() {
         expectScope("cat ../../sdcard/DCIM/a.jpg > /tmp/x", "/sdcard/DCIM")
     }
 
+    check("A5b2 写重定向的目标不是读（写 /sdcard 不该被当成读授权）") {
+        expectScope("echo hi > /sdcard/notes.txt", null)
+        expectScope("echo ok >> /sdcard/DCIM/notes.txt", null)
+        // 写在 `/tmp` 之前的读仍要认
+        expectScope("cat /sdcard/DCIM/a.jpg > /tmp/x", "/sdcard/DCIM")
+    }
+
     check("A5c `cd` 之后的相对路径按新目录解析") {
         expectScope("cd /sdcard && cat DCIM/a.jpg", "/sdcard/DCIM")
         expectScope("cd /sdcard/DCIM; head -n 1 Camera/a.jpg", "/sdcard/DCIM")

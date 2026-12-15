@@ -1,5 +1,6 @@
 package com.beichen.polaris.core.agent
 
+import com.beichen.polaris.core.effects.CommandReview
 import com.beichen.polaris.core.llm.primOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -209,7 +210,7 @@ object ApprovalScope {
         // 只在**本来可记忆**的命令上取这一档：带重定向 / 包装器的命令已在上一步
         // 落进「每次都问」，若在这里再给一个可记忆的读键，`echo x > /sdcard/a`
         // 就能复用「读 /sdcard/a」的授权，等于把写入洗白了。
-        val readScope = ShellCommandRules.sensitiveReadRoot(command)
+        val readScope = CommandReview.of(command).readRoot
         if (readScope != null) {
             return ApprovalGrant(
                 key = "${ApprovalGrouping.GROUP_SHELL_READ}:$readScope",

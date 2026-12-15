@@ -62,6 +62,9 @@ SOURCES=(
   "$SRC_CORE/core/agent/ShellCommandRules.kt"
   "$SRC_CORE/core/tool/ToolCatalog.kt"
   "$SRC_CORE/core/agent/ApprovalGrouping.kt"
+  "$SRC_CORE/core/effects/Effects.kt"
+  "$SRC_CORE/core/effects/CommandEffects.kt"
+  "$SRC_CORE/core/effects/CommandReview.kt"
   "$SRC_CORE/core/agent/ApprovalScope.kt"
   "$SRC_CORE/core/agent/NotificationScope.kt"
 )
@@ -112,10 +115,10 @@ SCOPE="$SRC_CORE/core/agent/ApprovalScope.kt"
 GROUPING="$SRC_CORE/core/agent/ApprovalGrouping.kt"
 
 # W1：判据必须接在「要不要弹窗」的那道门上。只加纯函数不接等于没修。
-if grep -q 'ShellCommandRules.sensitiveReadRoot(command) != null' "$SHELL_TOOL"; then
-  w_good "W1 ShellTool.needsApprovalFor 走 sensitiveReadRoot"
+if grep -q 'CommandReview.of(command).needsDialog' "$SHELL_TOOL"; then
+  w_good "W1 ShellTool.needsApprovalFor 走 CommandReview（含读边界）"
 else
-  w_bad "W1 ShellTool 没有接 sensitiveReadRoot —— 读相册仍然零弹窗"
+  w_bad "W1 ShellTool 没有接 CommandReview.needsDialog —— 读相册仍然零弹窗"
 fi
 
 # W2：审批键必须换成按目录的 shell_read，仍用 shell 组等于没改粒度。
@@ -128,7 +131,7 @@ fi
 # W3：读档必须在「不可记忆」判定**之后**取。顺序反了，`echo x > /sdcard/a`
 # 会复用「读 /sdcard/a」的授权，把写入洗白。
 if [ "$(grep -n 'val memorizable = ShellCommandRules.isMemorizable(command)' "$SCOPE" | cut -d: -f1)" -lt \
-     "$(grep -n 'val readScope = ShellCommandRules.sensitiveReadRoot(command)' "$SCOPE" | cut -d: -f1)" ]; then
+     "$(grep -n 'val readScope = CommandReview.of(command).readRoot' "$SCOPE" | cut -d: -f1)" ]; then
   w_good "W3 读档在不可记忆判定之后（重定向不会被读授权洗白）"
 else
   w_bad "W3 读档插在了不可记忆判定之前 —— 写入可以复用读授权"

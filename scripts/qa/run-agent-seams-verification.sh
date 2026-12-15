@@ -217,6 +217,7 @@ java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   "$CORE/agent/ApprovalPreview.kt" \
   "$CORE/effects/Effects.kt" \
   "$CORE/effects/CommandEffects.kt" \
+  "$CORE/effects/CommandReview.kt" \
   "$CORE/agent/ShellCommandRules.kt" \
   "$CORE/agent/Playbook.kt" \
   "$CORE/agent/DoneCriteria.kt" \

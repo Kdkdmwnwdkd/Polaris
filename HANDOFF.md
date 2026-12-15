@@ -1582,6 +1582,31 @@ harness 基线 206 不变。
 **仍未做**：被打断时正在生成的那一次请求没有 Completed 事件、拿不到 usage，不计入；
 两档报价（无策略层）、电量归因不做。真机验证看真机矩阵 AI 组。
 
+---
+
+**2026-12-14 第三十六轮**：§11.21.4 未做项 ③——命令的「读哪儿」与「丢什么」合成一次查询。
+
+读边界（`ShellCommandRules.sensitiveReadRoot`）与后果（`CommandEffects`）原来各管一半：
+读相册而弹窗的卡片正文只有「运行命令：cat …」，不解释为什么问；读相册又删目录的混合命令
+只说「会删目录」，不提它同时读了相册；`echo hi > /sdcard/notes.txt` 的写目标还会被当成读路径。
+
+| 内容 | 判据 |
+|---|---|
+| 新增 `core/effects/CommandReview.kt`（零 Android） | 一次 `of(command, readOnly, cwd)` 给出 `needsDialog` / `readRoot` / `effects`；`note()` 合成一行 |
+| 文案口径 | 后果在前、读边界在后（「…；另外会读取 /sdcard/DCIM 里的文件（不在应用的工作区里）」）；只有读边界时不说「执行后会」；没有读边界时与 `CommandEffects.note` 逐字相同 |
+| `sensitiveReadRoot` 修错 | `>` 重定向之后是写目标，停止扫描；`cat /sdcard/DCIM/a.jpg > /tmp/x` 的读仍认得出 |
+| 三处同源 | 判定 `ShellTool.needsApprovalFor` 取 `needsDialog`、授权键 `ApprovalScope` 取 `readRoot`、审批卡 `ApprovalPreview` 取 `noteOf` |
+
+边界：只报第一个受保护目录（与授权键同粒度）；`sh -c "cat /sdcard/…"` 内联串抓不到
+（仍问，但卡片不多说读取）；`2>&1` 让整段不算只读，读边界半句不出现（弹窗不受影响）。
+
+判据：9 条 `CommandReviewTest` + `ApprovalPreviewTest` +3 条 + `ShellReadBoundaryVerification` A5b2
++ harness 13 条（10 行为 + 3 读源码） + 变异组 `cmdreview` RV1–RV7 全捕获；
+文本断言 1985（未增）、单测 1424 → 1436（112 文件）、harness 基线 206 → 207（PASS=207 / SKIP=0）。
+
+**仍未做**：§11.21.4 ② 键里没有包名（同 §11.21.2 数据源问题）、④ 语义依赖仍是人工表、
+⑤ 同一权限的其他持有者未查。真机验证看真机矩阵 AJ 组。
+
 ## 1. 上手三条命令
 
 ```bash

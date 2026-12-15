@@ -268,9 +268,11 @@ fun main() {
     println()
     println("== 接线：规则表必须真的被调（读源码） ==")
 
-    check("审批卡对命令走 CommandEffects") {
+    check("审批卡对命令走 CommandReview（合并读边界与后果）") {
+        // §11.21.4 ③：审批卡不再直接调 CommandEffects，走 CommandReview.noteOf——
+        // 它一次查询给出「读哪儿」与「丢什么」，两张表在同一张卡上说同一句话。
         val s = File("core/src/main/java/com/beichen/polaris/core/agent/ApprovalPreview.kt").readText()
-        yes("approval", "CommandEffects.of(commandOf(args))" in s)
+        yes("approval", "CommandReview.noteOf(commandOf(args))" in s)
         yes("shell-name", "\"shell_run\"" in s)
     }
 
