@@ -1747,7 +1747,22 @@ shell_run 注册表里恒为写，停止摘要原来不看命令内容：`ls` �
 7 条 + 变异组 `piimask` 6 条全捕获；文本断言 2000 未增、单测 1521 → 1536（119 文件）、
 harness 基线 209 → 210。
 
-**仍未做**：§11.21.4 ④ 语义依赖仍是人工表；§11.21.5 ① 两档报价等策略层。真机验证看真机矩阵 AQ 组。
+**2026-12-15 第四十四轮**：§11.17.7 剩余两条——外部内容只是数据 + shell 命令字节上限。
+
+| 内容 | 判据 |
+|---|---|
+| `core/agent/ExternalDataRule.kt` | `PROMPT_RULE` 拼进 `DEFAULT_SYSTEM_PROMPT`；`USER_NOTICE` 放进关于页「数据去向」；两处同一份常量 |
+| `core/terminal/ShellCommandLimits.kt` | 单条命令 ≤2048 字节（UTF-8，非字符数）；超了 `command_too_long` 整条拒绝、不截断；`needsApprovalFor` 先判长度 |
+| `ShellTool` | execute 在空命令校验后查长度；描述与系统提示写明 2048 字节；输出截断与 20 分钟超时保留 |
+
+边界：超长只拒 `shell_run` 这一层；拒绝文案写明字节/上限/超出量并指向 write_file 或拆命令。
+
+判据：4 条 `ExternalDataRuleTest` + 6 条 `ShellCommandLimitsTest` + harness 两条新增
+（`run-injection-notice-verification.sh` 5 条、`run-shell-command-limit-verification.sh` 7 条）+
+变异组 `injnotice` 3 条、`shelllim` 4 条全捕获；文本断言 2000 → 2024（新增两 harness 已登记）、
+单测 1536 → 1546（121 文件）、harness 基线 210 → 212。
+
+**仍未做**：§11.21.4 ④ 语义依赖仍是人工表；§11.21.5 ① 两档报价等策略层。真机验证看真机矩阵 AR 组。
 
 
 ## 1. 上手三条命令

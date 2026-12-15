@@ -35,6 +35,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import com.beichen.polaris.core.agent.ExternalDataRule
 import com.beichen.polaris.core.update.ApkDownloader
 import com.beichen.polaris.core.update.DownloadedApk
 import com.beichen.polaris.core.update.UpdateChecker
@@ -126,7 +127,8 @@ fun AboutScreen(onOpenPermissionGuide: () -> Unit = {}) {
                 icon = Icons.Outlined.Lock,
                 description = "对话内容、前台应用名与最近通知会随请求发送到你配置的模型接口，" +
                     "除此之外不外传到任何地方；日志与记忆只写本机 filesDir，" +
-                    "可在「运行日志」「记忆库」两页自行导出或清空。"
+                    "可在「运行日志」「记忆库」两页自行导出或清空。\n\n" +
+                    ExternalDataRule.USER_NOTICE
             )
 
             // —— 落款：一行灰字 ——

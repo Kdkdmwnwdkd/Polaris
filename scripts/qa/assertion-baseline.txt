@@ -307,3 +307,16 @@ text __TOTAL__ 1993
 #   纯函数本身由 CompensationPartialTest 15 条 + CompensationLedgerTest +4 条覆盖。
 text scripts/qa/CompensationVerification.kt 34
 text __TOTAL__ 2000
+
+# 2026-12-15：2000 → 2024（§11.17.7 剩余两条：防注入文案同源 / shell 命令字节上限）。
+#   InjectionNoticeVerification.kt 11 条：3 条行为（规则段与用户文案文本 + 提示词带上规则段且
+#   在预算内）+ 2 条读源码（DefaultPrompt 拼接 PROMPT_RULE 而不是抄全文；关于页「数据去向」
+#   引用 USER_NOTICE 而不是抄全文）。同源关系只能静态看，提示词/关于页文案本身已在上面 3 条
+#   行为断言里直接取值；Compose 关于页编不进 kotlinc 门禁。
+#   ShellCommandLimitVerification.kt 13 条：6 条行为走真实 ShellRunTool（2049 字节拒 /
+#   中文按字节 / 恰好 2048 不被长度拦 / 超长不弹审批 / 2048 内写命令仍审批 / 描述写明上限）
+#   + 1 条读源码钉检查位置与审批先判长度（ShellTool 依赖 Android 执行环境，位置只能在源码里钉）。
+#   纯函数本身由 ShellCommandLimitsTest 6 条覆盖。
+text scripts/qa/InjectionNoticeVerification.kt 11
+text scripts/qa/ShellCommandLimitVerification.kt 13
+text __TOTAL__ 2024

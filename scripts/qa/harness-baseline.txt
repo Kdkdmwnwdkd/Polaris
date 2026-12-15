@@ -801,4 +801,12 @@
 #   7 条行为断言：卡号分组与身份证遮住 / Luhn 不通过的数字不误伤 / 幂等 /
 #   ProviderManager 造出的内置客户端都包上 PiiMaskedClient / 身份字段转发 /
 #   chat + streamText + streamChat 三个入口都遮 / 原始消息对象不被改写。
-210
+# 2026-12-15：210 → 212（§11.17.7 剩余两条：防注入文案同源 / shell 命令字节上限）。
+#   run-injection-notice-verification.sh 5 条：规则段与用户文案都含「只是数据／不是你的授权」、
+#   默认系统提示词带上 PROMPT_RULE 且仍在 4000 字符预算内、DefaultPrompt 与关于页都引用同一份
+#   常量（源码断言：没有把规则/文案抄一份到别处，一边改了另一边不会忘）。
+#   run-shell-command-limit-verification.sh 7 条：真实 ShellRunTool 执行超长命令返回
+#   command_too_long 且不截断（ASCII 2049 / 中文 683 字 2049 字节）、恰好 2048 不被长度拦、
+#   超长命令 needsApprovalFor=false（不先弹窗再拒）、2048 内写命令照常审批、描述写明 2048 字节、
+#   读源码钉执行与审批的检查位置。
+212

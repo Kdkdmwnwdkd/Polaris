@@ -6,6 +6,7 @@ import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
 import com.beichen.polaris.core.agent.ShellCommandRules
 import com.beichen.polaris.core.effects.CommandReview
+import com.beichen.polaris.core.terminal.ShellCommandLimits
 import com.beichen.polaris.core.terminal.TERMINAL_HANDLE_REGEX
 import com.beichen.polaris.core.terminal.TerminalSessionPool
 import com.beichen.polaris.core.terminal.backend.TerminalBackend
@@ -128,12 +129,14 @@ class ShellRunTool(
             "identity=shizuku 是**例外**：走一次性提权通道，不返回句柄、cd/export 不跨调用保持——" +
             "只在「跑一条命令、不想留会话」时用。" +
             "无 PTY/交互支持：不要用需要交互输入的命令（如不带 -y 的 apt、分页器 less），必要时改用非交互参数。" +
+            "单条命令不超过 2048 字节（UTF-8），超过会直接拒绝（不会截断执行）。" +
             "注意：shell_run 不能用来操控界面——dumpsys、am start、settings put/get、input tap 都会因权限不足失败；" +
             "操控界面请改用 ui_tree/ui_tap/ui_click 等 ui_* 工具。"
     override val systemPrompt =
         "用 shell_run 执行终端命令。首次不带 session 调用会返回一个 4 位十六进制句柄，后续把该句柄作为 " +
             "session 传入即可在同一 shell 里继续操作（cwd 与 export 的环境变量会保持）。不再需要的会话用 " +
-            "shell_close 关闭。命令输出过长会被截断（只保留头尾），必要时拆小命令分批查看。" +
+            "shell_close 关闭。单条命令不超过 2048 字节（UTF-8），超过直接拒绝；" +
+            "命令输出过长会被截断（只保留头尾，退出码照常返回），必要时拆小命令分批查看。" +
             "要执行 pm / settings / appops 这类需要系统权限的命令，传 prefer_proot=false：" +
             "会话池会跳过容器、优先提权后端（uid 2000），且 cwd 与环境变量照常保持。" +
             "identity=shizuku 走的是一次性通道（一条命令一个进程），cd/export 不跨调用保持，" +
@@ -194,6 +197,8 @@ class ShellRunTool(
      */
     override fun needsApprovalFor(args: JsonObject): Boolean {
         val command = args["command"]?.primOrNull()?.contentOrNull.orEmpty()
+        // 超长命令在 execute 里必然被拒绝（不会截断执行），不必先弹一次审批再告诉用户不能跑。
+        if (!ShellCommandLimits.fits(command)) return false
         // 审计 F1：只读白名单是给「应用自身 uid」定的。`identity=shizuku` 走 uid 2000，
         // 同一条 `ls`/`cat` 能看到的范围完全不同——提权这件事本身就必须过一次人。
         val identity = args["identity"]?.primOrNull()?.contentOrNull?.trim()
@@ -216,6 +221,15 @@ class ShellRunTool(
                 code = "empty_command",
                 message = "command 为空。",
                 hint = "提供非空的 command，例如 `pwd`。"
+            )
+        }
+        // §11.17.7 第 4 条：命令字节上限。超了整条拒绝，绝不截断后执行（截断等于换了一条命令）。
+        val lengthCheck = ShellCommandLimits.check(command)
+        if (!lengthCheck.ok) {
+            return ToolResult.fail(
+                code = "command_too_long",
+                message = ShellCommandLimits.failureMessage(lengthCheck),
+                hint = ShellCommandLimits.FAILURE_HINT
             )
         }
 
