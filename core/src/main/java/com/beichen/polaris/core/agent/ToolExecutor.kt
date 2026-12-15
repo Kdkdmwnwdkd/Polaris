@@ -569,7 +569,7 @@ class RegistryToolExecutor(
         val hits = if (isCommand) {
             CommandEffects.of(commandOf(call.arguments), readOnly)
         } else {
-            Effects.of(Playbook.actionOf(call.arguments), readOnly)
+            Effects.of(Playbook.actionOf(call.arguments), readOnly, foregroundPackage())
         }
         hits.takeIf { it.isNotEmpty() }
             ?.let {

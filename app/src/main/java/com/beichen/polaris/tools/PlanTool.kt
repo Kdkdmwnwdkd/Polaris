@@ -48,6 +48,13 @@ class PlanTool(
     private val screenText: suspend () -> String? = { null },
     private val timeoutSec: Int = 300,
     /**
+     * §11.21.4 ②：当前前台包名（已抹掉自家）。拿不到传空串 → 通用规则。
+     *
+     * 计划通常在自家对话页提交，此时前台是自己 → 空串 → 通用表；只有悬浮窗里
+     * 真停在目标 App 上时才拿得到包名。
+     */
+    private val foregroundPackage: () -> String = { "" },
+    /**
      * 「上次做这类事，做完时是这样的」（§11.21.8 ① 的跨设备那一半）。
      *
      * 参数是 `summary + steps` 的原文：由判据库自己判任务类，这里不判断——
@@ -164,8 +171,9 @@ class PlanTool(
         // §11.21.4：后果预演写进对应步骤行。只查「」里的目标，不查整句——
         // 计划是给人看的人话，「告诉用户退款会扣积分」这种句子提到退款，但不会做退款。
         // 没标「」的步骤不查：没有明确界面目标，后果无从谈起；宁可漏，不可把解释报成动作。
+        val pkg = foregroundPackage()
         val lines = result.cardLines().mapIndexed { i, line ->
-            val note = result.steps.getOrNull(i)?.anchor?.let { Effects.note(Effects.of(it)) }
+            val note = result.steps.getOrNull(i)?.anchor?.let { Effects.note(Effects.of(it, pkg = pkg)) }
             if (note == null) line else "$line　$note"
         }
         val decision = broker.propose(

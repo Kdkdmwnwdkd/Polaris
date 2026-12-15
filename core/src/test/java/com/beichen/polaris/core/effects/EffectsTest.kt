@@ -33,24 +33,53 @@ class EffectsTest {
         "unbind" to "解除绑定"
     )
 
+    /** App 专属规则：键是 `id@包名`。新增一条专属规则不写例句也会红。 */
+    private val appFixtures = mapOf(
+        "uninstall@com.tencent.mm" to "卸载微信",
+        "clear_data@com.tencent.mm" to "清除数据"
+    )
+
     private fun rulesOf(action: String) =
         Effects.of(action).map { it.rule }.toSet()
 
     private fun whatsOf(action: String) =
         Effects.of(action).map { it.effect.what }
 
+    private fun whatsOfPkg(action: String, pkg: String) =
+        Effects.of(action, pkg = pkg).map { it.effect.what }
+
     // ---- 结构：表不能有死规则 ------------------------------------------------
 
     @Test
     fun `每条规则都有例句，且例句表没有多余条目`() {
-        val ids = Effects.RULES.map { it.id }.toSet()
+        val ids = Effects.RULES.filter { it.app == null }.map { it.id }.toSet()
         assertEquals("规则与例句必须一一对应；新增规则请补一句人话", ids, fixtures.keys)
+        val appKeys = Effects.RULES.filter { it.app != null }.map { "${it.id}@${it.app}" }.toSet()
+        assertEquals("App 专属规则也要补例句", appKeys, appFixtures.keys)
+        assertEquals(
+            "(app,id) 不能重复：同 App 同 id 写两条，有一条永远不会生效",
+            Effects.RULES.size,
+            Effects.RULES.map { it.id to it.app }.toSet().size
+        )
     }
 
     @Test
     fun `每条规则都能被自己的例句命中`() {
         fixtures.forEach { (id, sentence) ->
             assertTrue("规则 $id 的例句「$sentence」没命中，这条规则是死的", id in rulesOf(sentence))
+        }
+    }
+
+    @Test
+    fun `每条 App 专属规则都能在对应 App 下被自己的例句命中`() {
+        appFixtures.forEach { (key, sentence) ->
+            val parts = key.split("@")
+            val id = parts[0]
+            val app = parts[1]
+            assertTrue(
+                "App 规则 $key 的例句没命中",
+                id in Effects.of(sentence, pkg = app).map { it.rule }.toSet()
+            )
         }
     }
 
@@ -222,5 +251,98 @@ class EffectsTest {
         // 「清除应用数据」(6) 比「清除缓存」(4) 具体：用户点的是清数据，缓存只是顺带提到。
         val rules = rulesOf("清除应用数据并清除缓存")
         assertEquals("只报最具体的一条", setOf("clear_data"), rules)
+    }
+
+    // ---- App 专属规则（§11.21.4 ②）：同名动作不共用一条规则 -------------------
+
+    @Test
+    fun `微信卸载多报本机聊天记录，别的 App 不报`() {
+        val wechat = whatsOfPkg("卸载微信", "com.tencent.mm")
+        assertTrue("微信要报聊天记录", wechat.any { "聊天记录" in it })
+        assertEquals("通用四样 + 聊天记录", 5, wechat.size)
+        val taobao = whatsOfPkg("卸载微信", "com.taobao.taobao")
+        assertFalse("别的 App 不该跟着报聊天记录", taobao.any { "聊天记录" in it })
+        assertEquals("别的 App 仍是通用四样", 4, taobao.size)
+    }
+
+    @Test
+    fun `拿不到包名或脏包名都退回通用规则`() {
+        listOf("", "   ", "com.tencent.mm/a:Pay", "com tencent mm", "a." + "b".repeat(128)).forEach { pkg ->
+            val whats = whatsOfPkg("卸载微信", pkg)
+            assertEquals("包名「$pkg」应退回通用", 4, whats.size)
+            assertFalse("不套微信规则", whats.any { "聊天记录" in it })
+        }
+    }
+
+    @Test
+    fun `同 id 的 App 规则顶掉通用那条而不是并存`() {
+        val rules = Effects.activeRules(Effects.RULES, "com.tencent.mm")
+        val uninstall = rules.filter { it.id == "uninstall" }
+        assertEquals("同 id 只能留一条", 1, uninstall.size)
+        assertEquals("留下的是微信专属那条", "com.tencent.mm", uninstall.single().app)
+        assertEquals("生效列表里 id 不重复", rules.size, rules.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun `两个 App 都叫退款不共用一条规则`() {
+        val table = listOf(
+            Effects.Rule(
+                id = "refund", app = "com.a", anyOf = listOf("退款"),
+                effects = listOf(Effects.Effect("A 的运费险用掉", Effects.Kind.SPENDS))
+            ),
+            Effects.Rule(
+                id = "refund", app = "com.b", anyOf = listOf("退款"),
+                effects = listOf(Effects.Effect("B 的红包不退", Effects.Kind.LOSES))
+            )
+        )
+        assertEquals(
+            "com.a 只用 A 的规则",
+            listOf("A 的运费险用掉"),
+            Effects.hitsOf("申请退款", false, "com.a", table).map { it.effect.what }
+        )
+        assertEquals(
+            "com.b 只用 B 的规则",
+            listOf("B 的红包不退"),
+            Effects.hitsOf("申请退款", false, "com.b", table).map { it.effect.what }
+        )
+        assertEquals(
+            "没有通用兜底时拿不到包名就不报",
+            emptyList<String>(),
+            Effects.hitsOf("申请退款", false, "", table).map { it.effect.what }
+        )
+    }
+
+    @Test
+    fun `App 没有专属规则时按 App 回退通用`() {
+        val table = listOf(
+            Effects.Rule(
+                id = "refund", anyOf = listOf("退款"),
+                effects = listOf(Effects.Effect("通用运费险用掉", Effects.Kind.SPENDS))
+            ),
+            Effects.Rule(
+                id = "refund", app = "com.a", anyOf = listOf("退款"),
+                effects = listOf(Effects.Effect("A 的红包不退", Effects.Kind.LOSES))
+            )
+        )
+        assertEquals(
+            "com.b 没专属 → 通用",
+            listOf("通用运费险用掉"),
+            Effects.hitsOf("申请退款", false, "com.b", table).map { it.effect.what }
+        )
+        assertEquals(
+            "com.a 有专属 → 顶掉通用",
+            listOf("A 的红包不退"),
+            Effects.hitsOf("申请退款", false, "com.a", table).map { it.effect.what }
+        )
+    }
+
+    @Test
+    fun `包名形状校验与坑图同一口径`() {
+        assertEquals("com.tencent.mm", Effects.appOf(" com.tencent.mm "))
+        assertEquals("", Effects.appOf(""))
+        assertEquals("", Effects.appOf("android"))
+        assertEquals("", Effects.appOf("com/x"))
+        assertEquals("", Effects.appOf("com.tencent.mm/a:Pay"))
+        assertEquals("", Effects.appOf("a." + "b".repeat(128)))
     }
 }

@@ -110,6 +110,17 @@ class ApprovalPreviewTest {
     }
 
     @Test
+    fun `审批卡按当前 App 选后果规则——微信卸载会提聊天记录`() {
+        val args = obj("""{"text":"卸载微信","x":540,"y":1200}""")
+        val wechat = ApprovalPreview.of("ui_tap", args, pkg = "com.tencent.mm")
+        assertTrue("微信要提聊天记录，实际：$wechat", wechat.contains("本机聊天记录一并删除"))
+        val other = ApprovalPreview.of("ui_tap", args, pkg = "com.taobao.taobao")
+        assertTrue("别的 App 不该提聊天记录，实际：$other", !other.contains("聊天记录"))
+        val unknown = ApprovalPreview.of("ui_tap", args)
+        assertTrue("没包名退回通用，实际：$unknown", !unknown.contains("聊天记录"))
+    }
+
+    @Test
     fun `点开退款详情不该报后果——它没有外部效果`() {
         val args = obj("""{"text":"退款详情","x":540,"y":1200}""")
         val text = ApprovalPreview.of("ui_tap", args)

@@ -33,9 +33,24 @@ package com.beichen.polaris.core.effects
  * 漏报的代价是「用户不知道 B 被弄坏了」，误报的代价是「用户以后不看提示」。
  * 后者更贵，因为它把这个功能本身废掉了。
  *
+ * ## 为什么规则要带包名（2026-12-15，§11.21.4 未做项 ②）
+ *
+ * 原来键只有规则 id：「卸载」「退款」这类按钮每个 App 都有，微信卸载会带走本机
+ * 聊天记录，淘宝卸载不会——共用一条规则要么全报、要么全不报。现在 [Rule.app]
+ * 可以写包名：**同 id 的 App 专属规则顶掉通用那条**（不同 App 各用各的），
+ * 拿不到包名、脏包名就回退通用表；自家界面由调用方先过 `PitSite.withoutOwner`。
+ * 核心模块互不依赖，包名形状校验与 `PitSite.isPackage` 同一口径（[appOf]）。
+ *
  * 纯函数、零 Android。
  */
 object Effects {
+
+    /**
+     * 包名口径与 `PitSite.isPackage` / `ApprovalScope` 一致：核心模块间不互相依赖，
+     * 各自保留一份；测试用同一组样本钉住它们不分叉。
+     */
+    private const val MAX_PACKAGE = 128
+    private val PACKAGE = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$""")
 
     /** 后果的种类。顺序即 [note] 里的展示顺序：先说要坏的，再说要花的，最后说丢的。 */
     enum class Kind {
@@ -64,7 +79,9 @@ object Effects {
         val anyOf: List<String>,
         val with: List<String> = emptyList(),
         val notWith: List<String> = emptyList(),
-        val effects: List<Effect>
+        val effects: List<Effect>,
+        /** 适用包名；null = 通用规则。同一 id 的 App 专属规则会顶掉通用那条。 */
+        val app: String? = null
     )
 
     /** 一条命中：[rule] 是规则 id。不记命中的词——它只用来算「具体度」，记下来没人读。 */
@@ -155,8 +172,62 @@ object Effects {
             effects = listOf(
                 Effect("依赖这个绑定的服务停用", Kind.BREAKS)
             )
+        ),
+        // ---- App 专属规则：同 id 顶掉上面那条通用规则 ----
+        // 只写能说清事实的：微信卸载 / 清数据会连本机聊天记录一起带走（没有云端可找回）。
+        // 不为了演示编造淘宝、美团等 App 的「退款差异」——那是在猜别人的政策。
+        Rule(
+            id = "uninstall",
+            app = "com.tencent.mm",
+            anyOf = listOf("卸载"),
+            // 这行注释让 App 专属规则与通用规则在源码里可分辨（变异锚点不共用）。
+            notWith = listOf("教程", "说明", "记录", "列表", "帮助", "攻略", "怎么", "如何", "残留"),
+            effects = listOf(
+                Effect("登录态失效", Kind.BREAKS),
+                Effect("本地草稿丢失", Kind.LOSES),
+                Effect("桌面小组件消失", Kind.BREAKS),
+                Effect("离线数据要重新下载", Kind.LOSES),
+                Effect("本机聊天记录一并删除", Kind.LOSES)
+            )
+        ),
+        Rule(
+            id = "clear_data",
+            app = "com.tencent.mm",
+            anyOf = listOf("清除数据", "清空数据", "清除应用数据", "清除全部数据", "清除app数据"),
+            effects = listOf(
+                Effect("账号与设置一并清空", Kind.LOSES),
+                Effect("离线内容要重新下载", Kind.LOSES),
+                Effect("本机聊天记录一并清空", Kind.LOSES)
+            )
         )
     )
+
+    /**
+     * 归一包名：空串、超长、带斜杠/空白这类脏值一律当「不知道是哪个 App」。
+     *
+     * 脏包名来自窗口事件（可能夹类名、换行），拿它去匹配只会把键撑坏；
+     * 自家包名不在这里处理——「前台是不是北辰自己」是数据源的责任，调用方先过
+     * `PitSite.withoutOwner`。
+     */
+    internal fun appOf(raw: String): String {
+        val p = raw.trim()
+        return if (p.length <= MAX_PACKAGE && PACKAGE.matches(p)) p else ""
+    }
+
+    /**
+     * 这次真正生效的规则表：通用规则原样保留，同 id 的 App 专属规则替换对应那条，
+     * App 独有的新 id 追加在末尾。拿不到包名（或这个 App 没有专属规则）→ 通用表。
+     */
+    internal fun activeRules(rules: List<Rule>, rawPkg: String): List<Rule> {
+        val generic = rules.filter { it.app == null }
+        val pkg = appOf(rawPkg)
+        if (pkg.isEmpty()) return generic
+        val own = rules.filter { it.app == pkg }
+        if (own.isEmpty()) return generic
+        val ownById = own.associateBy { it.id }
+        val genericIds = generic.map { it.id }.toSet()
+        return generic.map { ownById[it.id] ?: it } + own.filter { it.id !in genericIds }
+    }
 
     /**
      * 查这次动作的连带影响。
@@ -164,9 +235,19 @@ object Effects {
      * @param action 这次要作用的对象（按钮文字 / 链接标题 / 命令），一般来自
      *   `Playbook.actionOf(args)`。
      * @param readOnly 只读调用没有外部效果——搜索框里打「退款」不该报「运费险用掉」。
+     * @param pkg 当前前台包名（已抹掉自家）；空串 / 脏值回退通用规则。
      * @return 命中项，按「最具体的规则优先」排列；没命中返回空表。
      */
-    fun of(action: String, readOnly: Boolean = false): List<Hit> {
+    fun of(action: String, readOnly: Boolean = false, pkg: String = ""): List<Hit> =
+        hitsOf(action, readOnly, pkg, RULES)
+
+    /** 可注入规则表的内部入口：JVM 测试用它钉「两个 App 同名动作不共用一条规则」。 */
+    internal fun hitsOf(
+        action: String,
+        readOnly: Boolean,
+        pkg: String,
+        rules: List<Rule>
+    ): List<Hit> {
         if (readOnly) return emptyList()
         val text = normalize(action)
         if (text.isEmpty()) return emptyList()
@@ -177,7 +258,7 @@ object Effects {
         //
         // 比长度，不比字符串：`maxOfOrNull { it.second }` 拿 String 会按**字典序**排，
         // 「清除应用数据」会输给「清除缓存」——看着在同一档，实际按的是拼音/Unicode。
-        val scored = RULES.mapNotNull { r -> score(r, text)?.let { r to it } }
+        val scored = activeRules(rules, pkg).mapNotNull { r -> score(r, text)?.let { r to it } }
         val top = scored.maxOfOrNull { it.second.length } ?: return emptyList()
 
         return scored.asSequence()

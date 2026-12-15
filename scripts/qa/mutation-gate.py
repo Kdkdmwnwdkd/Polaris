@@ -2790,6 +2790,51 @@ MUTATIONS = [
         "new": "            .filter { true }",
         "expect": ["一句话里出现两条规则"],
     },
+    {
+        # 规则键带包名（§11.21.4 ②）：匹配时完全不看包名，微信卸载不提聊天记录。
+        "id": "EF8 匹配不传包名（App 专属规则永远不生效）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        val scored = activeRules(rules, pkg).mapNotNull { r -> score(r, text)?.let { r to it } }",
+        "new": "        val scored = activeRules(rules, \"\").mapNotNull { r -> score(r, text)?.let { r to it } }",
+        "expect": ["微信卸载多报"],
+    },
+    {
+        # App 专属规则串台：只看「带包名」不看「哪个包名」，淘宝卸载也报聊天记录。
+        "id": "EF9 App 专属规则泄漏到别的 App（不看是哪个包名）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        val own = rules.filter { it.app == pkg }",
+        "new": "        val own = rules.filter { it.app != null }",
+        "expect": ["微信卸载多报"],
+    },
+    {
+        # 同 id 不替换只追加：同 id 留两条，通用那条没被顶掉（且 id 重复）。
+        "id": "EF10 同 id 的 App 规则不顶掉通用（两条并存）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        return generic.map { ownById[it.id] ?: it } + own.filter { it.id !in genericIds }",
+        "new": "        return generic + own",
+        "expect": ["同 id 的 App 规则顶掉"],
+    },
+    {
+        # 脏包名照单全收：窗口事件夹带类名/斜杠也当合法包名。
+        "id": "EF11 包名不校验（脏包名原样放行）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        return if (p.length <= MAX_PACKAGE && PACKAGE.matches(p)) p else \"\"",
+        "new": "        return p",
+        "expect": ["包名形状校验"],
+    },
+    {
+        # 包名不 trim：前后带空白就认不出是谁（窗口事件常带空白）。
+        "id": "EF12 包名不 trim（带空白的合法包名失效）",
+        "group": "effects",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        val p = raw.trim()\n        return if (p.length <= MAX_PACKAGE && PACKAGE.matches(p)) p else \"\"",
+        "new": "        val p = raw\n        return if (p.length <= MAX_PACKAGE && PACKAGE.matches(p)) p else \"\"",
+        "expect": ["包名形状校验"],
+    },
     # ---- 回滚诚实性（§11.21.3）--------------------------------------------------
     {
         # 回滚前不留副本：状态「干净」了，但用户点错一次就永久丢掉刚写的那版。

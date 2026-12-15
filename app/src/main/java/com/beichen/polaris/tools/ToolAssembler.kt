@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.beichen.polaris.audio.VoiceArbiter
 import com.beichen.polaris.automation.AutomationBridge
+import com.beichen.polaris.automation.DeviceContextStore
 import com.beichen.polaris.automation.DeviceForegroundAppTool
 import com.beichen.polaris.automation.DeviceNotificationsTool
 import com.beichen.polaris.automation.OcrTool
@@ -29,6 +30,7 @@ import com.beichen.polaris.core.agent.SubAgentRunner
 import com.beichen.polaris.core.agent.TodoStore
 import com.beichen.polaris.core.job.JobRunner
 import com.beichen.polaris.core.job.JobStore
+import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.terminal.TerminalSessionPool
 import com.beichen.polaris.core.undo.WriteTicket
 import com.beichen.polaris.core.workspace.FileBackupStore
@@ -238,7 +240,11 @@ object ToolAssembler {
                 },
                 // §11.21.8 ①：上次做这类事，做完时是这样的（按任务类查判据库）。
                 // 查不到返回 null，卡片上就不出现那块——不为了「有这个功能」硬凑一句。
-                suggest = { plan -> DoneLibraryStore.of(deps.app.filesDir).hint(DoneLibrary.tasks(plan)) }
+                suggest = { plan -> DoneLibraryStore.of(deps.app.filesDir).hint(DoneLibrary.tasks(plan)) },
+                // §11.21.4 ②：后果预演按当前 App 选规则；拿不到（对话页前台是自家）→ 通用。
+                foregroundPackage = {
+                    PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), deps.app.packageName)
+                }
             )
         )
         register(TodoWriteTool(deps.todoStore) { deps.activeConversationId() })

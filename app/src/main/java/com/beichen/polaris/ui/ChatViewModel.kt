@@ -1374,8 +1374,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // 连 AUTO 的会话白名单也不放行（沿革与组集合见 ApprovalScope）。
         val egressNow = ApprovalScope.isEgressTurn(toolName, egressGuard.taintedNow)
         // 高危/egress 同源；再按当前 App 绑定界面授权——「在购物 App 点过允许」不该让银行 App 免问（§11.17.3）。
+        // §11.21.4 ②：前台包名算一次，授权绑定与后果预演共用（同一时刻同一来源）。
+        val fgPkg = PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)
         val grant = ApprovalScope.effectiveGrant(toolName, args, egressGuard.taintedNow, dangerousUi = dangerWord != null)
-            .let { g -> ApprovalScope.scopeToApp(g, PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName), DeviceContextStore.foregroundLabelFresh()) }
+            .let { g -> ApprovalScope.scopeToApp(g, fgPkg, DeviceContextStore.foregroundLabelFresh()) }
         // W-RT3：档位判定统一走 ApprovalTier；传归组键而非 grant.key（shell 的 key 带前缀，比永远不等）。
         // §11.21.3 ④：上次撤销没成功、且这次改的就是那个文件——哪怕本档静默放行，也退回「事前问」一次。
         val undoNote = chatUndo.askNote(toolName, args["path"]?.primOrNull()?.contentOrNull)
@@ -1396,7 +1398,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             return@withLock null
         }
         val deferred = CompletableDeferred<Boolean>()
-        val preview = ApprovalDangerStep.preview(dangerWord, toolName, args)
+        val preview = ApprovalDangerStep.preview(dangerWord, toolName, args, fgPkg)
         // §11.21.4 ①：卸载前查系统角色（默认输入法/桌面/无障碍）——这三样卸完用户可能救不回来。
         val roles = if (toolName == "app_uninstall") {
             args["package"]?.primOrNull()?.contentOrNull?.let { SystemRoleProbe.warningFor(app, it) }.orEmpty()
