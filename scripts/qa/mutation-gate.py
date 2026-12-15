@@ -921,6 +921,17 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.effects.DependencyRulesTest"],
     },
+    # §11.21.5 ①：执行取向两档（快 / 稳）。闭包只有 ModelPricing + RunReceipt（汇率常量）+
+    # ExecutionTier 与它的纯 JVM 单测；不碰 Android / Compose。
+    "executiontier": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/llm/ModelPricing.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/RunReceipt.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ExecutionTier.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/ExecutionTierTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.ExecutionTierTest"],
+    },
     "attachment": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
@@ -5273,6 +5284,70 @@ MUTATIONS = [
         "old": "            is DependencyRules.AddResult.Ok -> {\n                rules = r.rules\n                persist()\n                r\n            }",
         "new": "            is DependencyRules.AddResult.Ok -> {\n                rules = r.rules\n                r\n            }",
         "expect": ["落盘后重开还在，被拒的不写盘"],
+    },
+    # ---------------- 执行取向两档（§11.21.5 ①，2026-12-15） ----------------
+    {
+        # 档位映射写反：设置里开了「先计划」，输入区却显示快档（或反过来）。
+        "id": "ET1 fromPlanMode 两档写反",
+        "group": "executiontier",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ExecutionTier.kt",
+        "old": "    fun fromPlanMode(planMode: Boolean): String = if (planMode) STEADY else FAST",
+        "new": "    fun fromPlanMode(planMode: Boolean): String = if (planMode) FAST else STEADY",
+        "expect": ["计划模式开就是稳档、关就是快档"],
+    },
+    {
+        # planModeOf 恒 false：稳档永远关掉计划模式，选了等于没选。
+        "id": "ET2 planModeOf 恒 false",
+        "group": "executiontier",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ExecutionTier.kt",
+        "old": "    fun planModeOf(tier: String): Boolean = tier == STEADY",
+        "new": "    fun planModeOf(tier: String): Boolean = false",
+        "expect": ["计划模式开就是稳档、关就是快档"],
+    },
+    {
+        # 没牌价当免费：自建/中转模型被说成「不到 1 分钱」。
+        "id": "ET3 无牌价按 0 报",
+        "group": "executiontier",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ExecutionTier.kt",
+        "old": "        if (price == null) return \"多一轮计划：费用未知（当前模型没有牌价）\"",
+        "new": "        if (price == null) return \"多一轮计划：输入不到 1 分钱（按上次输入 $promptTokens tokens 估算，不含输出）\"",
+        "expect": ["模型没有牌价时明说未知"],
+    },
+    {
+        # 没有上一轮用量也当免费：新会话里第一次切稳档就说「不到 1 分钱」。
+        "id": "ET4 无用量按 0 报",
+        "group": "executiontier",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ExecutionTier.kt",
+        "old": "        if (promptTokens <= 0) return \"多一轮计划：费用未知（还没有上一轮用量可参考）\"",
+        "new": "        if (promptTokens <= 0) return \"多一轮计划：输入不到 1 分钱（按上次输入 $promptTokens tokens 估算，不含输出）\"",
+        "expect": ["没有上一轮用量时明说未知"],
+    },
+    {
+        # 本地模型按 token 算钱：0 单价被算成「不到 1 分钱」，还写成输入费用。
+        "id": "ET5 本地模型也算钱",
+        "group": "executiontier",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ExecutionTier.kt",
+        "old": "        if (price.per1MIn <= 0.0) return \"多一轮计划：本地模型不按 token 计费\"",
+        "new": "        if (price.per1MIn <= 0.0) return \"多一轮计划：输入不到 1 分钱（按上次输入 $promptTokens tokens 估算，不含输出）\"",
+        "expect": ["本地模型不按 token 计费"],
+    },
+    {
+        # 报价里编时间：原文要的就是「40 秒 vs 3 分钟」，这里最容易被顺手写回来。
+        "id": "ET6 报价里编时间",
+        "group": "executiontier",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ExecutionTier.kt",
+        "old": "        return \"多一轮计划：输入$amount（按上次输入 $promptTokens tokens 估算，不含输出）\"",
+        "new": "        return \"多一轮计划：输入$amount（按上次输入 $promptTokens tokens 估算，约 30 秒）\"",
+        "expect": ["两档报价不编时间"],
+    },
+    {
+        # 三厘钱显示成 0.00 元：用户以为算错了（与 RunReceipt 同一条口径）。
+        "id": "ET7 不到一分钱显示成 0.00 元",
+        "group": "executiontier",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ExecutionTier.kt",
+        "old": "        val amount = if (cny < 0.01) \"不到 1 分钱\" else \"约 \" + fmt(cny) + \" 元\"",
+        "new": "        val amount = \"约 \" + fmt(cny) + \" 元\"",
+        "expect": ["不到一分钱不显示成 0 元"],
     },
 ]
 

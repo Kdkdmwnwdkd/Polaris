@@ -158,6 +158,12 @@ interface ChatContextBar {
     val profiles: StateFlow<List<ModelProfile>>
     val conversations: StateFlow<List<ConversationSummary>>
     val prompts: StateFlow<List<PromptItem>>
+    /**
+     * §11.21.5 ①：执行取向（快 / 稳）。真源是设置里的「先计划后执行」，对话页输入区
+     * 只读这一位、切换时写回同一个开关——不另立一份，避免两处显示打架。
+     */
+    val planMode: StateFlow<Boolean>
+    fun setPlanMode(enabled: Boolean)
     fun switchProfile(id: String)
     fun newConversation()
     fun insertPromptIntoInput(content: String)

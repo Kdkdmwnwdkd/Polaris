@@ -1805,7 +1805,25 @@ harness `run-dependency-rules-verification.sh` 15 条（10 行为 + 5 读源码�
 `deprules` DR1–DR8 全捕获；文本断言 2024 未增、单测 1557 → 1585（124 文件）、
 harness 基线 213 → 214。
 
-**仍未做**：§11.21.5 ① 两档报价等策略层。真机验证看真机矩阵 AT 组。
+**2026-12-15 第四十七轮**：§11.21.5 最后一格——快 / 稳两档执行取向（报价只报算得出来的那一项）。
+
+原条目说「两档报价等策略层，硬编两个数字就是编」。本轮按同一条纪律兑现：系统里**真实存在**的
+两条走法只有计划模式关（快）/ 开（稳）——稳档先只读演练、出计划、批准后动手，比快档多一轮计划调用；
+没有不同模型/不同核验强度的第二条路，就不假装有。
+
+| 内容 | 判据 |
+|---|---|
+| `core/agent/ExecutionTier.kt` | `fromPlanMode` / `planModeOf` / `labelOf` / `summaryOf` / `extraRoundQuote`；零 Android |
+| `ui/ExecutionTierBar.kt` + ChatScreen | 输入栏上方两枚下划线 chip「快 / 稳」+ 一句说明；切换写回 `vm.setPlanMode`（与设置页「先计划后执行」同一个真源）；契约补 `planMode` / `setPlanMode` |
+| 报价 | 只报稳档多一轮计划调用的输入侧估算：最近一条带用量回答的 `usage.promptTokens` × `ModelPricing.priceFor` × `RunReceipt.USD_TO_CNY`；**不报时间**、**不报整单**；没牌价/没上轮用量说「未知」，本地模型说不按 token 计费，不到 1 分钱不显示 0.00 元 |
+
+边界：没有两种模型 / 核验强度的整单报价；稳档多出来的输出与审批等待不计入；真实耗时看回合后小票。
+
+判据：8 条 `ExecutionTierTest` + harness `run-execution-tier-verification.sh` 15 条（7 读源码 + 8 行为）+
+变异组 `executiontier` ET1–ET7 全捕获；文本断言 2024 未增、单测 1585 → 1593（125 文件）、
+harness 基线 214 → 215。
+
+**仍未做**：§11.21.5 ③ 电量归因明确不做（与 12-10 同一条理由）。真机验证看真机矩阵 AU 组。
 
 
 ## 1. 上手三条命令

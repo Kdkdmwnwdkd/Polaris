@@ -101,6 +101,7 @@ import androidx.core.content.ContextCompat
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.APPROVAL_TIMEOUT_MS
 import com.beichen.polaris.core.agent.PlanBroker
+import com.beichen.polaris.core.llm.ModelPricing
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -223,6 +224,15 @@ fun ChatScreen(
     val isLocalProvider = config.providerId == ProviderCatalog.STYLE_LOCAL_LLAMA
     val localModelName by vm.localActive.collectAsStateWithLifecycle()
     val modelReady by vm.modelReady.collectAsStateWithLifecycle()
+    // §11.21.5 ①：执行取向（快 / 稳）——真源就是设置里的「先计划后执行」
+    val planMode by vm.planMode.collectAsStateWithLifecycle()
+    // 稳档报价的参考量：最近一条带用量的回答实测的输入 tokens；没有就 0（显示「未知」，不编）
+    val lastPromptTokens = remember(messages) {
+        messages.asReversed()
+            .filterIsInstance<com.beichen.polaris.core.UiItem.Assistant>()
+            .firstOrNull { (it.usage?.promptTokens ?: 0L) > 0L }
+            ?.usage?.promptTokens ?: 0L
+    }
 
     // v6：引导首次启动只弹一次（关掉即落盘）；modelReady 为真时也不再弹。
     val onboardingCtx = LocalContext.current
@@ -621,6 +631,13 @@ fun ChatScreen(
                 onReject = { reason -> vm.rejectPlan(plan.id, reason) }
             )
         }
+        // §11.21.5 ①：输入栏上方的「快 / 稳」两档（与设置页同一个 planMode 真源）
+        ExecutionTierBar(
+            planMode = planMode,
+            promptTokens = lastPromptTokens,
+            price = ModelPricing.priceFor(config.model),
+            onToggle = { vm.setPlanMode(it) }
+        )
         ChatInputBar(
             text = input,
             running = running,
