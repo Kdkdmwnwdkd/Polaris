@@ -3,6 +3,7 @@ package com.beichen.polaris.ui
 import com.beichen.polaris.core.UiItem
 import com.beichen.polaris.core.ToolCall
 import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -213,5 +214,70 @@ class StopNoticeTest {
             readOnlyOf(),
         )
         assertFalse("只读 shell 被中断无副作用：$text", text.contains("不确定"))
+    }
+
+    // —— 停止气泡的动作（§11.21.7 尚未做项：气泡能承载动作） ——
+
+    private fun writeTool(path: String, isError: Boolean = false) = UiItem.Tool(
+        call = ToolCall(
+            "id-write-$path-$isError",
+            "write_file",
+            JsonObject(mapOf("path" to kotlinx.serialization.json.JsonPrimitive(path))),
+        ),
+        result = if (isError) "[error] code=io_error\nmessage: 没权限" else "[ok] code=write_ok\nmessage: 完成",
+        isError = isError,
+    )
+
+    @Test
+    fun `写完文件时停止气泡带上可退动作`() {
+        val n = StopNotice.notice(listOf(writeTool("notes/a.txt")), readOnlyOf())
+        assertTrue(n.text, n.text.contains("编辑器 → 自动备份"))
+        assertTrue("有可退文件却没有动作", n.canRetreat)
+    }
+
+    @Test
+    fun `只读回合不带动`() {
+        val n = StopNotice.notice(listOf(tool("ui_tree")), readOnlyOf("ui_tree"))
+        assertFalse("只读回合不该出现「去自动备份」按钮", n.canRetreat)
+    }
+
+    @Test
+    fun `碰屏完成不带动`() {
+        val n = StopNotice.notice(listOf(tool("ui_tap")), readOnlyOf())
+        assertFalse("碰屏没有备份可退，不该给自动备份按钮", n.canRetreat)
+    }
+
+    @Test
+    fun `文件写失败不带动`() {
+        val n = StopNotice.notice(listOf(writeTool("notes/a.txt", isError = true)), readOnlyOf())
+        assertFalse("原子写失败没碰过文件，不该给自动备份按钮", n.canRetreat)
+        assertFalse("失败不该指向自动备份：${n.text}", n.text.contains("自动备份"))
+    }
+
+    @Test
+    fun `半截 + 可退文件仍带动作`() {
+        val n = StopNotice.notice(
+            listOf(
+                writeTool("a.txt"),
+                shellTool("echo hi > b.txt", result = "[error] code=exit_1\nmessage: 失败", isError = true),
+            ),
+            readOnlyOf(),
+        )
+        assertTrue("有文件写完整且可退，应带动作", n.canRetreat)
+        assertTrue(n.text, n.text.contains("停在半截"))
+        assertTrue(n.text, n.text.contains("自动备份"))
+    }
+
+    @Test
+    fun `shell 写到的文件没有备份不带动作`() {
+        val n = StopNotice.notice(listOf(shellTool("echo hi > out.txt")), readOnlyOf())
+        assertFalse("shell 重定向没有备份可退，不该给自动备份按钮", n.canRetreat)
+        assertFalse(n.text, n.text.contains("自动备份"))
+    }
+
+    @Test
+    fun `of 与 notice 的正文同源`() {
+        val tail = listOf(writeTool("a.txt"), tool("ui_tap"))
+        assertEquals(StopNotice.notice(tail, readOnlyOf()).text, StopNotice.of(tail, readOnlyOf()))
     }
 }

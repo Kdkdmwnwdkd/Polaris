@@ -185,7 +185,9 @@ fun ChatScreen(
     onOpenModel: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenContainer: () -> Unit,
-    onManagePrompts: () -> Unit
+    onManagePrompts: () -> Unit,
+    /** §11.21.7：停止气泡上的「去自动备份」——直达「编辑器 → 自动备份」区（不自动撤回）。 */
+    onOpenFileBackup: () -> Unit = {}
 ) {
     val messages by vm.messages.collectAsStateWithLifecycle()
     val streamDraft by vm.streamDraft.collectAsStateWithLifecycle()
@@ -407,7 +409,8 @@ fun ChatScreen(
                             // 思考已进上方过程流：段首自己画流，段尾只画正文；段末还在长时保持展开
                             thinkingInFlow = slot.run != null || slot.ownership == TraceOwnership.TAIL,
                             traceLive = running && slot.run != null && slot.run.lastIndex == traceSource.lastIndex,
-                            showBody = slot.drawBody // 段首若是「途中说明」，正文已进流，别再画一遍
+                            showBody = slot.drawBody, // 段首若是「途中说明」，正文已进流，别再画一遍
+                            onOpenFileBackup = onOpenFileBackup
                         )
                         translations[index]?.let { tr ->
                             TranslationBlock(
@@ -2161,7 +2164,7 @@ private fun ChatSendButton(enabled: Boolean, interrupting: Boolean = false, onCl
  * 身份不需要两个记号：用户靠右对齐 + 淡色底，助手靠「没有底色」。
  */
 @Composable
-private fun MessageRow(item: UiItem, streaming: Boolean, trace: TraceRun? = null, thinkingInFlow: Boolean = false, traceLive: Boolean = false, showBody: Boolean = true) {
+private fun MessageRow(item: UiItem, streaming: Boolean, trace: TraceRun? = null, thinkingInFlow: Boolean = false, traceLive: Boolean = false, showBody: Boolean = true, onOpenFileBackup: () -> Unit = {}) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val rowMaxWidth = this.maxWidth // DslMarker：进到 Row / Column 的 scope 后看不见它
         when (item) {
@@ -2196,6 +2199,15 @@ private fun MessageRow(item: UiItem, streaming: Boolean, trace: TraceRun? = null
                     // 2026-11-18：落盘截断时在正文底部明确标注（0 = 完整，不渲染）
                     truncatedChars = item.truncatedChars
                 )
+                // §11.21.7：停止气泡能承载动作——摘要说「要退的话去『编辑器 → 自动备份』」时
+                // 给一个真的能按的入口（只指路，不自动撤；撤不撤由用户自己在备份页决定）。
+                if (item.action == com.beichen.polaris.core.UiAction.OPEN_FILE_BACKUP) {
+                    AkTextButton(
+                        text = "去自动备份",
+                        onClick = onOpenFileBackup,
+                        modifier = Modifier.padding(top = AgentSpacing.space1)
+                    )
+                }
             }
 
             // 段内非首条由调用方跳过，走不到这里。

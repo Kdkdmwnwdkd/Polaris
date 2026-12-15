@@ -78,6 +78,9 @@ sealed interface UiItem {
      * @param truncatedChars 落盘截断标记：正文被丢弃的字符数，0 = 完整。只由读盘路径填。
      * @param synthetic 这条气泡是**界面造的**，不是模型说的（停止提示 / 空回答兜底 / 失败说明）。
      *   为真时它照样上屏、照样落盘，但**不进模型上下文**——见 [synthetic] 的说明。
+     * @param action 气泡附带的动作 id（见 [UiAction]）；空 = 没有动作。
+     *   只由界面合成气泡携带（例如停止摘要的「去自动备份」），随会话落盘，
+     *   重新打开会话后按钮仍然可点；模型回答恒为空。
      */
     data class Assistant(
         val text: String,
@@ -102,7 +105,9 @@ sealed interface UiItem {
          * 所以合成气泡必须能被识别：显示要留（用户回看知道发生过什么），上下文要滤
          * （模型不该把系统提示当成自己说过的话）。
          */
-        val synthetic: Boolean = false
+        val synthetic: Boolean = false,
+        /** 动作 id（[UiAction]）；空 = 不显示动作按钮。 */
+        val action: String = ""
     ) : UiItem
 
     /**

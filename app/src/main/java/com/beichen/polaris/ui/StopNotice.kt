@@ -41,12 +41,21 @@ object StopNotice {
     private val CODE = Regex("""code=(cancelled_unknown|not_dispatched|cancelled)\b""")
 
     /**
+     * 停止语正文 + 这条气泡要不要挂「去自动备份」动作。
+     *
+     * [canRetreat] 与第二句里「要退的话去「编辑器 → 自动备份」」**同源**——
+     * 都来自同一次 [SafePoint.judge] 的 `retreat`。两处各判一次的话，迟早会出现
+     * 「文字说去自动备份、按钮却不出现」或反过来的那种安静不一致。
+     */
+    data class Notice(val text: String, val canRetreat: Boolean)
+
+    /**
      * @param tail 本回合的界面项（调用方用「最后一条用户气泡之后」截取）
      * @param readOnlyOf 工具名 → 是否只读；null = 拿不到定义，按写处理
-     * @return 摘要正文（**不含** `⏹ 已根据请求停止。` 前缀，调用方自己决定开头）
+     * @return 摘要正文（**不含** `⏹ 已根据请求停止。` 前缀，调用方自己决定开头）+ 是否可退
      */
     /** 只读判定做成参数而不是接注册表：测试不必造一整个注册表，编译闭包也只有三个文件。 */
-    fun of(tail: List<UiItem>, readOnlyOf: (String) -> Boolean?): String {
+    fun notice(tail: List<UiItem>, readOnlyOf: (String) -> Boolean?): Notice {
         val halted = ArrayList<String>()
         val steps = ArrayList<StopSummary.Step>()
         val acts = ArrayList<SafePoint.Act>()
@@ -86,6 +95,11 @@ object StopNotice {
         }
         // 两句话分工：前面说「做过什么」，后面说「现在能不能直接走、能退的从哪儿退」。
         // 后者只在这回合真的动过东西时才有内容（全只读时返回 null，不稀释前一句）。
-        return listOfNotNull(StopSummary.body(steps, halted), SafePoint.line(acts)).joinToString("\n")
+        val verdict = SafePoint.judge(acts)
+        val text = listOfNotNull(StopSummary.body(steps, halted), SafePoint.line(verdict)).joinToString("\n")
+        return Notice(text, verdict.retreat.isNotEmpty())
     }
+
+    /** 兼容入口：只要正文的那些调用方（测试 / harness）。 */
+    fun of(tail: List<UiItem>, readOnlyOf: (String) -> Boolean?): String = notice(tail, readOnlyOf).text
 }

@@ -226,6 +226,11 @@ data class MsgRecord(
      */
     val synthetic: Boolean = false,
     /**
+     * 气泡附带的动作 id（[UiAction]，§11.21.7 停止气泡的「去自动备份」）。
+     * 空 = 没有动作（旧文件 / 模型回答）。
+     */
+    val action: String = "",
+    /**
      * 用户消息附带的图片（data URL，**已缩到气泡尺寸**）。
      *
      * 为什么存缩略图而不是原图：一张相机原图 base64 后在 1~3MB，8 张就顶得上一整部小说，
@@ -311,7 +316,8 @@ fun UiItem.toMsgRecord(): MsgRecord = when (this) {
         truncatedChars = truncatedChars +
             droppedText(text) + droppedText(reasoning.orEmpty()),
         // 2026-11-23：界面合成文案随记录落盘，读回历史时按它决定「算不算模型的话」
-        synthetic = synthetic
+        synthetic = synthetic,
+        action = action
     )
 
     is UiItem.Tool -> MsgRecord(
@@ -370,7 +376,8 @@ internal fun MsgRecord.toUiItem(): UiItem = when (role) {
         modelId = modelId,
         truncatedChars = truncatedChars,
         // 2026-11-23：还原「这是界面造的提示」——读回后仍要能把它挡在模型上下文之外
-        synthetic = synthetic
+        synthetic = synthetic,
+        action = action
     )
     // 未知 role 兜底按 assistant 渲染：宁可显示不错丢（历史数据兼容）
     else -> UiItem.Assistant(content)
@@ -426,7 +433,8 @@ fun ConversationRecord.toUiItems(): List<UiItem> = buildList {
                     // 2026-11-18：变体正文被截断时，读盘端同样要能看出来
                     truncatedChars = sel.truncatedChars,
                     // 2026-11-23：界面合成文案在渲染路径上也要保住标记
-                    synthetic = sel.synthetic
+                    synthetic = sel.synthetic,
+                    action = sel.action
                 )
             )
         }

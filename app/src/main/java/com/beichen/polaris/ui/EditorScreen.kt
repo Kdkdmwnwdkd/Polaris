@@ -40,6 +40,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,7 +74,7 @@ import kotlinx.coroutines.delay
  * 检查点用 [CheckpointStore] 目录快照实现（零依赖、离线安全，语义等价 git 检查点）。
  */
 @Composable
-fun EditorScreen() {
+fun EditorScreen(focusBackup: Boolean = false, onFocusConsumed: () -> Unit = {}) {
     val context = LocalContext.current
 
     var current by remember { mutableStateOf<String?>(null) }
@@ -267,10 +269,21 @@ fun EditorScreen() {
         val open = current
         if (open == null) {
             // ——— 列表态：文件 + 检查点 ———
+            val listScroll = rememberPersistentScrollState()
+            // §11.21.7：从停止气泡的「去自动备份」进来时，直接滚到列表最下方的备份区。
+            // 等首帧布局把 maxValue 算出来（ScrollState 初始值是 Int.MAX_VALUE）；
+            // 备份区是列表最后一块，滚到底就是它。消费一次后把全局标记清掉，
+            // 之后从别处进编辑器不再强制跳到底。
+            LaunchedEffect(focusBackup) {
+                if (!focusBackup) return@LaunchedEffect
+                snapshotFlow { listScroll.maxValue }.first { it != Int.MAX_VALUE }
+                listScroll.scrollTo(listScroll.maxValue)
+                onFocusConsumed()
+            }
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberPersistentScrollState())
+                    .verticalScroll(listScroll)
                     .padding(AgentSpacing.space5)
             ) {
                 AkSectionCard(

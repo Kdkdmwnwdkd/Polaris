@@ -194,6 +194,8 @@ fun AppScaffold(
     // 路由态：15 个一级目的地的唯一真相源（抽屉见 4+1，其余经设置页/控制台）；切换无转场动画（v3 无此 token，§6.5.2）。
     var route by rememberSaveable { mutableStateOf(AppDest.CHAT.route) }
     val dest = AppDest.fromRoute(route)
+    // §11.21.7：停止气泡的「去自动备份」要求编辑器页滚到备份区——一次性标记，编辑页消费后清掉。
+    var editorFocusBackup by rememberSaveable { mutableStateOf(false) }
 
     // 功能一：导航返回栈（录屏反馈「按返回直接退出」）。
     // rememberSaveable 存不了 SnapshotStateList（AcceptableClasses 只认 Serializable /
@@ -368,6 +370,11 @@ fun AppScaffold(
             if (!wide) closeDrawer()
         }
         val onSelect: (AppDest) -> Unit = navigateTo
+        // §11.21.7：停止气泡动作的落点——去编辑器并聚焦自动备份区（只指路，不自动撤）。
+        val openEditorBackup: () -> Unit = {
+            editorFocusBackup = true
+            navigateTo(AppDest.EDITOR)
+        }
         val onNewConversation: () -> Unit = {
             vm.newConversation()
             navigateTo(AppDest.CHAT)
@@ -443,7 +450,8 @@ onExportConversation = { id ->
                                 Box(Modifier.weight(1f)) {
                                     ScreenHost(
                                         dest, vm, themeMode, dynamicColor,
-                                        onSelect, onPageBack, unreadErrors, hasUnreadCrash
+                                        onSelect, onPageBack, unreadErrors, hasUnreadCrash,
+                                        editorFocusBackup, { editorFocusBackup = false }, openEditorBackup
                                     )
                                 }
                             }
@@ -463,7 +471,8 @@ onExportConversation = { id ->
                         Box(Modifier.weight(1f)) {
                             ScreenHost(
                                 dest, vm, themeMode, dynamicColor,
-                                onSelect, onPageBack, unreadErrors, hasUnreadCrash
+                                onSelect, onPageBack, unreadErrors, hasUnreadCrash,
+                                editorFocusBackup, { editorFocusBackup = false }, openEditorBackup
                             )
                         }
                     }
@@ -587,7 +596,11 @@ private fun ScreenHost(
     onBack: () -> Unit,
     unreadErrors: Int,
     /** 崩溃目录里是否还有没看过的记录（与 [unreadErrors] 不同源，理由见控制台入口）。 */
-    hasUnreadCrash: Boolean
+    hasUnreadCrash: Boolean,
+    /** 编辑器是否要滚到自动备份区（停止气泡「去自动备份」的一次性请求）。 */
+    editorFocusBackup: Boolean,
+    onEditorFocusConsumed: () -> Unit,
+    onOpenEditorBackup: () -> Unit
 ) {
     // P2（2026-10-21）：聚光灯引导——锚点由页面组件上报，覆盖层画在页面之上。
     // 触发条件三连：模型已就绪（能对话）→ 权限引导已走过（不是第一次打开）→ 自己没被跳过一次。
@@ -618,14 +631,18 @@ private fun ScreenHost(
                         onOpenModel = { onNavigate(AppDest.MODEL) },
                         onOpenGuide = { onNavigate(AppDest.PERMISSION_GUIDE) },
                         onOpenContainer = { onNavigate(AppDest.CONTAINER) },
-                        onManagePrompts = { onNavigate(AppDest.PROMPTS) }
+                        onManagePrompts = { onNavigate(AppDest.PROMPTS) },
+                        onOpenFileBackup = onOpenEditorBackup
                     )
                     // 功能一：模型页不再硬跳对话页——从哪来往哪回（抽屉来的回抽屉关闭态，空态直达的回对话页）
                     AppDest.MODEL -> ModelConfigScreen(vm) { onBack() }
                     AppDest.CONSOLE -> ConsoleScreen(vm, unreadErrors, hasUnreadCrash, onNavigate)
                     AppDest.TERMINAL -> TerminalScreen()
                     AppDest.CONTAINER -> ContainerScreen()
-                    AppDest.EDITOR -> EditorScreen()
+                    AppDest.EDITOR -> EditorScreen(
+                        focusBackup = editorFocusBackup,
+                        onFocusConsumed = onEditorFocusConsumed
+                    )
                     AppDest.MCP -> McpScreen(vm::refreshMcpTools) // R-07：停用即撤工具
                     AppDest.MEDIA -> MediaScreen()
                     AppDest.BUILD -> BuildScreen()

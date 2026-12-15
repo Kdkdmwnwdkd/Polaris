@@ -177,7 +177,7 @@ fun main() {
 
     check("StopNotice 必须把 SafePoint 拼进停止语") {
         val s = File("app/src/main/java/com/beichen/polaris/ui/StopNotice.kt").readText()
-        assertTrue("StopNotice 没有调用 SafePoint.line —— 判据写了没人用", "SafePoint.line(acts)" in s)
+        assertTrue("StopNotice 没有调用 SafePoint.line —— 判据写了没人用", "SafePoint.line(verdict)" in s)
         assertTrue("停止语没有把两句拼起来", "joinToString(\"\\n\")" in s)
     }
 
@@ -199,7 +199,7 @@ fun main() {
 
     check("取消分支仍走 StopNotice（接线不许被改掉）") {
         val vm = File("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt").readText()
-        assertTrue("取消分支没有 StopNotice.of", "StopNotice.of(" in vm)
+        assertTrue("取消分支没有 StopNotice.notice", "StopNotice.notice(" in vm)
     }
 
     check("StopNotice 必须把 shell 命令原文传下去并判只读") {

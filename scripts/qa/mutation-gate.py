@@ -140,6 +140,7 @@ GROUPS = {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/ConversationStore.kt",
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
+            "core/src/main/java/com/beichen/polaris/core/UiAction.kt",
             "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
             "core/src/main/java/com/beichen/polaris/core/ConversationBranch.kt",
@@ -173,6 +174,8 @@ GROUPS = {
             "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt",
             # 2026-12-11：StopNotice 现在同时拼 SafePoint 的第二句，编译闭包跟着加两个文件。
+            # 2026-12-15：StopNotice / SafePoint 调 ShellCommandRules 判只读 shell 命令。
+            "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
             "core/src/main/java/com/beichen/polaris/core/llm/JsonSafe.kt",
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
@@ -909,6 +912,7 @@ GROUPS = {
     "attachment": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
+            "core/src/main/java/com/beichen/polaris/core/UiAction.kt",
             "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
             "core/src/main/java/com/beichen/polaris/core/ConversationBranch.kt",
@@ -920,8 +924,12 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/telemetry/TraceSink.kt",
             "core/src/main/java/com/beichen/polaris/core/llm/JsonSafe.kt",
             "core/src/test/java/com/beichen/polaris/core/ConversationUserAttachmentTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/UiActionPersistenceTest.kt",
         ],
-        "classes": ["com.beichen.polaris.core.ConversationUserAttachmentTest"],
+        "classes": [
+            "com.beichen.polaris.core.ConversationUserAttachmentTest",
+            "com.beichen.polaris.core.UiActionPersistenceTest",
+        ],
     },
 }
 
@@ -5135,9 +5143,52 @@ MUTATIONS = [
         "new": '            "请拆短后重试。"',
         "expect": ["拒绝文案说清字节数上限超出量并明说不截断"],
     },
-
-
-
+    # ---------------- 停止气泡的动作（§11.21.7 最后一格，2026-12-15） ----------------
+    {
+        # 动作判定恒 false：摘要文字说着「去编辑器 → 自动备份」，按钮却不出现。
+        "id": "SA1 canRetreat 恒 false（文字指路、按钮消失）",
+        "group": "notice",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+        "old": "        return Notice(text, verdict.retreat.isNotEmpty())",
+        "new": "        return Notice(text, false)",
+        "expect": ["写完文件时停止气泡带上可退动作"],
+    },
+    {
+        # 动作判定恒 true：只读 / 碰屏 / 写失败也挂「去自动备份」，点进去一个空列表。
+        "id": "SA2 canRetreat 恒 true（没备份也挂按钮）",
+        "group": "notice",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StopNotice.kt",
+        "old": "        return Notice(text, verdict.retreat.isNotEmpty())",
+        "new": "        return Notice(text, true)",
+        "expect": ["只读回合不带动", "碰屏完成不带动"],
+    },
+    {
+        # 落盘漏 action：当场有按钮，切走再回来按钮没了。
+        "id": "UA1 落盘漏 action（切走再回来按钮消失）",
+        "group": "attachment",
+        "file": "core/src/main/java/com/beichen/polaris/core/ConversationStore.kt",
+        "old": "        synthetic = synthetic,\n        action = action\n    )\n\n    is UiItem.Tool",
+        "new": "        synthetic = synthetic,\n        action = \"\"\n    )\n\n    is UiItem.Tool",
+        "expect": ["停止气泡的动作能落盘并读回"],
+    },
+    {
+        # 单条读回漏 action：写进去了但读不出来。
+        "id": "UA2 单条读回漏 action",
+        "group": "attachment",
+        "file": "core/src/main/java/com/beichen/polaris/core/ConversationStore.kt",
+        "old": "        // 2026-11-23：还原「这是界面造的提示」——读回后仍要能把它挡在模型上下文之外\n        synthetic = synthetic,\n        action = action",
+        "new": "        // 2026-11-23：还原「这是界面造的提示」——读回后仍要能把它挡在模型上下文之外\n        synthetic = synthetic,\n        action = \"\"",
+        "expect": ["停止气泡的动作能落盘并读回"],
+    },
+    {
+        # 逐轮重建漏 action：当场有按钮，切回会话就没有。
+        "id": "UA3 逐轮重建漏 action",
+        "group": "attachment",
+        "file": "core/src/main/java/com/beichen/polaris/core/ConversationStore.kt",
+        "old": "                    synthetic = sel.synthetic,\n                    action = sel.action",
+        "new": "                    synthetic = sel.synthetic,\n                    action = \"\"",
+        "expect": ["切回会话逐轮重建也保住动作"],
+    },
 ]
 
 

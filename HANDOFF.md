@@ -1762,7 +1762,26 @@ harness 基线 209 → 210。
 变异组 `injnotice` 3 条、`shelllim` 4 条全捕获；文本断言 2000 → 2024（新增两 harness 已登记）、
 单测 1536 → 1546（121 文件）、harness 基线 210 → 212。
 
-**仍未做**：§11.21.4 ④ 语义依赖仍是人工表；§11.21.5 ① 两档报价等策略层。真机验证看真机矩阵 AR 组。
+**2026-12-15 第四十五轮**：§11.21.7 最后一格——停止气泡能承载动作（「去自动备份」）。
+
+摘要第二句一直写着「要退的话去『编辑器 → 自动备份』」，但它只是文字，用户得自己翻进编辑器再往下滚。
+本轮按 12-11 的改判**不做自动撤回**，只把「指路」变成能按的按钮：
+
+| 内容 | 判据 |
+|---|---|
+| `core/UiAction.kt` + `UiItem.Assistant.action` | 动作 id 只有 `OPEN_FILE_BACKUP`；core 不认路由名；随会话落盘（写入 / 单条读回 / 逐轮重建三条路径都带） |
+| `StopNotice.notice()` | 一次返回正文 + `canRetreat`，与第二句同源（同一次 `SafePoint.judge` 的 `retreat`）；只读 / 碰屏 / 写失败 / shell 重定向都不挂 |
+| `ChatViewModel` 取消分支 | 只在 `canRetreat` 时把动作挂到停止气泡 |
+| `ChatScreen` → `AppScaffold` → `EditorScreen` | 按钮「去自动备份」→ 跳编辑器并置一次性标记 → 等布局算出滚动上限后滚到列表最下方的自动备份区并清标记；ChatScreen 不直接调用任何恢复 |
+
+边界：动作只挂停止气泡；没有「一键退回」（撤哪份由用户在备份页自己按）；未知动作 id 视为无动作。
+
+判据：7 条 `StopNoticeTest` 新用例 + 4 条 `UiActionPersistenceTest` + harness
+`run-stop-action-verification.sh` 13 条（6 行为 + 7 读源码）+ 变异组 `notice` 新增 SA1–SA2、
+`attachment` 新增 UA1–UA3 全捕获；文本断言 2024 未增、单测 1546 → 1557（122 文件）、
+harness 基线 212 → 213。
+
+**仍未做**：§11.21.4 ④ 语义依赖仍是人工表；§11.21.5 ① 两档报价等策略层。真机验证看真机矩阵 AS 组。
 
 
 ## 1. 上手三条命令
