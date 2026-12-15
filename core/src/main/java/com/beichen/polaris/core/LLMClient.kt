@@ -11,6 +11,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.beichen.polaris.core.llm.LlmHttp
+import com.beichen.polaris.core.llm.PiiMaskedClient
 import com.beichen.polaris.core.llm.runCancellable
 import com.beichen.polaris.core.llm.ChatStreamEvent
 import com.beichen.polaris.core.llm.parseOpenAiReasoning
@@ -964,12 +965,17 @@ class ProviderManager {
             }
         )
         val direct = providers[name]
-        if (direct != null) return direct.invoke(stamped)
-        val style = com.beichen.polaris.core.llm.ProviderCatalog.styleOf(name)
-        val byStyle = providers[style]
-            ?: providers[com.beichen.polaris.core.llm.ProviderCatalog.STYLE_OPENAI]
-        return byStyle?.invoke(stamped)
-            ?: throw IllegalArgumentException("未知供应商：$name（已注册：${providers.keys}）")
+        val raw = if (direct != null) {
+            direct.invoke(stamped)
+        } else {
+            val style = com.beichen.polaris.core.llm.ProviderCatalog.styleOf(name)
+            val byStyle = providers[style]
+                ?: providers[com.beichen.polaris.core.llm.ProviderCatalog.STYLE_OPENAI]
+            byStyle?.invoke(stamped)
+                ?: throw IllegalArgumentException("未知供应商：$name（已注册：${providers.keys}）")
+        }
+        // §11.17.7 ①：发送前打码包在最外层——四套协议共用一道出口，不在各家序列化里各写一遍。
+        return PiiMaskedClient(raw)
     }
 
     val names: Set<String> get() = providers.keys

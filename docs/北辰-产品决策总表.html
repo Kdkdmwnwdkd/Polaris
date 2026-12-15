@@ -3870,7 +3870,7 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <td>1</td>
 <td><strong>发送前打码</strong>：银行卡号、身份证号先遮盖再给模型</td>
 <td>DSH-Go</td>
-<td>零命中（§3.5 只记了验证码）</td>
+<td>已做（2026-12-15）：出站消息统一过 <code>PiiMask</code>，卡号 / 身份证号替换为占位符（见下）</td>
 </tr>
 <tr>
 <td>2</td>
@@ -3928,6 +3928,46 @@ reset 入口，不新增第二个容易漏清的字段）：</p>
 重试 / 换工具 / 只读失败 / 只读成功 / 只读超时 / 自报超时 / 普通失败 / 审批前拦截 / 回合重置）<br />
 + 3 条 shell 接线断言 + 变异组 <code>unknownreplay</code> 9 条全捕获；文本断言 1979（未增）、<br />
 单测 1385 → 1400（109 文件）、harness 基线 206（PASS=206 / SKIP=0 / FAIL=0，runner 206 个；本轮传了 1.1018 APK，原先跳过的静态反验也跑了）。</p>
+<p><strong>已做（2026-12-15）：发送前打码——卡号与身份证号不再跟着文本出设备。</strong></p>
+<p>读屏、OCR、用户粘贴的账单、历史消息里的对话都可能带着银行卡号或身份证号，而模型请求发往云端。<br />
+验证码已在 <code>OtpMask</code> 按场景遮了，缺的是<strong>所有出站文本</strong>的统一出口。新增 <code>core/agent/PiiMask.kt</code><br />
+（零 Android，幂等）+ <code>core/llm/PiiMaskedClient.kt</code>，包在 <code>ProviderManager.create</code> 造出的每一个<br />
+客户端外面——OpenAI 兼容 / Claude / Gemini / 本地四套协议共用一道出口；三个入口<br />
+（<code>chat</code> / <code>streamText</code> / <code>streamChat</code>）都过 <code>maskMessages</code>，不在各家的序列化函数里各写一遍。<br />
+只在<strong>发送那一刻</strong>打码：本地历史与界面仍显示原文，发给模型的副本里才替换成占位符。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>银行卡号要过 Luhn 且首数字 2–6</strong></td>
+<td>16–19 位订单号被当卡号遮掉，模型没法用单号查物流；反过来连号与 4 位分组都要认，<code>6222 0212…</code> 漏遮</td>
+</tr>
+<tr>
+<td><strong>身份证要 18 位且带合法出生日期</strong></td>
+<td>18 位流水号误伤；带 X 结尾（一成真实身份证）漏遮；贴在中文后面的「卡号6222…」因边界只认空格而漏遮</td>
+</tr>
+<tr>
+<td><strong>三个入口同一道出口</strong></td>
+<td>文字回答遮了、工具调用参数没遮；或流式与非流式一边漏；或某家协议直接 new 客户端绕开</td>
+</tr>
+<tr>
+<td><strong>只打码发送副本</strong></td>
+<td>本地历史/界面被改写，用户看不到自己发了什么</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：只认中国大陆 18 位居民身份证（15 位旧证不认）、常见 2–6 开头卡段；不认护照/港澳台证件；<br />
+<strong>截图等图片不做像素级识别</strong>（文本层才打码）；本地历史保存原文，所以导出备份/日志仍可能含原文；<br />
+卡号或身份证被替换后模型无法复述或代填，需要时由用户自己输入。</p>
+<p>判据：11 条 <code>PiiMaskTest</code> + 4 条 <code>PiiMaskedClientTest</code> + harness <code>run-pii-mask-verification.sh</code> 7 条<br />
+（3 条走被测函数 + 4 条走真实 <code>ProviderManager</code> 验四家协议都包上、三个入口都打码、原文不变）<br />
++ 变异组 <code>piimask</code> 6 条全捕获；文本断言 2000 未增、单测 1521 → 1536（119 文件）、<br />
+harness 基线 209 → 210。</p>
 <h4>11.17.8 两个"看起来该抄、其实不该"</h4>
 <p><strong>（1）AiCode 的"子代理并行"——不抄，但要抄它的动机。</strong></p>
 <blockquote>
@@ -7209,7 +7249,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>209 个 runner 全跑到，PASS=209 / SKIP=0 / FAIL=0</strong>（<code>gate.sh</code> 六条全过；2026-12-15 复跑）+ 文本断言 <strong>2000 条 / 85 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-15 复跑）+ JVM 单测 <strong>117 个文件 / 1521 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>210 个 runner 全跑到，PASS=210 / SKIP=0 / FAIL=0</strong>（<code>gate.sh</code> 六条全过；2026-12-15 复跑）+ 文本断言 <strong>2000 条 / 85 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-15 复跑）+ JVM 单测 <strong>119 个文件 / 1536 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -7719,7 +7759,8 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 | 2026-12-15 | <strong>§11.21.6 未做项：钉住条目的冲突提示</strong>。修前 <code>pinned</code> 只做到「冲突时不覆盖」：新事实与钉住的记忆是同一件事时两条并存，但没有任何人被告知——模型看到两条矛盾版本会随机挑一条，用户不知道自己有一条被钉着。<code>AddOutcome.Added</code> / <code>Superseded</code> 新增 <code>pinnedConflict</code>（与 <code>findSupersedeTarget</code> 共用 <code>isSupersedeShape</code>，正向反向都查，仅同 kind 非 event）；<code>memory_write</code> 回执点明「用户钉住的记忆 id=…，不会被新版自动取代，两条都保留，别删也别问，由用户在记忆页取舍」；记忆页详情卡标出冲突对方，列表行补「永远别忘」标记；<code>MemoryStore.conflictsOfPinned(id)</code> 供详情卡只读查询。口径：只报结构化冲突不报松相似；跨 kind 与事件不算；解钉后不再报。边界：沿用取代规则的两类结构关系，更松改写仍不报；Duplicated 不带冲突；详情卡只列第一条与条数。判据：<code>MemoryPinnedTest</code> +7、<code>MemoryWritePinTipTest</code> 3 条、harness 增 P-7…P-11、变异组 <code>mempin</code> 新增 MP6–MP11 全捕获；文本断言 1985（未增）、单测 1454 → 1464（114 文件）、harness 基线 209 不变 |<br />
 | 2026-12-15 | <strong>§11.21.6 未做项兑现：批量钉与按钉住状态筛选</strong>。钉住原来只有单条入口（逐条点开详情再点一次），找「哪些钉了」只能逐行扫。新增 <code>core/memory/MemoryPinBoard.kt</code>（零 Android）：筛选 keep / chip 是否提供 offers / 失效筛选值收敛 resolve / 选择集 prune / 全选 / 批量结果文案 note。记忆页列表模式长按进入多选（行内「已选/未选」、工具条 全选/钉住所选/取消钉住/退出），筛选 chip 只在有对应条目时出现、计数徽章跟过滤结果；切图谱/筛选/搜索/刷新清空选择。<code>MemoryStore.setPinnedBulk</code>：一次落盘、去重、同批共用时间戳、返回 changed/unchanged/missing；已钉着的不改 updatedAt（与单条幂等一致）；界面 Toast 说清改了/本来就那样/已不在。边界：多选仅列表模式；离开页面不保留选择；批量无撤销；失效条目不复活。判据：13 条 <code>MemoryPinBoardTest</code> + <code>MemoryPinnedTest</code> +5 + harness P-12…P-17（5 行为 + 6 读源码钉接线）+ 变异组 <code>mempin</code> 新增 MP12–MP19 全捕获；文本断言 1985 → 1993（新增 6 条 Android 接线断言，已登记）、单测 1464 → 1482（115 文件）、harness 基线 209 不变；§11.21.6 全部落地|<br />
 | 2026-12-15 | <strong>§11.20.5 未做项兑现：同一笔的部分撤回</strong>。清单原来只记「发生过」与「路线图」，用户照着做时一部分一部分回来（先退 150 还剩 50、三件退一件），再看仍是一条、分不清撤到哪。新增 <code>core/compensate/CompensationPartial.kt</code>（零 Android）：金额解析（最多两位小数，三位直接拒、不四舍五入；0/负数/乱填/超上限全拒）、从原文认总额（只认带元/块/¥/￥的数字，多个取最后）、登记 add / 全部撤完 settle / 清掉登记 reset / 进度与状态文案。<code>Note</code> 加 <code>doneCents/doneTimes/settledAt</code>（默认值，老文件按未处理）；<code>CompensationLedger</code> 加 <code>partial/settle/resetPartial</code>（定位 at+rule、找不到不造、各自落盘）；清单页每条加进度行与三个入口（记下追回金额弹窗 / 全部撤完确认 / 清掉登记确认），结清后隐藏登记按钮。口径：系统不判断撤没撤成（只记用户自己填的，文案写明「你自己记的」，结清后不说还剩）；超额拒绝并说最多还能记多少不截断；认不出总额不设上限也不除百分比；累计恰好等于总额自动结清、结清后不能加。边界：过期仍可登记；进度跟清单一起不进备份。判据：16 条 <code>CompensationPartialTest</code> + <code>CompensationLedgerTest</code> +4 + harness 新增 C-19…C-22（3 端到端 + 1 读源码）+ 变异组 <code>compensate</code> 新增 CM15–CM24 全捕获；文本断言 1993 → 2000（+7 已登记）、单测 1482 → 1502（116 文件）、harness 基线 209 不变 |<br />
-| 2026-12-15 | <strong>§11.21.7 未做项兑现：<code>shell_run</code> 的写目标识别</strong>。原来 shell_run 注册表里恒为写，停止摘要不看命令内容：<code>ls -la</code> 成功被说成「没有回头路」、<code>ls /nope</code> 报错被说成「停在半截」、<code>echo hi &gt; a.txt</code> 的落点藏在笼统一句里。<code>ShellCommandRules</code> 新增 <code>isReadOnlyCommand(command)</code>（与审批层同一把尺子：不弹窗 = 没改东西）与 <code>writeTargets(command)</code>（只认 <code>&gt;</code>/<code>&gt;&gt;</code>/<code>&gt;|</code> 重定向，排除引号/转义、<code>2&gt;&amp;1</code> fd 复制、<code>$</code>/通配符/<code>~</code> 等解析不了的目标）；<code>SafePoint.Act</code> 带 <code>command</code>，<code>StopNotice</code> 取出 shell_run 原文下传：只读按查看算且不出第二句，带重定向成功说「写到了 out.txt（没有备份，退不回来）」、报错说「写 out.txt 可能停在半截」；拿不到工具定义时不看命令（维持未知按写）。边界：git status 等需审批命令仍按写算；cp/mv/rm 写目标不解析、退回笼统说法；多目标去重保序。判据：15 条 <code>ShellWriteTargetTest</code> + <code>StopNoticeTest</code> +4 + safepoint harness 新增 4 项 + 变异组 <code>safepoint</code> 新增 SP7–SP12 全捕获；文本断言 2000 未增、单测 1502 → 1521（117 文件）、harness 基线 209 不变 |</p>
+| 2026-12-15 | <strong>§11.21.7 未做项兑现：<code>shell_run</code> 的写目标识别</strong>。原来 shell_run 注册表里恒为写，停止摘要不看命令内容：<code>ls -la</code> 成功被说成「没有回头路」、<code>ls /nope</code> 报错被说成「停在半截」、<code>echo hi &gt; a.txt</code> 的落点藏在笼统一句里。<code>ShellCommandRules</code> 新增 <code>isReadOnlyCommand(command)</code>（与审批层同一把尺子：不弹窗 = 没改东西）与 <code>writeTargets(command)</code>（只认 <code>&gt;</code>/<code>&gt;&gt;</code>/<code>&gt;|</code> 重定向，排除引号/转义、<code>2&gt;&amp;1</code> fd 复制、<code>$</code>/通配符/<code>~</code> 等解析不了的目标）；<code>SafePoint.Act</code> 带 <code>command</code>，<code>StopNotice</code> 取出 shell_run 原文下传：只读按查看算且不出第二句，带重定向成功说「写到了 out.txt（没有备份，退不回来）」、报错说「写 out.txt 可能停在半截」；拿不到工具定义时不看命令（维持未知按写）。边界：git status 等需审批命令仍按写算；cp/mv/rm 写目标不解析、退回笼统说法；多目标去重保序。判据：15 条 <code>ShellWriteTargetTest</code> + <code>StopNoticeTest</code> +4 + safepoint harness 新增 4 项 + 变异组 <code>safepoint</code> 新增 SP7–SP12 全捕获；文本断言 2000 未增、单测 1502 → 1521（117 文件）、harness 基线 209 不变 |<br />
+| 2026-12-15 | <strong>§11.17.7 第 1 条兑现：发送前打码——卡号与身份证号不再跟着文本出设备</strong>。读屏、OCR、粘贴内容、历史消息里的银行卡号/身份证号会随请求发往云端；新增 <code>core/agent/PiiMask.kt</code>（零 Android、幂等）+ <code>PiiMaskedClient</code> 包在 <code>ProviderManager.create</code> 外层，四套协议（OpenAI 兼容 / Claude / Gemini / 本地）共用一道出口，<code>chat</code>/<code>streamText</code>/<code>streamChat</code> 三个入口都过 <code>maskMessages</code>，只打码发送副本、本地历史与界面保留原文。口径：银行卡 16–19 位、支持连续与 4 位分组、首数字 2–6、Luhn 校验（不误伤订单号；贴中文边界也认）；身份证 17 位+数字/X 或 18 位纯数字且 6–14 位为合法出生日期（否则 18 位流水号不误伤）；消息列表里系统/用户/助手/工具内容与工具调用参数全部覆盖，图片原样。边界：只认 18 位大陆身份证与常见卡段；截图图片不做像素识别；本地历史存原文。判据：11 条 <code>PiiMaskTest</code> + 4 条 <code>PiiMaskedClientTest</code> + harness <code>run-pii-mask-verification.sh</code> 7 条（3 被测函数 + 4 真实 ProviderManager 接线）+ 变异组 <code>piimask</code> 6 条全捕获；文本断言 2000 未增、单测 1521 → 1536（119 文件）、harness 基线 209 → 210 |</p>
 <p class="foot">北辰 · Polaris · 这份文件由仓库内 markdown 生成，源文件：<code>北辰-产品决策总表.md</code></p>
 </div>
 </body>

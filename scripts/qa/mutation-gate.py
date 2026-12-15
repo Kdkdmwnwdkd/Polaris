@@ -796,6 +796,16 @@ GROUPS = {
     # 它守的是一条**错了不会报错、只会变慢**的规则：记忆段若混进 FROZEN/SESSION，
     # 每轮记忆一变整段前缀作废，端侧重新 prefill，日志里只有一条 INFO。把它编进
     # 门禁，才能在有人「顺手调一下段序」时立刻红。
+    # 发送前打码（§11.17.7 第 1 条）：纯函数 + 消息映射，只依赖契约与 PiiMask。
+    "piimask": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/PiiMaskTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.PiiMaskTest"],
+    },
     "prompt": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/PromptSegments.kt",
@@ -4987,6 +4997,61 @@ MUTATIONS = [
         "old": "    fun resetForTurn() {\n        states.clear()\n        unknownReplay.clear()\n    }",
         "new": "    fun resetForTurn() {\n        states.clear()\n    }",
         "expect": ["回合入口清空未知状态，不跨回合继承"],
+    },
+    # ---------------- 发送前打码（§11.17.7 第 1 条，2026-12-15） ----------------
+    {
+        # 漏遮 X 结尾的身份证：真实身份证有一成以 X 收尾，恰好是最该遮的那批。
+        "id": "PM1 漏遮 X 结尾的身份证号",
+        "group": "piimask",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+        "old": "                if (digits == 17 && (nextChar == 'X' || nextChar == 'x') &&",
+        "new": "                if (digits == 17 && nextChar == 'X' &&",
+        "expect": ["18 位身份证号被打码"],
+    },
+    {
+        # 18 位纯数字身份证不按形态判：110105199003071234 这类全数字身份证原样发给模型。
+        "id": "PM2 漏遮全数字身份证号",
+        "group": "piimask",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+        "old": "                if (onlyDigits && digits == 18 && digitBoundaryAfter && looksLikeId(raw)) {",
+        "new": "                if (false && onlyDigits && digits == 18 && digitBoundaryAfter && looksLikeId(raw)) {",
+        "expect": ["18 位身份证号被打码"],
+    },
+    {
+        # 不校 Luhn，16–19 位订单号全被当卡号遮掉，模型没法用单号。
+        "id": "PM3 卡号不校 Luhn 误伤订单号",
+        "group": "piimask",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+        "old": "                if (digitBoundaryAfter && digits in 16..19 && compact[0] in '2'..'6' && luhnOk(compact)) {",
+        "new": "                if (digitBoundaryAfter && digits in 16..19 && compact[0] in '2'..'6') {",
+        "expect": ["Luhn 不通过的 16 位数字不误伤"],
+    },
+    {
+        # 只认连号卡号：账单里常见的「6222 0212 3456 7894」漏遮。
+        "id": "PM4 带空格分组的卡号漏遮",
+        "group": "piimask",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+        "old": "                if (digitBoundaryAfter && digits in 16..19 && compact[0] in '2'..'6' && luhnOk(compact)) {",
+        "new": "                if (digitBoundaryAfter && onlyDigits && digits in 16..19 && compact[0] in '2'..'6' && luhnOk(compact)) {",
+        "expect": ["四位一组带空格或连字符的卡号也打码"],
+    },
+    {
+        # 要求数字前必须是空格：贴在中文后面的卡号（「卡号6222…」）漏遮。
+        "id": "PM5 紧邻中文的卡号漏遮",
+        "group": "piimask",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+        "old": "            if (isAsciiDigit(text[i]) && (i == 0 || !isAsciiAlnum(text[i - 1]))) {",
+        "new": "            if (isAsciiDigit(text[i]) && (i == 0 || text[i - 1] == ' ')) {",
+        "expect": ["四位一组带空格或连字符的卡号也打码"],
+    },
+    {
+        # maskMessages 漏了工具结果：屏幕文本里的卡号仍然发给模型。
+        "id": "PM6 工具结果漏打码",
+        "group": "piimask",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+        "old": "            is ToolMessage -> msg.copy(\n                content = mask(msg.content),\n                arguments = maskJson(msg.arguments)\n            )",
+        "new": "            is ToolMessage -> msg",
+        "expect": ["消息列表里所有文本字段都打码且图片不动"],
     },
 ]
 
