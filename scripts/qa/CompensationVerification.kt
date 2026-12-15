@@ -11,6 +11,7 @@ import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.core.agent.UiDangerWords
 import com.beichen.polaris.core.compensate.Compensation
 import com.beichen.polaris.core.compensate.CompensationLedger
+import com.beichen.polaris.core.compensate.CompensationPartial
 import java.io.File
 
 private var pass = 0
@@ -201,6 +202,69 @@ fun main() {
         val graph = read("app/src/main/java/com/beichen/polaris/AppGraph.kt")
         assertTrue("AppGraph 没登记 CompensationStore", graph.contains("name = \"CompensationStore\""))
         assertTrue("reset 没接上", graph.contains("CompensationStore.reset()"))
+    }
+
+    // -------------------------------------------------------- 部分撤回（§11.20.5）
+    check("C-19 部分撤回：登记后重开还在，进度写明还差多少、是谁记的") {
+        val d = tmpDir("c19")
+        CompensationStore.note(d, "转账给张三 200 元", now)
+        val note = CompensationStore.of(d).snapshot().first()
+        val out = CompensationStore.of(d).partial(note.at, note.rule, "150")
+        assertTrue(out.message, out.ok)
+        CompensationStore.reset()
+        val reopened = CompensationStore.of(d).snapshot().first()
+        assertEquals(15000L, reopened.doneCents)
+        val text = CompensationPartial.progressText(reopened)
+        assertTrue("要说还差 50：$text", text.contains("还差 50 元"))
+        assertTrue("要写明自己记的：$text", text.contains("你自己记的"))
+    }
+
+    check("C-20 超额登记被拒且不动账，重开后还是原来那个数") {
+        val d = tmpDir("c20")
+        CompensationStore.note(d, "转账给张三 200 元", now)
+        val note = CompensationStore.of(d).snapshot().first()
+        assertTrue("登记应成功", CompensationStore.of(d).partial(note.at, note.rule, "150").ok)
+        val over = CompensationStore.of(d).partial(note.at, note.rule, "80")
+        assertEquals(false, over.ok)
+        assertTrue("要说清最多还能记多少：${over.message}", over.message.contains("最多还能记 50 元"))
+        assertEquals(15000L, CompensationStore.of(d).snapshot().first().doneCents)
+    }
+
+    check("C-21 全部撤完改口不再催，清掉登记后恢复未处理") {
+        val d = tmpDir("c21")
+        CompensationStore.note(d, "转账给张三 200 元", now)
+        val note = CompensationStore.of(d).snapshot().first()
+        assertTrue("结清应成功", CompensationStore.of(d).settle(note.at, note.rule).ok)
+        val settled = CompensationStore.of(d).snapshot().first()
+        assertEquals(20000L, settled.doneCents)
+        val header = CompensationPartial.headerStatus(settled, now)
+        assertTrue("结清后应说已撤完：$header", header.contains("已撤完"))
+        assertTrue("结清后不许再催：$header", !header.contains("还剩"))
+        assertTrue("清掉登记应成功", CompensationStore.of(d).resetPartial(note.at, note.rule))
+        val reset = CompensationStore.of(d).snapshot().first()
+        assertEquals(0L, reset.doneCents)
+        assertEquals(0L, reset.settledAt)
+        assertEquals("转账给张三 200 元", reset.subject)
+    }
+
+    check("C-22 读源码：清单页接了三个入口与纯函数文案，结清后不再给登记按钮") {
+        val page = read("app/src/main/java/com/beichen/polaris/ui/CompensationScreen.kt")
+        val missing = listOf(
+            "ledger.partial(", "ledger.settle(", "ledger.resetPartial(",
+            "CompensationPartial.headerStatus(", "CompensationPartial.progressText(",
+            "if (stage != CompensationPartial.Stage.DONE)"
+        ).filterNot { page.contains(it) }
+        assertTrue("页面没接上的：$missing", missing.isEmpty())
+        val ledger = read("core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt")
+        val bodies = listOf(
+            "partial" to "settle",
+            "settle" to "resetPartial",
+            "resetPartial" to "snapshot"
+        )
+        bodies.forEach { (from, to) ->
+            val body = ledger.substringAfter("fun $from(").substringBefore("fun $to(")
+            assertTrue("$from 必须落盘", body.contains("persist()"))
+        }
     }
 
     dir.deleteRecursively()

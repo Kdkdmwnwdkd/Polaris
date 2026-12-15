@@ -298,3 +298,12 @@ text __TOTAL__ 1979
 #   MemoryPinBoardTest 13 条覆盖，这里只钉「界面真的接上了」。
 text scripts/qa/MemoryPinVerification.kt 8
 text __TOTAL__ 1993
+# 2026-12-15：1993 → 2000（§11.20.5 未做项：部分撤回）。
+#   CompensationVerification.kt 27 → 34（+7）：新增 C-19…C-21 是端到端行为断言
+#   （走真实临时目录与 CompensationStore：登记后重开还在 / 超额拒绝不动账 / 全部撤完
+#   改口与清掉登记恢复未处理）；C-22 读源码钉 Android 侧接线（CompensationScreen 三个
+#   入口与纯函数文案、结清后隐藏登记按钮、CompensationLedger 三个写方法必须 persist）。
+#   Compose 界面与源码接线编不进 kotlinc 门禁，与上一条登记同一理由；
+#   纯函数本身由 CompensationPartialTest 15 条 + CompensationLedgerTest +4 条覆盖。
+text scripts/qa/CompensationVerification.kt 34
+text __TOTAL__ 2000

@@ -285,14 +285,17 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
             "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+            "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
             "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
             "app/src/main/java/com/beichen/polaris/compensate/CompensationStore.kt",
             "core/src/test/java/com/beichen/polaris/core/compensate/CompensationTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/compensate/CompensationPartialTest.kt",
             "core/src/test/java/com/beichen/polaris/core/compensate/CompensationLedgerTest.kt",
             "app/src/test/java/com/beichen/polaris/compensate/CompensationStoreTest.kt",
         ],
         "classes": [
             "com.beichen.polaris.core.compensate.CompensationTest",
+            "com.beichen.polaris.core.compensate.CompensationPartialTest",
             "com.beichen.polaris.core.compensate.CompensationLedgerTest",
             "com.beichen.polaris.compensate.CompensationStoreTest",
         ],
@@ -4634,6 +4637,101 @@ MUTATIONS = [
         persist()""",
         "new": """        synchronized(lock) { notes.clear() }""",
         "expect": ["清空之后文件里也空"],
+    },
+    {
+        # 三位小数也被收下：用户填 1.999，账上变成 2.0899——悄悄改了他的数字。
+        "id": "CM15 三位小数被收下",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": """        if (!Regex(\"\"\"^\\d+(\\.\\d{1,2})?$\"\"\").matches(plain)) return null""",
+        "new": """        if (!Regex(\"\"\"^\\d+(\\.\\d{1,3})?$\"\"\").matches(plain)) return null""",
+        "expect": ["三位小数直接拒绝，不四舍五入"],
+    },
+    {
+        # 0 元也被当成一次追回：状态从「未处理」变「部分撤回」，看起来像有进展。
+        "id": "CM16 0 元也算进展",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": "        return if (cents in 1..MAX_CENTS) cents else null",
+        "new": "        return if (cents in 0..MAX_CENTS) cents else null",
+        "expect": ["0、负数、乱填、乱放逗号与超上限一律拒绝"],
+    },
+    {
+        # 超额被收下：总额 200 记成 230，用户以为退回来的比原价还多。
+        "id": "CM17 超额也收下",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": "        if (total > 0L && done + add > total) {",
+        "new": "        if (total > 0L && done + add > total * 2) {",
+        "expect": ["超额直接拒绝且不动账，提示最多还能记多少"],
+    },
+    {
+        # 恰好撤完不自动结清：卡片还挂着「还剩 23 小时」，催用户再撤一次。
+        "id": "CM18 撤满不自动结清",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": "        val settled = if (total > 0L && next == total) atNow else 0L",
+        "new": "        val settled = 0L",
+        "expect": ["累计恰好等于总额自动结清，之后不能再加"],
+    },
+    {
+        # 结清后还能加：账上「已撤完」与「又追回 1 元」同时成立，自己跟自己打架。
+        "id": "CM19 结清后还能继续加",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": """        if (note.settledAt > 0L) {
+            return Outcome(null, "这一笔已经标记全部撤回；记错了先点「清掉登记」再重记")
+        }""",
+        "new": "        if (false) {\n            return Outcome(null, \"\")\n        }",
+        "expect": ["累计恰好等于总额自动结清，之后不能再加"],
+    },
+    {
+        # 进度行抹掉「你自己记的」：读起来像系统核实过到账。
+        "id": "CM20 进度行不写是谁记的",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": '                "已记下追回 ${yuan(done)} 元 / 共 ${yuan(total)} 元，还差 ${yuan(total - done)} 元（${times}你自己记的）"',
+        "new": '                "已记下追回 ${yuan(done)} 元 / 共 ${yuan(total)} 元，还差 ${yuan(total - done)} 元（$times）"',
+        "expect": ["第一次登记进部分撤回，累计与还差都说清"],
+    },
+    {
+        # 认出没有货币标记的数字当总额：订单号 2026 被当成 2026 元，超额判断全错。
+        "id": "CM21 裸数字也被当金额",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": """    private val SUFFIX_AMOUNT = Regex(\"\"\"(?:^|[^0-9.,])(\\d[\\d,]*(?:\\.\\d{1,2})?)\\s*(?:元|块)\"\"\")""",
+        "new": """    private val SUFFIX_AMOUNT = Regex(\"\"\"(?:^|[^0-9.,])(\\d[\\d,]*(?:\\.\\d{1,2})?)\"\"\")""",
+        "expect": ["认不出总额就是未知，不拿订单号或日期当金额"],
+    },
+    {
+        # 清掉登记不清结清标记：用户以为归零了，卡片仍写着「已撤完」。
+        "id": "CM22 清掉登记漏掉结清标记",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": "        note.copy(doneCents = 0L, doneTimes = 0, settledAt = 0L)",
+        "new": "        note.copy(doneCents = 0L, doneTimes = 0)",
+        "expect": ["清掉登记把三样归零，原始动作字段不动"],
+    },
+    {
+        # 结清后状态句还说还剩：刚处理完的用户又被催去撤一次。
+        "id": "CM23 结清后仍说还剩",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
+        "old": """    fun headerStatus(note: Note, now: Long): String =
+        if (note.settledAt > 0L) "已撤完（你记的）"
+        else Compensation.statusText(Compensation.entryOf(note), now)""",
+        "new": """    fun headerStatus(note: Note, now: Long): String =
+        Compensation.statusText(Compensation.entryOf(note), now)""",
+        "expect": ["卡片状态句：已结清不再说还剩"],
+    },
+    {
+        # 清掉登记不落盘：重开之后又变回「已追回 150」。
+        "id": "CM24 清掉登记不落盘",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+        "old": "        if (swapped) persist()\n        return swapped",
+        "new": "        if (swapped) Unit\n        return swapped",
+        "expect": ["全部撤完与清掉登记都落盘"],
     },
     {
         # 只改文案不改键：弹窗写着「微信里的界面点击」，白名单里存的仍是全局组键——

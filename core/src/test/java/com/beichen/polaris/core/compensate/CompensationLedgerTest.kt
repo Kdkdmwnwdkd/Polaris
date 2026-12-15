@@ -120,6 +120,75 @@ class CompensationLedgerTest {
     }
 
     @Test
+    fun `部分撤回登记落盘，重开还在，原始记录不动`() {
+        val file = tmp()
+        val at = 1_700_000_000_000L
+        val ledger = CompensationLedger(file) { at }
+        ledger.record(listOf(entry("转账给张三 200 元", at)), at)
+
+        val out = ledger.partial(at, "transfer", "150", at + 60_000)
+        assertTrue(out.message, out.ok)
+
+        val reopened = CompensationLedger(file) { at + 60_000 }
+        val note = reopened.snapshot().first()
+        assertEquals(15000L, note.doneCents)
+        assertEquals(1, note.doneTimes)
+        assertEquals(0L, note.settledAt)
+        assertEquals("转账给张三 200 元", note.subject)
+        assertEquals(at, note.at)
+    }
+
+    @Test
+    fun `超额或填错的登记不落盘、不改进度`() {
+        val file = tmp()
+        val at = 1_700_000_000_000L
+        val ledger = CompensationLedger(file) { at }
+        ledger.record(listOf(entry("转账给张三 200 元", at)), at)
+        assertEquals(true, ledger.partial(at, "transfer", "150", at).ok)
+
+        assertEquals(false, ledger.partial(at, "transfer", "80", at + 1).ok)
+        assertEquals(false, ledger.partial(at, "transfer", "1.999", at + 2).ok)
+        assertEquals(15000L, CompensationLedger(file) { at }.snapshot().first().doneCents)
+    }
+
+    @Test
+    fun `全部撤完与清掉登记都落盘`() {
+        val file = tmp()
+        val at = 1_700_000_000_000L
+        val ledger = CompensationLedger(file) { at }
+        ledger.record(listOf(entry("转账给张三 200 元", at)), at)
+        ledger.partial(at, "transfer", "50", at + 10)
+        val settled = ledger.settle(at, "transfer", at + 20)
+        assertTrue(settled.ok)
+        val afterSettle = CompensationLedger(file) { at + 20 }.snapshot().first()
+        assertEquals(20000L, afterSettle.doneCents)
+        assertEquals(at + 20, afterSettle.settledAt)
+
+        assertTrue(ledger.resetPartial(at, "transfer"))
+        val afterReset = CompensationLedger(file) { at + 20 }.snapshot().first()
+        assertEquals(0L, afterReset.doneCents)
+        assertEquals(0, afterReset.doneTimes)
+        assertEquals(0L, afterReset.settledAt)
+        assertEquals("转账给张三 200 元", afterReset.subject)
+    }
+
+    @Test
+    fun `找不到那一笔时拒绝，不凭空造记录`() {
+        val file = tmp()
+        val at = 1_700_000_000_000L
+        val ledger = CompensationLedger(file) { at }
+        ledger.record(listOf(entry("转账给张三 200 元", at)), at)
+
+        val wrongRule = ledger.partial(at, "payment", "50", at)
+        assertFalse(wrongRule.ok)
+        assertTrue("要说清找不到：${wrongRule.message}", wrongRule.message.contains("找不到这一条"))
+        assertFalse(ledger.partial(at + 1, "transfer", "50", at).ok)
+        assertFalse(ledger.settle(at, "payment", at).ok)
+        assertFalse(ledger.resetPartial(at, "payment"))
+        assertEquals(1, ledger.size())
+    }
+
+    @Test
     fun `半截记录不会让整份账本丢掉——未知字段被忽略`() {
         val file = tmp()
         file.parentFile?.mkdirs()
@@ -133,5 +202,8 @@ class CompensationLedgerTest {
         val ledger = CompensationLedger(file) { at }
         assertEquals(1, ledger.size())
         assertFalse(ledger.snapshot().first().label.isBlank())
+        // 老文件没有进度字段：按未处理读，不是坏数据。
+        assertEquals(0L, ledger.snapshot().first().doneCents)
+        assertEquals(0L, ledger.snapshot().first().settledAt)
     }
 }

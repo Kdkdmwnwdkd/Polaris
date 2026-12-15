@@ -25,7 +25,13 @@ data class Note(
     val who: String,
     val at: Long,
     val deadlineAt: Long,
-    val hits: Int = 1
+    val hits: Int = 1,
+    /** 用户自己登记「已经追回多少」（分）。0 = 没登记过；见 [CompensationPartial]。 */
+    val doneCents: Long = 0,
+    /** 登记过几次（页面显示「分 N 次记的」）；0 = 没登记过。 */
+    val doneTimes: Int = 0,
+    /** 标记「全部撤回」的时刻；0 = 未结清。 */
+    val settledAt: Long = 0
 )
 
 /**
@@ -104,6 +110,61 @@ class CompensationLedger(
     fun clear() {
         synchronized(lock) { notes.clear() }
         persist()
+    }
+
+    /**
+     * 登记一笔「部分撤回」（§11.20.5）。
+     *
+     * 定位键是 `at + rule`：同一批里同一条会被合并（只留最早那次），`at` 在一次
+     * 合并后唯一；再加 `rule` 防止两条不同规则碰巧同毫秒。
+     * 找不到这一条（被清空 / 过了 48 小时 / 键不对）时拒绝，不凭空造一条。
+     */
+    fun partial(at: Long, rule: String, input: String, atNow: Long = now()): CompensationPartial.Outcome {
+        val cur = synchronized(lock) { notes.firstOrNull { it.at == at && it.rule == rule } }
+            ?: return CompensationPartial.Outcome(null, "找不到这一条（可能已被清空或过了 48 小时）")
+        val out = CompensationPartial.add(cur, input, atNow)
+        val next = out.note ?: return out
+        val swapped = synchronized(lock) {
+            val idx = notes.indexOfFirst { it.at == at && it.rule == rule }
+            if (idx < 0) false else {
+                notes[idx] = next
+                true
+            }
+        }
+        if (!swapped) return CompensationPartial.Outcome(null, "这一条已经不在了")
+        persist()
+        return out
+    }
+
+    /** 标记「全部撤完」。 */
+    fun settle(at: Long, rule: String, atNow: Long = now()): CompensationPartial.Outcome {
+        val cur = synchronized(lock) { notes.firstOrNull { it.at == at && it.rule == rule } }
+            ?: return CompensationPartial.Outcome(null, "找不到这一条（可能已被清空或过了 48 小时）")
+        val out = CompensationPartial.settle(cur, atNow)
+        val next = out.note ?: return out
+        val swapped = synchronized(lock) {
+            val idx = notes.indexOfFirst { it.at == at && it.rule == rule }
+            if (idx < 0) false else {
+                notes[idx] = next
+                true
+            }
+        }
+        if (!swapped) return CompensationPartial.Outcome(null, "这一条已经不在了")
+        persist()
+        return out
+    }
+
+    /** 清掉用户自己记的进度（原始动作记录不动）。返回是否找到了这一条。 */
+    fun resetPartial(at: Long, rule: String): Boolean {
+        val swapped = synchronized(lock) {
+            val idx = notes.indexOfFirst { it.at == at && it.rule == rule }
+            if (idx < 0) false else {
+                notes[idx] = CompensationPartial.reset(notes[idx])
+                true
+            }
+        }
+        if (swapped) persist()
+        return swapped
     }
 
     /**
