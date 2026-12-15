@@ -146,6 +146,8 @@ object AgentLoopFactory {
          * app 层注入 `PageStamp.fresh(...)`——与包名同源同新鲜度，换 App 即作废。
          */
         foregroundStamp: () -> String = { "" },
+        /** §11.21.4 ④：用户自定义语义依赖规则（审批卡以外的执行日志落点用）。 */
+        extraEffects: () -> List<com.beichen.polaris.core.effects.Effects.Rule> = { emptyList() },
     ): AgentLoop {
         // 事件闸门必须先于 loop 存在：RealAgentLoop 的 onEvent 是构造参数，
         // 而闸门要用「send 期间才存在的租约」做判断——所以闸门是共享的可变单元，
@@ -193,6 +195,7 @@ object AgentLoopFactory {
             foregroundPackage = foregroundPackage,
             foregroundPage = foregroundPage,
             foregroundStamp = foregroundStamp,
+            extraEffects = extraEffects,
         )
         return RuntimeBoundAgentLoop(delegate, runtime, gate, session, source)
     }

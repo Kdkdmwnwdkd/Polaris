@@ -664,6 +664,7 @@ private fun ScreenHost(
                     AppDest.MEMORY -> MemoryScreen(vm)
                     AppDest.PITS -> PitScreen()
                     AppDest.DONE_LIBRARY -> DoneLibraryScreen()
+                    AppDest.DEPENDENCY -> DependencyScreen()
                     AppDest.AUTO_BACKUP -> AutoBackupScreen()
                     AppDest.BOUNDARY -> CompensationScreen()
                     AppDest.PROMPTS -> PromptLibraryScreen(vm)

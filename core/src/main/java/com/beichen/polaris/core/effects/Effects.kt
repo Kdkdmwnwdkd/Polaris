@@ -41,6 +41,14 @@ package com.beichen.polaris.core.effects
  * 拿不到包名、脏包名就回退通用表；自家界面由调用方先过 `PitSite.withoutOwner`。
  * 核心模块互不依赖，包名形状校验与 `PitSite.isPackage` 同一口径（[appOf]）。
  *
+ * ## 为什么规则还能由用户自己加（2026-12-15，§11.21.4 未做项 ④）
+ *
+ * 内置表只收通用事实 + 两条能说清事实的 App 专属规则；「卸载微信 → 小程序登录态
+ * 没了」这类语义依赖系统里没有可查的事实，只能靠人写。用户写的规则走
+ * [DependencyRules]（校验 / 净化 / 转成 [Rule]），从 [of] 的 `extra` 传进来，
+ * **只补充不替换**内置规则。三处落点（审批卡 / 计划卡片 / 执行日志）同一份来源，
+ * 避免某一处报了、另一处不报。
+ *
  * 纯函数、零 Android。
  */
 object Effects {
@@ -236,10 +244,25 @@ object Effects {
      *   `Playbook.actionOf(args)`。
      * @param readOnly 只读调用没有外部效果——搜索框里打「退款」不该报「运费险用掉」。
      * @param pkg 当前前台包名（已抹掉自家）；空串 / 脏值回退通用规则。
+     * @param extra 用户自定义的规则（§11.21.4 ④，来自 [DependencyRules.toRules]）。
+     *   **只做补充，不替换内置规则**：用户写「卸载微信」是为了把「小程序登录态没了」
+     *   补进来，不是要把内置的「登录态失效、草稿丢失」顶掉。自定义规则之间仍按
+     *   「最具体优先」取（写了两条时长的赢）。
      * @return 命中项，按「最具体的规则优先」排列；没命中返回空表。
      */
-    fun of(action: String, readOnly: Boolean = false, pkg: String = ""): List<Hit> =
-        hitsOf(action, readOnly, pkg, RULES)
+    fun of(
+        action: String,
+        readOnly: Boolean = false,
+        pkg: String = "",
+        extra: List<Rule> = emptyList()
+    ): List<Hit> {
+        val base = hitsOf(action, readOnly, pkg, RULES)
+        if (extra.isEmpty()) return base
+        val custom = hitsOf(action, readOnly, pkg, extra)
+        if (custom.isEmpty()) return base
+        if (base.isEmpty()) return custom
+        return (base + custom).distinctBy { it.effect.what }
+    }
 
     /** 可注入规则表的内部入口：JVM 测试用它钉「两个 App 同名动作不共用一条规则」。 */
     internal fun hitsOf(

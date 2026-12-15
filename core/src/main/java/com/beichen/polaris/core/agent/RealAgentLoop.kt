@@ -273,7 +273,7 @@ class RealAgentLoop(
     private val foregroundPackage: () -> String = { "" },
     /** 坑图页面段（§11.21.2）：Activity 类名；空串 = 不拼。与包名同源同新鲜度。见 `PitPage`。 */
     private val foregroundPage: () -> String = { "" },
-    /** 坑图指纹段（§11.21.8）：这一屏的结构指纹；空串 = 不拼。见 `PageStamp`。 */ private val foregroundStamp: () -> String = { "" }
+    /** 坑图指纹段（§11.21.8）：这一屏的结构指纹；空串 = 不拼。见 `PageStamp`。 */ private val foregroundStamp: () -> String = { "" }, private val extraEffects: () -> List<com.beichen.polaris.core.effects.Effects.Rule> = { emptyList() } // §11.21.4 ④：执行日志后果预演，不参与判定
 ) : AgentLoop {
     /**
      * T04：失败熔断 + 调用指纹去重。
@@ -1160,7 +1160,7 @@ class RealAgentLoop(
             beforeEffect = { call -> turn?.toolDispatched(step, call.id) ?: true },
             // fullRegistry：区分「工具不存在」与「存在但分组未启用」；foreground*：坑图位置键（§11.21.2）
             fullRegistry = registry, foregroundPackage = foregroundPackage, foregroundPage = foregroundPage,
-            foregroundStamp = foregroundStamp,
+            foregroundStamp = foregroundStamp, extraEffects = extraEffects,
             turnRemainingMs = turnDeadlineMs?.let { d -> { (d - Monotonic.nowMs()).coerceAtLeast(0L) } }
         )
 

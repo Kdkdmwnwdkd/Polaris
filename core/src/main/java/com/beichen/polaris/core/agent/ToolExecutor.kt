@@ -299,7 +299,12 @@ class RegistryToolExecutor(
      * 由 app 层注入 `PageStamp.fresh(前台包名)`——与包名同源同新鲜度；
      * 拿不到（自绘界面、还没读屏、换了 App）返回空串，键退回 Activity/App 级。
      */
-    private val foregroundStamp: () -> String = { "" }
+    private val foregroundStamp: () -> String = { "" },
+    /**
+     * §11.21.4 ④：用户自定义语义依赖规则（「卸载微信 → 小程序登录态没了」）。
+     * 只影响执行日志里的后果预演一行，不参与任何判定；默认空表与改造前逐字节相同。
+     */
+    private val extraEffects: () -> List<Effects.Rule> = { emptyList() }
 ) : BatchToolExecutor {
 
     /** 基础契约入口：duplicateInBatch 缺省 false（单发调用无同批前驱）。 */
@@ -569,7 +574,7 @@ class RegistryToolExecutor(
         val hits = if (isCommand) {
             CommandEffects.of(commandOf(call.arguments), readOnly)
         } else {
-            Effects.of(Playbook.actionOf(call.arguments), readOnly, foregroundPackage())
+            Effects.of(Playbook.actionOf(call.arguments), readOnly, foregroundPackage(), extraEffects())
         }
         hits.takeIf { it.isNotEmpty() }
             ?.let {

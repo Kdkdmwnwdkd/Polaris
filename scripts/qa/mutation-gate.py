@@ -909,6 +909,18 @@ GROUPS = {
     #
     # 闭包比 composer 组大（ConversationStore 连带 AtomicJsonFile / 生命周期钩子 /
     # 写盘遥测），但都是一次性编译，跑起来仍是秒级。
+    # §11.21.4 ④：自定义语义依赖规则（用户人工表）。闭包是 Effects + DependencyRules +
+    # DependencyBook + AtomicJsonFile 与它的纯 JVM 测试；不碰 Android / Compose。
+    "deprules": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/DependencyRules.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/DependencyBook.kt",
+            "core/src/test/java/com/beichen/polaris/core/effects/DependencyRulesTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.effects.DependencyRulesTest"],
+    },
     "attachment": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
@@ -5188,6 +5200,79 @@ MUTATIONS = [
         "old": "                    synthetic = sel.synthetic,\n                    action = sel.action",
         "new": "                    synthetic = sel.synthetic,\n                    action = \"\"",
         "expect": ["切回会话逐轮重建也保住动作"],
+    },
+    # ---------------- 自定义语义依赖规则（§11.21.4 ④，2026-12-15） ----------------
+    {
+        # 自定义规则完全没生效：用户在设置页写了，审批卡上永远看不到。
+        "id": "DR1 of 忽略 extra（写了永远不响）",
+        "group": "deprules",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        val base = hitsOf(action, readOnly, pkg, RULES)\n        if (extra.isEmpty()) return base\n",
+        "new": "        val base = hitsOf(action, readOnly, pkg, RULES)\n        return base\n",
+        "expect": ["自定义规则补充内置规则而不是替换", "自定义规则单独命中没有内置规则的动作"],
+    },
+    {
+        # 补充变替换：用户写「卸载微信」后，内置的「登录态失效」等提示全消失。
+        "id": "DR2 自定义规则顶掉内置规则",
+        "group": "deprules",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+        "old": "        if (base.isEmpty()) return custom\n        return (base + custom).distinctBy { it.effect.what }",
+        "new": "        return custom",
+        "expect": ["自定义规则补充内置规则而不是替换"],
+    },
+    {
+        # 动作词 1 个字也放行：屏幕上到处命中，提示变噪音。
+        "id": "DR3 动作词最短长度校验失效",
+        "group": "deprules",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/DependencyRules.kt",
+        "old": "        if (key.length < MIN_ACTION_CHARS) {",
+        "new": "        if (false) {",
+        "expect": ["动作词太短或太长都被拒"],
+    },
+    {
+        # 不查重：同一动作写两条并存，界面上看着有两条、命中取最具体那条。
+        "id": "DR4 重复动作词不拦",
+        "group": "deprules",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/DependencyRules.kt",
+        "old": "        if (existing.any { keyOf(it.action) == key }) {",
+        "new": "        if (false) {",
+        "expect": ["重复动作词按归一后比较（大小写与空格）"],
+    },
+    {
+        # 删除按原文比而不是归一后比：带空格写的那条删不掉，界面确认了却还在。
+        "id": "DR5 删除不按归一后的键匹配",
+        "group": "deprules",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/DependencyRules.kt",
+        "old": "        return existing.filterNot { keyOf(it.action) == key }",
+        "new": "        return existing.filterNot { it.action == action }",
+        "expect": ["删除按归一后的动作词匹配"],
+    },
+    {
+        # 后果解析连逗号也拆：「优惠券不退，积分扣回」被拆成两条半句。
+        "id": "DR6 解析后果把逗号也拆了",
+        "group": "deprules",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/DependencyRules.kt",
+        "old": "        raw.split('\\n', '、')",
+        "new": "        raw.split('\\n', '、', ',', '，')",
+        "expect": ["解析后果：换行与顿号都拆，逗号不拆"],
+    },
+    {
+        # 合并时包里覆盖本机：用户在这台手机写的规则被旧备份顶掉。
+        "id": "DR7 合并让备份覆盖本机规则",
+        "group": "deprules",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/DependencyRules.kt",
+        "old": "        val keys = local.map { keyOf(it.action) }.toSet()\n        return sanitize(local + incoming.filter { keyOf(it.action) !in keys })",
+        "new": "        val keys = incoming.map { keyOf(it.action) }.toSet()\n        return sanitize(incoming + local.filter { keyOf(it.action) !in keys })",
+        "expect": ["合并时保留本机动作词并补进包里新条目"],
+    },
+    {
+        # 加完没落盘：当场看有这条，重开 App 就没了。
+        "id": "DR8 新增规则没有落盘",
+        "group": "deprules",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/DependencyBook.kt",
+        "old": "            is DependencyRules.AddResult.Ok -> {\n                rules = r.rules\n                persist()\n                r\n            }",
+        "new": "            is DependencyRules.AddResult.Ok -> {\n                rules = r.rules\n                r\n            }",
+        "expect": ["落盘后重开还在，被拒的不写盘"],
     },
 ]
 

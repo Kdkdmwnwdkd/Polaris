@@ -51,6 +51,11 @@ object BackupArchive {
      * 恢复时是**合并**不是覆盖，理由见 [BackupManifest.criteriaCount]。
      */
     internal const val ENTRY_CRITERIA = "criteria.json"
+    /**
+     * §11.21.4 ④：自定义语义依赖规则（「卸载微信 → 小程序登录态没了」）。
+     * 老备份件没有该成员；恢复时是**合并**不是覆盖（本机动作词优先）。
+     */
+    internal const val ENTRY_DEPENDENCIES = "dependencies.json"
 
     /** 解压累计上限（zip 炸弹防护）。 */
     private const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
@@ -81,7 +86,9 @@ object BackupArchive {
             /** §11.21.8 ①：偏好快照（null = 老备份件没带，恢复时一项不动）。 */
             val preferencesJson: String? = null,
             /** §11.21.8 ①：判据库快照（null = 老备份件没带，恢复时不动现有记录）。 */
-            val criteriaJson: String? = null
+            val criteriaJson: String? = null,
+            /** §11.21.4 ④：自定义语义依赖规则（null = 老备份件没带，恢复时不动现有记录）。 */
+            val dependenciesJson: String? = null
         ) : ReadResult()
 
         /** 拒收：不是 ZIP / 缺 manifest / manifest 解析失败 / 版本不认识 / 条数不一致。 */
@@ -101,7 +108,8 @@ object BackupArchive {
         keyPoolJson: String? = null,
         pitsJson: String? = null,
         preferencesJson: String? = null,
-        criteriaJson: String? = null
+        criteriaJson: String? = null,
+        dependenciesJson: String? = null
     ): ByteArray {
         val bos = ByteArrayOutputStream()
         ZipOutputStream(bos).use { zip ->
@@ -114,6 +122,7 @@ object BackupArchive {
             if (pitsJson != null) zip.putText(ENTRY_PITS, pitsJson)
             if (preferencesJson != null) zip.putText(ENTRY_PREFERENCES, preferencesJson)
             if (criteriaJson != null) zip.putText(ENTRY_CRITERIA, criteriaJson)
+            if (dependenciesJson != null) zip.putText(ENTRY_DEPENDENCIES, dependenciesJson)
         }
         return bos.toByteArray()
     }
@@ -205,9 +214,21 @@ object BackupArchive {
                 return ReadResult.Invalid("完成判据条数与清单不符（清单 ${manifest.criteriaCount}，实际 $noteCount）")
             }
         }
+        // §11.21.4 ④：自定义语义依赖规则与判据库同一套契约——声明带了就必须有该成员且条数相符。
+        val dependenciesJson = texts[ENTRY_DEPENDENCIES]
+        if (manifest.hasDependencies) {
+            if (dependenciesJson == null) return ReadResult.Invalid("缺少动作后果规则")
+            val ruleCount = runCatching { json.parseToJsonElement(dependenciesJson).jsonArrayCount() }.getOrNull()
+            if (ruleCount == null) {
+                return ReadResult.Invalid("动作后果规则不是合法 JSON 数组")
+            }
+            if (ruleCount != manifest.dependencyCount) {
+                return ReadResult.Invalid("动作后果规则条数与清单不符（清单 ${manifest.dependencyCount}，实际 $ruleCount）")
+            }
+        }
         return ReadResult.Ok(
             manifest, conversationsJson, memoriesJson, texts[ENTRY_CONFIG], promptsJson,
-            texts[ENTRY_KEYPOOL], pitsJson, preferencesJson, criteriaJson
+            texts[ENTRY_KEYPOOL], pitsJson, preferencesJson, criteriaJson, dependenciesJson
         )
     }
 
@@ -240,7 +261,8 @@ object BackupArchive {
         ENTRY_KEYPOOL,
         ENTRY_PITS,
         ENTRY_PREFERENCES,
-        ENTRY_CRITERIA
+        ENTRY_CRITERIA,
+        ENTRY_DEPENDENCIES
     )
 
     private fun ZipOutputStream.putText(name: String, text: String) {

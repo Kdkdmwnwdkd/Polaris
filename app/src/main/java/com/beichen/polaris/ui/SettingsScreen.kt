@@ -45,6 +45,7 @@ import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -690,6 +691,14 @@ fun SettingsScreen(
                     title = "做完的样子",
                     description = "它学到的这类事做完长什么样",
                     onClick = { onNavigate(AppDest.DONE_LIBRARY) }
+                )
+                // 动作后果（§11.21.4 ④）：与「踩过的坑 / 做完的样子」成对——那两个是它学到的，
+                // 这一条是「系统查不到、只能你告诉它」的语义依赖，用户自己写自己删。
+                AkListItem(
+                    icon = Icons.Outlined.WarningAmber,
+                    title = "动作后果",
+                    description = "自己写「这个动作还会顺带影响什么」",
+                    onClick = { onNavigate(AppDest.DEPENDENCY) }
                 )
                 // 出了边界的事（§11.20.5）：与「踩过的坑」同一组——都是「发生过什么」，
                 // 差别是这里记的动作**撤不回来**，所以每一条都带补救路子。

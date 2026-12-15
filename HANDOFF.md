@@ -1781,7 +1781,31 @@ harness 基线 209 → 210。
 `attachment` 新增 UA1–UA3 全捕获；文本断言 2024 未增、单测 1546 → 1557（122 文件）、
 harness 基线 212 → 213。
 
-**仍未做**：§11.21.4 ④ 语义依赖仍是人工表；§11.21.5 ① 两档报价等策略层。真机验证看真机矩阵 AS 组。
+**2026-12-15 第四十六轮**：§11.21.4 最后一格——自定义语义依赖规则表（系统查不到的事让用户自己写）。
+
+原条目说「语义依赖仍是人工表」，这个判断没变：像「卸载微信 → 小程序登录态没了」既观测不到、
+也查不到，只能是人工表。但原来这张表只写了内置那几家，用户遇到没登记的动作审批卡只能沉默。
+本轮把表交给用户：
+
+| 内容 | 判据 |
+|---|---|
+| `core/effects/DependencyRules.kt` | 校验（动作词 2–12 字、后果 1–40 字、最多 20 条、重复按归一后拦）、解析（换行与顿号拆，逗号不拆）、转 `Effects.Rule`（统一信息页排除词：说明/记录/详情/教程…）、合并（本机动作词优先）、净化 |
+| `core/effects/DependencyBook.kt` | 原子落盘 + `.bak` 回退；主文件损坏不当空表；被拒不写盘 |
+| `Effects.of(..., extra)` | 自定义规则**补充**内置表而非替换（同条后果按文案去重）；内置永不被覆盖 |
+| `ApprovalPreview` → `ApprovalDangerStep` → `ChatViewModel` | 审批卡正文带上自定义后果 |
+| `PlanTool` / `ToolExecutor` ← `RealAgentLoop` ← `AgentLoopFactory` ← `ChatViewModel` | 计划卡片与执行日志全链路透传同一个单例 |
+| `DependencyScreen` + `AppDest.DEPENDENCY` + 设置页入口 | 「动作后果」页：新增 / 删除 / 列表 / 确认弹窗 |
+| 备份成员 `dependencies.json` | 导出带上；恢复**合并**（本机优先），清单新增 `hasDependencies/dependencyCount`；`AppGraph` 登记 `DependencyStore`（41 条） |
+
+边界：规则只有「动作文案命中 → 后果文案」，无条件/例外/包名限定（要按 App 区分仍靠内置表）；
+不改变任何审批判定；只读不查；`ui_batch` 与计划卡片同样读这张表。
+
+判据：23 条 `DependencyRulesTest` + 5 条 `BackupDependencyTest` + `ApprovalPreviewTest` +2 +
+harness `run-dependency-rules-verification.sh` 15 条（10 行为 + 5 读源码钉接线）+ 变异组
+`deprules` DR1–DR8 全捕获；文本断言 2024 未增、单测 1557 → 1585（124 文件）、
+harness 基线 213 → 214。
+
+**仍未做**：§11.21.5 ① 两档报价等策略层。真机验证看真机矩阵 AT 组。
 
 
 ## 1. 上手三条命令

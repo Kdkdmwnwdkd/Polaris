@@ -94,10 +94,13 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 # 2026-12-14：37 → 38 → 39 → 40。新增 AutoBackupStore（自动备份策略与结果）、PageStamp（结构指纹缓存）、
 #   CompensationStore（出了设备边界的事的账本，写点有两个：点屏那一刻、清单页清空）。
 #   前者决定「什么时候写备份」，后者决定「同一个 App 的哪一屏」——两者都有跨用例残留。
+# 2026-12-15：40 → 41。新增 DependencyStore（自定义语义依赖表单例）——设置页写、
+#   审批卡/计划卡片/执行日志读、备份恢复合并，与 PitStore 同一条：两个实例时删了会被
+#   旧表整份写回（删了没用，且不报错）。
 # 2026-12-14：37 → 38。新增 AutoBackupStore（自动备份策略与结果）——
 # 它按 filesDir 缓存一份状态，与 PitStore / DoneLibraryStore 同一条：
 # 「上次成功时间」若有两个实例各持一份，界面与写入方各说各话。
-check("A1 清单条数为 40", len(entries) == 40, f"实际 {len(entries)}")
+check("A1 清单条数为 41", len(entries) == 41, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

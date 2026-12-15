@@ -17,6 +17,8 @@ import kotlinx.serialization.Serializable
  *    导出侧就已被剔除，见 `PitPortability`）
  *  - preferences.json   —— 偏好（§11.21.8 未做项 ①：计划模式 / 完成提醒 / 自动续跑 /
  *    审批档位；**只含与设备无关的取向**，背景图与 SSH 属于本机设置，见 `PreferencePortability`）
+ *  - dependencies.json  —— 动作后果的自定义规则（§11.21.4 ④；用户自己写的语义依赖，
+ *    恢复时**合并**：本机已有的动作词保留，包里多出来的补进来）
  *
  * 设计取舍：
  *  - **恢复走公开 API**（ConfigStore.restoreFrom / ConversationStore.replaceAll /
@@ -77,7 +79,14 @@ data class BackupManifest(
      */
     val criteriaCount: Int = 0,
     /** 是否携带判据库（false = 老备份件）。 */
-    val hasCriteria: Boolean = false
+    val hasCriteria: Boolean = false,
+    /**
+     * 自定义语义依赖规则条数（§11.21.4 ④）。默认 0 = 老备份件没带；
+     * 恢复时**合并**而不是覆盖（同坑图 / 判据库：两台机器各自写的表是各自的经验）。
+     */
+    val dependencyCount: Int = 0,
+    /** 是否携带自定义语义依赖规则（false = 老备份件）。 */
+    val hasDependencies: Boolean = false
 )
 
 /**

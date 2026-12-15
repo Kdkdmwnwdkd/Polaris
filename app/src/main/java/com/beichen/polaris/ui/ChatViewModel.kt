@@ -27,6 +27,7 @@ import com.beichen.polaris.core.runtime.RunSource
 import com.beichen.polaris.core.runtime.RuntimeSessions
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.compensate.CompensationStore
+import com.beichen.polaris.effects.DependencyStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.automation.PageStamp
@@ -1396,7 +1397,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             return@withLock null
         }
         val deferred = CompletableDeferred<Boolean>()
-        val preview = ApprovalDangerStep.preview(dangerWord, toolName, args, fgPkg)
+        // §11.21.4 ④：用户自己写的语义依赖规则算一次，审批卡预览用（只补充内置规则）。
+        val customEffects = DependencyStore.effectsOf(app.filesDir)
+        val preview = ApprovalDangerStep.preview(dangerWord, toolName, args, fgPkg, customEffects)
         // §11.21.4 ①：卸载前查系统角色（默认输入法/桌面/无障碍）——这三样卸完用户可能救不回来。
         val roles = if (toolName == "app_uninstall") {
             args["package"]?.primOrNull()?.contentOrNull?.let { SystemRoleProbe.warningFor(app, it) }.orEmpty()
@@ -1570,6 +1573,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         foregroundPackage = { PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName) },
         foregroundPage = { DeviceContextStore.foregroundClassFresh() },
         foregroundStamp = { PageStamp.fresh(PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)) },
+        // §11.21.4 ④：执行日志的后果预演带上用户自定义语义依赖规则（与审批卡同源）。
+        extraEffects = { DependencyStore.effectsOf(app.filesDir) },
         // L9：每轮运行都把当前记忆摘要注入系统提示
         memoryProvider = { memoryStore.summaryForPrompt(12, 1200) },
         // Hotfix2：工具调用过程实时上屏（执行中卡 → 终态卡），

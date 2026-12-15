@@ -55,6 +55,11 @@ class PlanTool(
      */
     private val foregroundPackage: () -> String = { "" },
     /**
+     * §11.21.4 ④：用户自定义语义依赖规则（「卸载微信 → 小程序登录态没了」）。
+     * 与审批卡、执行日志同源；只补充内置规则，不替换。
+     */
+    private val extraEffects: () -> List<Effects.Rule> = { emptyList() },
+    /**
      * 「上次做这类事，做完时是这样的」（§11.21.8 ① 的跨设备那一半）。
      *
      * 参数是 `summary + steps` 的原文：由判据库自己判任务类，这里不判断——
@@ -173,7 +178,9 @@ class PlanTool(
         // 没标「」的步骤不查：没有明确界面目标，后果无从谈起；宁可漏，不可把解释报成动作。
         val pkg = foregroundPackage()
         val lines = result.cardLines().mapIndexed { i, line ->
-            val note = result.steps.getOrNull(i)?.anchor?.let { Effects.note(Effects.of(it, pkg = pkg)) }
+            val note = result.steps.getOrNull(i)?.anchor?.let {
+                Effects.note(Effects.of(it, pkg = pkg, extra = extraEffects()))
+            }
             if (note == null) line else "$line　$note"
         }
         val decision = broker.propose(

@@ -35,6 +35,7 @@ import com.beichen.polaris.core.terminal.TerminalSessionPool
 import com.beichen.polaris.core.undo.WriteTicket
 import com.beichen.polaris.core.workspace.FileBackupStore
 import com.beichen.polaris.core.workspace.WorkspaceStore
+import com.beichen.polaris.effects.DependencyStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.memory.MemoryForgetTool
 import com.beichen.polaris.memory.MemoryListTool
@@ -244,7 +245,9 @@ object ToolAssembler {
                 // §11.21.4 ②：后果预演按当前 App 选规则；拿不到（对话页前台是自家）→ 通用。
                 foregroundPackage = {
                     PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), deps.app.packageName)
-                }
+                },
+                // §11.21.4 ④：用户自己写的语义依赖规则，与审批卡、执行日志同源。
+                extraEffects = { DependencyStore.effectsOf(deps.app.filesDir) }
             )
         )
         register(TodoWriteTool(deps.todoStore) { deps.activeConversationId() })

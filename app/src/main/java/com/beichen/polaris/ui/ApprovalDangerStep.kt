@@ -5,6 +5,7 @@ import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.agent.ApprovalPreview
 import com.beichen.polaris.core.agent.ApprovalTier
 import com.beichen.polaris.core.agent.UiDangerWords
+import com.beichen.polaris.core.effects.Effects
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -113,8 +114,15 @@ object ApprovalDangerStep {
      * 高危时把命中的词放在最前面：用户看到一对坐标根本不知道自己批准的是什么，
      * 先给理由、再给参数。参数部分仍走 [ApprovalPreview.of]，与判定输入同源。
      */
-    fun preview(dangerWord: String?, toolName: String, args: JsonObject, pkg: String = ""): String {
-        val body = ApprovalPreview.of(toolName, args, pkg = pkg)
+    fun preview(
+        dangerWord: String?,
+        toolName: String,
+        args: JsonObject,
+        pkg: String = "",
+        /** §11.21.4 ④：用户自定义语义依赖规则（由调用方从 `DependencyStore` 读出）。 */
+        extraRules: List<Effects.Rule> = emptyList()
+    ): String {
+        val body = ApprovalPreview.of(toolName, args, pkg = pkg, extraRules = extraRules)
         return when (dangerWord) {
             null -> body
             BLIND -> "⚠ 读不到屏幕内容，无法判断这一步是不是转账或付款——按高危处理\n$body"

@@ -127,7 +127,9 @@ object AutoBackup {
         prompts: Int,
         pits: Int,
         criteria: Int,
-    ): String = "$conversations:$newestUpdateSum:$memories:$prompts:$pits:$criteria"
+        /** §11.21.4 ④：自定义语义依赖规则条数（默认 0 让旧调用逐字不变）。 */
+        dependencies: Int = 0,
+    ): String = "$conversations:$newestUpdateSum:$memories:$prompts:$pits:$criteria:$dependencies"
 
     /**
      * 这一次要不要写。

@@ -18,6 +18,7 @@ import com.beichen.polaris.pet.PetConversation
 import com.beichen.polaris.pet.PetState
 import com.beichen.polaris.backup.AutoBackupStore
 import com.beichen.polaris.compensate.CompensationStore
+import com.beichen.polaris.effects.DependencyStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
@@ -359,6 +360,16 @@ object AppGraph {
                     "缓存按 filesDir 存一份，写回走 AtomicJsonFile——" +
                     "「上次成功时间」被写坏会让界面说三个月前，而实际刚备份过",
                 reset = { AutoBackupStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "DependencyStore",
+                packageName = "com.beichen.polaris.effects",
+                link = "自定义语义依赖规则（设置页写、审批卡/计划卡片/执行日志读、备份恢复合并）。" +
+                    "与 PitStore 同一条：整表读入 + 整表写回，两个实例时用户删了一条，" +
+                    "下一次写会把旧表整份写回——删了没用，且不报错",
+                reset = { DependencyStore.reset() }
             )
         )
         add(

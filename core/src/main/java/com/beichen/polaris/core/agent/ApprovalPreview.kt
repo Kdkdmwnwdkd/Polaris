@@ -74,7 +74,14 @@ object ApprovalPreview {
      * 「允许」——那这次审批等于没有。所以对它单独生成人话摘要，其余工具走原路径，
      * **逐字节不变**（批处理之外的行为零改动）。
      */
-    fun of(toolName: String, args: JsonObject, limit: Int = DEFAULT_LIMIT, pkg: String = ""): String {
+    fun of(
+        toolName: String,
+        args: JsonObject,
+        limit: Int = DEFAULT_LIMIT,
+        pkg: String = "",
+        /** §11.21.4 ④：用户自定义语义依赖规则（只补充、不替换内置规则）。 */
+        extraRules: List<Effects.Rule> = emptyList()
+    ): String {
         val human = if (toolName == BATCH_TOOL) batchSummary(args) else simpleSummary(toolName, args)
         val base = human ?: args.toString()
         // §11.21.4：审批卡是「点之前」最后一处能跟用户说话的地方。
@@ -92,7 +99,8 @@ object ApprovalPreview {
         } else {
             // §11.21.4 ②：带上当前前台包名——同 id 的 App 专属规则会顶掉通用那条。
             // 空串 / 脏值自动回退通用表（例如审批时已经离开目标 App）。
-            Effects.note(Effects.of(actionText(toolName, args), pkg = pkg))
+            // §11.21.4 ④：再补上用户自己写的语义依赖规则（只追加，不顶掉内置）。
+            Effects.note(Effects.of(actionText(toolName, args), pkg = pkg, extra = extraRules))
         }
         return of(if (note == null) base else "$base\n$note", limit)
     }

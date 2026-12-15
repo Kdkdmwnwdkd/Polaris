@@ -172,7 +172,7 @@ fi
 # 断言却因为找不到那行字而变红。它守的应该是「预览带工具名」，不是「这行写在哪个文件」。
 VM=app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt
 DANGER=app/src/main/java/com/beichen/polaris/ui/ApprovalDangerStep.kt
-if grep -q 'ApprovalDangerStep.preview' "$VM" && grep -q 'ApprovalPreview.of(toolName, args, pkg = pkg)' "$DANGER"; then
+if grep -q 'ApprovalDangerStep.preview' "$VM" && grep -q 'ApprovalPreview.of(toolName, args, pkg = pkg, extraRules = extraRules)' "$DANGER"; then
   good "[G1] 审批预览按工具名分派（ui_batch 走人话摘要）"
 else
   bad "[G1] 审批预览退化成 ApprovalPreview.of(args.toString())，批处理卡片会显示一坨 JSON"

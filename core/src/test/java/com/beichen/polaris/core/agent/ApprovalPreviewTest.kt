@@ -1,5 +1,7 @@
 package com.beichen.polaris.core.agent
 
+import com.beichen.polaris.core.effects.DependencyRule
+import com.beichen.polaris.core.effects.DependencyRules
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -207,5 +209,25 @@ class ApprovalPreviewTest {
         val text = ApprovalPreview.of("shell_run", args)
         assertTrue("覆盖要报：$text", text.contains("执行后会："))
         assertTrue("不许说会读取：$text", !text.contains("会读取"))
+    }
+
+    // ---- 用户自定义语义依赖规则（§11.21.4 未做项 ④） -------------------------
+
+    @Test
+    fun `审批卡带上用户自定义的语义依赖`() {
+        val args = obj("""{"text":"卸载微信"}""")
+        val extra = DependencyRules.toRules(listOf(DependencyRule("卸载微信", listOf("小程序登录态没了"))))
+        val text = ApprovalPreview.of("ui_tap", args, extraRules = extra)
+        assertTrue("内置提示还在：$text", text.contains("登录态失效"))
+        assertTrue("自定义后果要补进来：$text", text.contains("小程序登录态没了"))
+    }
+
+    @Test
+    fun `没有自定义规则时审批卡逐字不变`() {
+        val args = obj("""{"text":"申请退款"}""")
+        assertEquals(
+            ApprovalPreview.of("ui_tap", args),
+            ApprovalPreview.of("ui_tap", args, extraRules = emptyList())
+        )
     }
 }

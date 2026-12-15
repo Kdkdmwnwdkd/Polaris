@@ -18,6 +18,8 @@ import com.beichen.polaris.core.PromptStore
 import com.beichen.polaris.core.llm.KeyPoolStore
 import com.beichen.polaris.backup.AutoBackupSource
 import com.beichen.polaris.core.agent.DoneNote
+import com.beichen.polaris.core.effects.DependencyRule
+import com.beichen.polaris.effects.DependencyStore
 import com.beichen.polaris.core.backup.AutoBackup
 import com.beichen.polaris.core.pit.Pit
 import com.beichen.polaris.core.pit.PitPortability
@@ -110,6 +112,7 @@ internal class BackupUseCase(
                 prompts = prompts.list().size,
                 pits = PitStore.of(app.filesDir).snapshot().size,
                 criteria = DoneLibraryStore.of(app.filesDir).snapshot().size,
+                dependencies = DependencyStore.of(app.filesDir).rules().size,
             )
         }
     }
@@ -182,6 +185,9 @@ internal class BackupUseCase(
         // §11.21.8 ①：判据库跟着走。它存的是一句句「做完的样子」，没有坐标、
         // 没有路径，跨设备天然成立；入库前已经抹掉订单号一类的变量（见 DoneLibrary）。
         val doneNotes = DoneLibraryStore.of(app.filesDir).snapshot()
+        // §11.21.4 ④：用户自己写的语义依赖规则跟着走（没有坐标、没有路径，跨设备成立；
+        // 恢复侧是合并，不是覆盖——理由见 DependencyRules.merge）。
+        val depRules = DependencyStore.of(app.filesDir).rules()
         val prefs = PreferencePortability.Carried(
             planMode = config.isPlanModeEnabled(),
             completionNotify = config.isCompletionNotifyEnabled(),
@@ -204,7 +210,10 @@ internal class BackupUseCase(
             hasPreferences = true,
             // §11.21.8 ①：判据库（恢复侧是合并，不是覆盖）
             criteriaCount = doneNotes.size,
-            hasCriteria = true
+            hasCriteria = true,
+            // §11.21.4 ④：动作后果的自定义规则（恢复侧是合并）
+            dependencyCount = depRules.size,
+            hasDependencies = true
         )
         val bytes = BackupArchive.create(
             manifest,
@@ -219,7 +228,9 @@ internal class BackupUseCase(
             // §11.21.8 ①：偏好（逐项恢复，包里没记的项不动）
             json.encodeToString(prefs),
             // §11.21.8 ①：判据库（合并：同任务类次数相加，判据跟新的一边）
-            json.encodeToString(doneNotes)
+            json.encodeToString(doneNotes),
+            // §11.21.4 ④：动作后果的自定义规则（恢复侧合并：本机动作词优先）
+            json.encodeToString(depRules)
         )
         val receipt = "已导出 ${convs.size} 个会话、${mems.size} 条记忆、${promptItems.size} 条提示词" +
             // 一条坑都没有时不提这一项：新装用户看到「0 条踩坑记录」只会以为出了错。
@@ -234,6 +245,8 @@ internal class BackupUseCase(
             // 变成「本来就不带」。反面教材是 W-47 之前那句与实现相反的文案。
             // §11.21.8 ①：一条判据都没有时不提这一项（与坑图同一条：0 条看着像出错）。
             (if (doneNotes.isNotEmpty()) "、${doneNotes.size} 类任务的判据" else "") +
+            // §11.21.4 ④：一条自定义规则都没有时不提（与坑图 / 判据库同一条：0 条像出错）。
+            (if (depRules.isNotEmpty()) "、${depRules.size} 条自定义动作后果" else "") +
             "（API Key 不随备份导出，恢复后需重新填写；${PreferencePortability.EXCLUDED_NOTE}）"
         return Composed(bytes, receipt)
     }
@@ -340,6 +353,17 @@ internal class BackupUseCase(
                                 prefNote = r.note()
                             }
                         }
+                        // §11.21.4 ④：自定义动作后果**合并**（本机已有的动作词保留，包里多出来的补进来）。
+                        read.dependenciesJson?.let { depText ->
+                            runCatching { json.decodeFromString<List<DependencyRule>>(depText) }
+                                .getOrNull()?.let { incoming ->
+                                    val added = DependencyStore.of(app.filesDir).mergeAll(incoming)
+                                    AgentLogger.i(
+                                        "Backup",
+                                        "动作后果规则合并：新增 $added / 库里现在 ${DependencyStore.of(app.filesDir).rules().size} 条"
+                                    )
+                                }
+                        }
                         // UI 重载（StateFlow.value 可跨线程设；loadConversation 内部同步）
                         onRestored(prompts.list())
                         "已恢复 ${convs.size} 个会话、${mems.size} 条记忆" +
@@ -351,6 +375,9 @@ internal class BackupUseCase(
                             // 「已合并」同样不能省：用户以为覆盖，看到本机原有的记录还在会当成没生效。
                             (if (read.manifest.hasCriteria && read.manifest.criteriaCount > 0)
                                 "、${read.manifest.criteriaCount} 类任务的判据（已合并）" else "") +
+                            // §11.21.4 ④：「已合并」同样不能省（本机原有规则还在，用户看到数不对会以为没生效）。
+                            (if (read.manifest.hasDependencies && read.manifest.dependencyCount > 0)
+                                "、${read.manifest.dependencyCount} 条动作后果（已合并）" else "") +
                             // §11.21.8 ①：「没做什么、为什么」也要说——少这一句，用户在新机上
                             // 看到档位没变，会以为恢复失败。
                             (if (prefNote != null) "、$prefNote" else "")

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.ui.graphics.vector.ImageVector
 
 /**
@@ -95,6 +96,13 @@ enum class AppDest(
      */
     BOUNDARY("boundary", "出了边界的事", "出了边界的事", Icons.Outlined.ReceiptLong),
     PROMPTS("prompts", "提示词库", "提示词库", Icons.Outlined.AutoAwesome),
+    /**
+     * 动作后果（§11.21.4 ④）：用户自己写的语义依赖表。
+     *
+     * 与坑图、判据库同一条：不进抽屉。它不是工作页，而是「我知道这动作会顺带影响
+     * 什么，系统查不到，得我自己告诉它」时才来写一笔的地方。
+     */
+    DEPENDENCY("dependency", "动作后果", "动作后果", Icons.Outlined.WarningAmber),
     BOOKMARKS("bookmarks", "收藏", "收藏", Icons.Outlined.Bookmark),
     /** W-69：全部对话——抽屉只留最近 8 条，旧的按标题找不到了，补一个完整列表页。 */
     CONVERSATIONS("conversations", "全部对话", "全部对话", Icons.Outlined.History),

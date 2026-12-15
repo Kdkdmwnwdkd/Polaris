@@ -169,32 +169,34 @@ fun main() {
 
     check("EA-09 审批卡预览把包名传进 Effects.of") {
         val s = File("core/src/main/java/com/beichen/polaris/core/agent/ApprovalPreview.kt").readText()
-        has("signature", s, "pkg: String = \"\"): String")
-        has("call", s, "Effects.note(Effects.of(actionText(toolName, args), pkg = pkg))")
+        has("signature", s, "pkg: String = \"\",")
+        has("extra-signature", s, "extraRules: List<Effects.Rule> = emptyList()")
+        has("call", s, "Effects.note(Effects.of(actionText(toolName, args), pkg = pkg, extra = extraRules))")
     }
 
     check("EA-10 审批入口把包名递给预览") {
         val s = File("app/src/main/java/com/beichen/polaris/ui/ApprovalDangerStep.kt").readText()
-        has("signature", s, "args: JsonObject, pkg: String = \"\"): String")
-        has("call", s, "ApprovalPreview.of(toolName, args, pkg = pkg)")
+        has("signature", s, "args: JsonObject,")
+        has("pkg-signature", s, "pkg: String = \"\",")
+        has("call", s, "ApprovalPreview.of(toolName, args, pkg = pkg, extraRules = extraRules)")
     }
 
     check("EA-11 ViewModel 同一份前台包名给授权绑定与审批预览") {
         val s = File("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt").readText()
         has("source", s, "val fgPkg = PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)")
         has("scope", s, "ApprovalScope.scopeToApp(g, fgPkg,")
-        has("preview", s, "ApprovalDangerStep.preview(dangerWord, toolName, args, fgPkg)")
+        has("preview", s, "ApprovalDangerStep.preview(dangerWord, toolName, args, fgPkg, customEffects)")
     }
 
     check("EA-12 执行日志的后果预演带上前台包名") {
         val s = File("core/src/main/java/com/beichen/polaris/core/agent/ToolExecutor.kt").readText()
-        has("log", s, "Effects.of(Playbook.actionOf(call.arguments), readOnly, foregroundPackage())")
+        has("log", s, "Effects.of(Playbook.actionOf(call.arguments), readOnly, foregroundPackage(), extraEffects())")
     }
 
     check("EA-13 计划步骤的后果预演带上前台包名，装配点注入同源包名") {
         val tool = File("app/src/main/java/com/beichen/polaris/tools/PlanTool.kt").readText()
         has("read", tool, "val pkg = foregroundPackage()")
-        has("use", tool, "Effects.of(it, pkg = pkg)")
+        has("use", tool, "Effects.of(it, pkg = pkg, extra = extraEffects())")
         val asm = File("app/src/main/java/com/beichen/polaris/tools/ToolAssembler.kt").readText()
         has("inject", asm, "foregroundPackage = {")
         has("same-source", asm, "PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), deps.app.packageName)")
