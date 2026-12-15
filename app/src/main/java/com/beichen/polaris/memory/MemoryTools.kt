@@ -23,6 +23,19 @@ import kotlinx.serialization.json.jsonPrimitive
 /* ------------------------------------------------------------------ */
 /* memory_write                                                        */
 /* ------------------------------------------------------------------ */
+/**
+ * §11.21.6：这条新写的记忆撞上了一条用户钉住的记忆（「永远别忘」）。
+ *
+ * 钉住的那条不会被自动取代，两条会同时生效——但这不能是静默的。模型看到两条
+ * 互相矛盾的版本会随机挑一条回答，用户则根本不知道自己有一条被钉着。
+ * 所以回执必须明说：哪条被钉住、为什么没覆盖、不能删、该由用户取舍。
+ */
+private fun pinnedConflictTip(p: MemoryItem): String =
+    "\n注意：库里有一条用户钉住的记忆（永远别忘）id=${p.id}（「${p.content.take(40)}」），" +
+        "和这条说的是同一件事。钉住的那条不会被新版自动取代，两条都保留；" +
+        "别为它调用 memory_forget（那是永久删除），也别去问用户「要不要删」——" +
+        "若两条矛盾，直接向用户说明有两条并存，改哪条由用户在记忆页决定。"
+
 class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
     override val name = "memory_write"
     override val description =
@@ -92,15 +105,16 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
                     // **也不能让它去问用户**：943 真机里模型照着「问用户留哪条」这句，
                     // 回了一句「要不要我把那条旧记录删掉」——用户要的是"说一次就更新"，
                     // 不是每改一次作息被追问一次。合并归记忆库的规则管，问句留给用户自己发起。
+                    val pinTip = outcome.pinnedConflict?.let(::pinnedConflictTip) ?: ""
                     val near = store.similarActive(item.kind, item.content, item.tags, item.id)
-                    val nearTip = if (near == null) "" else
+                    val nearTip = if (near == null || near.id == outcome.pinnedConflict?.id) "" else
                         "\n注意：库里已有一条相似记忆 id=${near.id}（「${near.content.take(40)}」）。" +
                             "别为它调用 memory_forget（那是永久删除，历史版本就找不回来了），" +
                             "也别拿它去问用户「要不要删」——删不删只由用户主动说「忘掉」决定。" +
                             "两条都有效时，按信息更全的那条回答。"
                     ToolResult.ok(
                         code = "memory_written",
-                        message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}$nearTip"
+                        message = "已记住 [${item.kind}] id=${item.id}｜重要度=${item.salience}｜标签=$tagText\n内容：${item.content}$pinTip$nearTip"
                     )
                 }
                 // 必须说清「没有新增」：否则模型/用户会以为库里多了一条，
@@ -113,7 +127,8 @@ class MemoryWriteTool(private val store: MemoryStore) : AgentTool {
                 // 只有留档能回答，而它在检索与提示词里已经不可见了。
                 is AddOutcome.Superseded -> ToolResult.ok(
                     code = "memory_superseded",
-                    message = "已记住新版 id=${outcome.item.id}；旧版 ${outcome.replacedId} 已失效留档（没删，只是不再参与检索与提示词）。"
+                    message = "已记住新版 id=${outcome.item.id}；旧版 ${outcome.replacedId} 已失效留档（没删，只是不再参与检索与提示词）。" +
+                        (outcome.pinnedConflict?.let(::pinnedConflictTip) ?: "")
                 )
             }
         }.getOrElse {

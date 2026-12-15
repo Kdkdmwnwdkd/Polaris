@@ -128,6 +128,80 @@ fun main() {
         }
     }
 
+    check("P-7 新事实撞上钉住的条目时带回对方") {
+        val dir = tempDir()
+        try {
+            val s = MemoryStore(dir)
+            val old = s.add("住在北京市朝阳区", kind = "fact")
+            s.setPinned(old.id, true)
+            val o = s.addDetailed("住在北京市朝阳区望京街道", kind = "fact")
+            assertTrue("应为 Added", o is com.beichen.polaris.memory.AddOutcome.Added)
+            val hit = (o as com.beichen.polaris.memory.AddOutcome.Added).pinnedConflict
+            assertEquals("要带回被钉住的那条", old.id, hit?.id)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    check("P-8 无关内容不报钉住冲突") {
+        val dir = tempDir()
+        try {
+            val s = MemoryStore(dir)
+            val old = s.add("住在北京市朝阳区", kind = "fact")
+            s.setPinned(old.id, true)
+            val o = s.addDetailed("我的邮箱是 work@example.com", kind = "fact")
+            val hit = (o as com.beichen.polaris.memory.AddOutcome.Added).pinnedConflict
+            assertTrue("无关内容不该报冲突", hit == null)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    check("P-9 钉住的是细化版、新写的是粗说法也能识别") {
+        val dir = tempDir()
+        try {
+            val s = MemoryStore(dir)
+            val old = s.add("工作日七点起床，周末八点起床", kind = "fact")
+            s.setPinned(old.id, true)
+            val o = s.addDetailed("每天七点起床", kind = "fact")
+            val hit = (o as com.beichen.polaris.memory.AddOutcome.Added).pinnedConflict
+            assertEquals("反向冲突也要提醒", old.id, hit?.id)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    check("P-10 conflictsOfPinned 列出对方且解钉清空") {
+        val dir = tempDir()
+        try {
+            val s = MemoryStore(dir)
+            val old = s.add("住在北京市朝阳区", kind = "fact")
+            s.setPinned(old.id, true)
+            val fresh = (s.addDetailed("住在北京市朝阳区望京街道", kind = "fact")
+                as com.beichen.polaris.memory.AddOutcome.Added).item
+            assertEquals("详情卡要能列出冲突对方", listOf(fresh.id), s.conflictsOfPinned(old.id).map { it.id })
+            assertTrue("非钉住条目没有提示", s.conflictsOfPinned(fresh.id).isEmpty())
+            s.setPinned(old.id, false)
+            assertTrue("解钉后清空", s.conflictsOfPinned(old.id).isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    check("P-11 事件不做钉住冲突") {
+        val dir = tempDir()
+        try {
+            val s = MemoryStore(dir)
+            val old = s.add("用户请求：打开设置｜结果：已打开", kind = "event", pinned = true)
+            val o = s.addDetailed("用户请求：打开设置｜结果：打开失败，重试后成功", kind = "event")
+            val hit = (o as com.beichen.polaris.memory.AddOutcome.Added).pinnedConflict
+            assertTrue("两次事件是两件事，不算冲突", hit == null)
+            assertTrue("钉住的事件也不列冲突", s.conflictsOfPinned(old.id).isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     println("[memory-pin] PASS=$pass FAIL=$fail")
     if (fail > 0) System.exit(1)
 }

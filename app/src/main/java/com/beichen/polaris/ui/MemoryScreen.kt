@@ -136,6 +136,11 @@ fun MemoryScreen(vm: MemoryBankContract) {
 
     // 选中项随结果集派生：搜索 / 刷新 / 遗忘后原选中可能已不在列表里，不强行续命
     val selected = memories.firstOrNull { it.id == selectedId }
+    // §11.21.6：钉住的条目若和新写的记忆冲突，两条会并存——在详情卡里把这件事说出来，
+    // 否则用户只看到两条相近的话，不知道其中一条是被钉住的、为什么没被新版顶掉。
+    val pinnedConflicts = remember(memories, selectedId) {
+        if (selected?.pinned == true) vm.memoryConflicts(selected.id) else emptyList()
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // 详情卡封顶 45% 屏高：图谱/列表永远是主视觉，长内容在卡内滚动（OPeritAI 同款层级）
@@ -259,6 +264,7 @@ fun MemoryScreen(vm: MemoryBankContract) {
                 if (selected != null) {
                     MemoryDetailCard(
                         item = selected,
+                        conflicts = pinnedConflicts,
                         maxHeight = detailMaxHeight,
                         onForget = {
                             vm.forgetMemory(selected.id)
@@ -816,6 +822,7 @@ private fun MemoryGraph(
 private fun MemoryDetailCard(
     item: MemoryItem,
     maxHeight: Dp,
+    conflicts: List<MemoryItem> = emptyList(),
     onForget: () -> Unit,
     onEdit: () -> Unit = {},
     onTogglePin: () -> Unit = {}
@@ -858,6 +865,15 @@ private fun MemoryDetailCard(
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            if (conflicts.isNotEmpty()) {
+                val first = conflicts.first()
+                val more = if (conflicts.size > 1) "等 ${conflicts.size} 条" else ""
+                Text(
+                    text = "与另一条记忆${more}冲突：「${first.content.take(30)}」——两条都保留，钉住的不会被自动取代",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             val meta = buildList {
                 // 置顶排在最前：它是这一条与其它条最本质的差别，不该埋在标签后面。
                 if (item.pinned) add("永远别忘")
@@ -1005,6 +1021,14 @@ private fun MemoryList(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (item.pinned) {
+                                Spacer(Modifier.width(AgentSpacing.space2))
+                                Text(
+                                    text = "永远别忘",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                             if (item.tags.isNotEmpty()) {
                                 Spacer(Modifier.width(AgentSpacing.space2))
                                 Text(

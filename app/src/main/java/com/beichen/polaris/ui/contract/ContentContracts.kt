@@ -67,6 +67,9 @@ interface MemoryBankContract {
 
     /** §11.21.6：钉住 / 解除钉住（「永远别忘」）。返回是否命中一条记忆。 */
     fun setMemoryPinned(id: String, pinned: Boolean): Boolean
+
+    /** §11.21.6：与这条钉住的记忆冲突、却因钉住而并存的条目（只读，详情卡提示用）。 */
+    fun memoryConflicts(id: String): List<MemoryItem>
     fun forgetMemory(id: String)
     fun clearMemory()
     fun searchMemory(query: String)

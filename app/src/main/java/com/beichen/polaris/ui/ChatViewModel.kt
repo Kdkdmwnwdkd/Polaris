@@ -791,8 +791,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             val recovery = runCatching { turnJournal.recoveryFor() }
                 .getOrDefault(StartupRecovery.EMPTY)
             pendingRecoveryNote = recovery.note
-            // 提示优先级：有写操作结局未知时以日志那句为准（它带工具名与「不会自动重做」），
-            // 否则用运行态那句（「中断在第 N 步」）——它对用户下一步最有指导性。
+            // 提示优先级：写操作结局未知时以日志那句为准（带工具名与「不会自动重做」）；否则用运行态那句（「中断在第 N 步」）。
             _interruptedNotice.value = when {
                 recovery.resumeBlocked -> recovery.note
                 !state?.note.isNullOrBlank() -> state?.note
@@ -849,8 +848,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      */
     override fun onCleared() {
         runCatching { terminalPool.releaseAllAsync() }
-        // 音频层**不在这里释放**：它是进程级的（[AudioGraph]），引擎要留给后台回合与桌宠。
-        // 这一页只交还自己持有的东西——麦克风租约，以及由本页发起的播报。
+        // 音频层**不在这里释放**：它是进程级的（[AudioGraph]），要留给后台回合与桌宠；这一页只交还麦克风租约与播报。
         runCatching { voiceArbiter.stopSpeech() }
         // W-25：唤醒挂起中的提问/计划，避免 deferred 悬着（协程随 ViewModel 取消）
         runCatching { AskUserBroker.cancel() }
@@ -1805,8 +1803,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** 遗忘指定记忆并重刷新列表。 */
     override fun forgetMemory(id: String) = memoryFacade.forgetMemory(id)
 
-    override fun setMemoryPinned(id: String, pinned: Boolean): Boolean =
-        memoryFacade.setMemoryPinned(id, pinned)
+    override fun setMemoryPinned(id: String, pinned: Boolean): Boolean = memoryFacade.setMemoryPinned(id, pinned)
+
+    /** §11.21.6：钉住条目的冲突提示（只读）。 */
+    override fun memoryConflicts(id: String): List<MemoryItem> = memoryFacade.memoryConflicts(id)
 
     /** 编辑一条记忆；失败返回 false（对话框保持打开），见 facade。 */
     override fun updateMemory(id: String, content: String, salience: Int, tags: List<String>): Boolean =

@@ -3530,6 +3530,60 @@ MUTATIONS = [
         "expect": ["钉不存在的 id 返回 false"],
     },
     {
+        # 冲突检测被短路：两条并存但回执不说，模型/用户都不知道有一条被钉着。
+        "id": "MP6 钉住冲突检测恒为空",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "                val pinnedConflict = findPinnedConflict(k, key, normalized)",
+        "new": "                val pinnedConflict: MemoryItem? = null",
+        "expect": ["新事实与钉住的冲突时"],
+    },
+    {
+        # 只查正向（新条是旧条的细化）：反过来粗新说法撞细化钉住条就静默并存。
+        "id": "MP7 只查单向冲突",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            if (!forward && !backward) return@forEach",
+        "new": "            if (!forward) return@forEach",
+        "expect": ["钉住的是细化版"],
+    },
+    {
+        # 不要求对方钉住：解钉后正常取代也会报「撞上钉住的那个」，提示变噪音。
+        "id": "MP8 不要求对方钉住",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            if (!old.isActive || !old.pinned || old.kind != kind) return@forEach",
+        "new": "            if (!old.isActive || old.kind != kind) return@forEach",
+        "expect": ["解钉之后不再报钉住冲突"],
+    },
+    {
+        # 不按 kind 过滤：事实与偏好同话也被当成冲突，跨分类正常共存变误报。
+        "id": "MP9 冲突不按 kind 过滤",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            if (!old.isActive || !old.pinned || old.kind != kind) return@forEach",
+        "new": "            if (!old.isActive || !old.pinned) return@forEach",
+        "expect": ["不同 kind 的同话不算钉住冲突"],
+    },
+    {
+        # 详情卡查询不要求条目钉住：随便点一条普通记忆也报冲突。
+        "id": "MP10 详情卡查询不要求钉住",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "        val pinned = snapshot.firstOrNull { it.id == id && it.isActive && it.pinned } ?: return emptyList()",
+        "new": "        val pinned = snapshot.firstOrNull { it.id == id && it.isActive } ?: return emptyList()",
+        "expect": ["conflictsOfPinned"],
+    },
+    {
+        # 详情卡查询不按 kind 过滤：事实和偏好的两句话被列成冲突，跨分类正常共存变误报。
+        "id": "MP11 冲突列表不按 kind 过滤",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            other.id != pinned.id && other.isActive && other.kind == pinned.kind &&",
+        "new": "            other.id != pinned.id && other.isActive &&",
+        "expect": ["不同 kind 的同话不算钉住冲突"],
+    },
+    {
         # 幂等判断去掉：点两下就把它顶到列表最前，用户看到「我没改，它却跳了位置」。
         "id": "MP5 重复钉同一边也刷新时间",
         "group": "mempin",

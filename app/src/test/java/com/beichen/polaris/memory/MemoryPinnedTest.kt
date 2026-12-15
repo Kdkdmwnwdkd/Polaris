@@ -2,6 +2,7 @@ package com.beichen.polaris.memory
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -100,6 +101,102 @@ class MemoryPinnedTest {
         assertTrue(s.setPinned(a.id, true))
         val t1 = s.snapshot().first { it.id == a.id }.updatedAt
         assertEquals("点了两下不该让它跳到最前", t0, t1)
+    }
+
+    // ---- §11.21.6 未做项：钉住条目与冲突的提示 ----------------------------------
+
+    @Test
+    fun `新事实与钉住的冲突时 Added 带上对方`() {
+        val s = MemoryStore(newDir())
+        val old = s.add("住在北京市朝阳区", kind = "fact")
+        assertTrue(s.setPinned(old.id, true))
+
+        val outcome = s.addDetailed("住在北京市朝阳区望京街道", kind = "fact")
+        assertTrue("应为 Added（钉住的不许被取代）", outcome is AddOutcome.Added)
+        assertEquals(
+            "回执要指出撞上的是哪条钉住的记忆",
+            old.id,
+            (outcome as AddOutcome.Added).pinnedConflict?.id
+        )
+        assertTrue("钉住的仍然生效", s.snapshot().first { it.id == old.id }.isActive)
+    }
+
+    @Test
+    fun `没有冲突时 pinnedConflict 为空`() {
+        val s = MemoryStore(newDir())
+        val old = s.add("住在北京市朝阳区", kind = "fact")
+        s.setPinned(old.id, true)
+
+        val outcome = s.addDetailed("我的邮箱是 work@example.com", kind = "fact")
+        assertTrue(outcome is AddOutcome.Added)
+        assertNull("无关内容不该报冲突", (outcome as AddOutcome.Added).pinnedConflict)
+    }
+
+    @Test
+    fun `解钉之后不再报钉住冲突`() {
+        val s = MemoryStore(newDir())
+        val old = s.add("住在北京市朝阳区", kind = "fact")
+        s.setPinned(old.id, true)
+        s.setPinned(old.id, false)
+
+        val outcome = s.addDetailed("住在北京市朝阳区望京街道", kind = "fact")
+        assertTrue(outcome is AddOutcome.Superseded)
+        assertNull("已经解钉，不该再报钉住冲突", (outcome as AddOutcome.Superseded).pinnedConflict)
+    }
+
+    @Test
+    fun `钉住的是细化版、新写的是粗说法也能识别`() {
+        val s = MemoryStore(newDir())
+        val old = s.add("工作日七点起床，周末八点起床", kind = "fact")
+        s.setPinned(old.id, true)
+
+        val outcome = s.addDetailed("每天七点起床", kind = "fact")
+        assertTrue(outcome is AddOutcome.Added)
+        assertEquals(
+            "反向（细化的旧条被粗新说法撞上）也要提醒",
+            old.id,
+            (outcome as AddOutcome.Added).pinnedConflict?.id
+        )
+    }
+
+    @Test
+    fun `conflictsOfPinned 列出冲突条目，解钉后清空`() {
+        val s = MemoryStore(newDir())
+        val old = s.add("住在北京市朝阳区", kind = "fact")
+        s.setPinned(old.id, true)
+        val outcome = s.addDetailed("住在北京市朝阳区望京街道", kind = "fact") as AddOutcome.Added
+        val fresh = outcome.item
+
+        assertEquals(
+            "详情卡要能看到冲突的对方",
+            listOf(fresh.id),
+            s.conflictsOfPinned(old.id).map { it.id }
+        )
+        assertTrue("非钉住条目没有冲突提示", s.conflictsOfPinned(fresh.id).isEmpty())
+        assertTrue("不存在的 id 返回空", s.conflictsOfPinned("no-such-id").isEmpty())
+
+        s.setPinned(old.id, false)
+        assertTrue("解钉后不该再有这条提示", s.conflictsOfPinned(old.id).isEmpty())
+    }
+
+    @Test
+    fun `事件不参与钉住冲突提示`() {
+        val s = MemoryStore(newDir())
+        val old = s.add("用户请求：打开设置｜结果：已打开", kind = "event", pinned = true)
+        val outcome = s.addDetailed("用户请求：打开设置｜结果：打开失败，重试后成功", kind = "event")
+        assertTrue(outcome is AddOutcome.Added)
+        assertNull("两次事件是两件事，不算冲突", outcome.pinnedConflict)
+    }
+
+    @Test
+    fun `不同 kind 的同话不算钉住冲突`() {
+        val s = MemoryStore(newDir())
+        val old = s.add("每天早上七点起床", kind = "fact")
+        s.setPinned(old.id, true)
+        val outcome = s.addDetailed("每天早上七点起床开始学习", kind = "preference")
+        assertTrue(outcome is AddOutcome.Added)
+        assertNull("跨 kind 是分类调整，不是同一事实的冲突", outcome.pinnedConflict)
+        assertTrue("详情卡也不该把跨 kind 的那条列为冲突", s.conflictsOfPinned(old.id).isEmpty())
     }
 
     @Test

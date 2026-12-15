@@ -71,6 +71,9 @@ internal class MemoryFacade(private val memoryStore: MemoryStore) {
         return ok
     }
 
+    /** §11.21.6：与这条钉住的记忆冲突的活跃条目（只读快照，供详情卡提示）。 */
+    fun memoryConflicts(id: String): List<MemoryItem> = memoryStore.conflictsOfPinned(id)
+
     /** 清空全部记忆（UI 需二次确认）并重刷新列表。 */
     fun clearMemory() {
         memoryStore.clear()

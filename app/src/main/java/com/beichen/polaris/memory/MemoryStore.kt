@@ -52,14 +52,30 @@ data class MemoryItem(
 sealed interface AddOutcome {
     val item: MemoryItem
 
+    /**
+     * §11.21.6：本次写入撞上了一条用户钉住的记忆（「永远别忘」）。
+     *
+     * 钉住的那条**不会被自动取代**（宁可两条并存，也不撤销用户的承诺），
+     * 但「并存」不能是静默的：调用方要据此告诉模型/用户「有两条版本同时生效」，
+     * 否则模型看到两条互相矛盾的记忆会随机挑一条，用户则根本不知道有一条被钉着。
+     */
+    val pinnedConflict: MemoryItem? get() = null
+
     /** 库里此前没有这条，本次真的新增。 */
-    data class Added(override val item: MemoryItem) : AddOutcome
+    data class Added(
+        override val item: MemoryItem,
+        override val pinnedConflict: MemoryItem? = null
+    ) : AddOutcome
 
     /** 已有一条归一化后等同的记忆：不新增，只把时间/重要度/标签刷新上去。 */
     data class Duplicated(override val item: MemoryItem) : AddOutcome
 
     /** 新内容取代了一条旧记忆：旧条目标失效留档，新的写入。 */
-    data class Superseded(override val item: MemoryItem, val replacedId: String) : AddOutcome
+    data class Superseded(
+        override val item: MemoryItem,
+        val replacedId: String,
+        override val pinnedConflict: MemoryItem? = null
+    ) : AddOutcome
 }
 
 /**
@@ -171,6 +187,8 @@ class MemoryStore(private val dir: File) {
                 AddOutcome.Duplicated(merged)
             } else {
                 val victimIdx = findSupersedeTarget(k, key, normalized)
+                // §11.21.6：先记下被钉住而没被取代的那条，回执要说明「两条并存」。
+                val pinnedConflict = findPinnedConflict(k, key, normalized)
                 // 先把旧条目取出来再改列表：trimToLimit 会删元素导致下标错位。
                 val victim = if (victimIdx >= 0) items[victimIdx] else null
                 if (victim != null) items[victimIdx] = victim.copy(invalidAt = now, updatedAt = now)
@@ -188,7 +206,8 @@ class MemoryStore(private val dir: File) {
                 trimEvents()
                 trimToLimit()
                 persist()
-                if (victim != null) AddOutcome.Superseded(item, victim.id) else AddOutcome.Added(item)
+                if (victim != null) AddOutcome.Superseded(item, victim.id, pinnedConflict)
+                else AddOutcome.Added(item, pinnedConflict)
             }
         }
     }
@@ -223,14 +242,7 @@ class MemoryStore(private val dir: File) {
         items.forEachIndexed { i, old ->
             if (!old.isActive || old.pinned || old.kind != kind) return@forEachIndexed
             val oldKey = MemoryAutoCapture.normalizeForCompare(old.content)
-            if (oldKey.length < MIN_SUPERSEDE_CHARS) return@forEachIndexed
-            // 两条互不替代的路，各自有自己的门槛，别用一个长度差卡死另一条：
-            //  - 包含式更新：新的把旧的整个包住，且明显更长（只多一个字就覆盖，
-            //    等于把「吃苹果」判成「吃苹果皮」，所以这里必须卡长度差）；
-            //  - 细化式更新：长度几乎不变（每天→工作日+周末只多一个字），
-            //    靠 [isSlotRefinement] 的结构判定兜底，长度差不参与。
-            val nested = newKey.contains(oldKey) && newKey.length >= oldKey.length + SUPERSEDE_MIN_GROWTH
-            if (!nested && !isSlotRefinement(old.content, newContent)) return@forEachIndexed
+            if (!isSupersedeShape(old.content, oldKey, newKey, newContent)) return@forEachIndexed
             // 同时命中多条时取最长的：它信息最多，被取代后损失最小。
             if (oldKey.length > bestLen) {
                 bestLen = oldKey.length
@@ -238,6 +250,79 @@ class MemoryStore(private val dir: File) {
             }
         }
         return bestIdx
+    }
+
+    /**
+     * 「新的会把旧的取代」这件事的结构判定，`findSupersedeTarget` 与
+     * [findPinnedConflict] 共用同一把尺子——两处各写一份，迟早一条认得出、另一条认不出。
+     *
+     * 两条互不替代的路，各自有自己的门槛，别用一个长度差卡死另一条：
+     *  - 包含式更新：新的把旧的整个包住，且明显更长（只多一个字就覆盖，
+     *    等于把「吃苹果」判成「吃苹果皮」，所以这里必须卡长度差）；
+     *  - 细化式更新：长度几乎不变（每天→工作日+周末只多一个字），
+     *    靠 [isSlotRefinement] 的结构判定兜底，长度差不参与。
+     */
+    private fun isSupersedeShape(
+        oldContent: String,
+        oldKey: String,
+        newKey: String,
+        newContent: String
+    ): Boolean {
+        if (oldKey.length < MIN_SUPERSEDE_CHARS) return false
+        val nested = newKey.contains(oldKey) && newKey.length >= oldKey.length + SUPERSEDE_MIN_GROWTH
+        return nested || isSlotRefinement(oldContent, newContent)
+    }
+
+    /**
+     * §11.21.6：找一条与新内容冲突、却因钉住而没被取代的旧记忆；没有返回 null。
+     *
+     * 与 [findSupersedeTarget] 同一套结构关系，唯一差别是这里只挑 pinned：
+     * 钉住是用户说的「这条永远别忘」，系统无权替用户撤销承诺，所以不标失效——
+     * 但必须把「它与新写的这条是同一件事」报给调用方，否则两条版本静默并存，
+     * 模型看到两条会随机选，用户也不知道自己有一条被钉住了。
+     *
+     * 两个方向都查：新写的可能是旧条的细化（每天七点 → 工作日/周末），
+     * 也可能是更粗的新说法（细化的旧条 → 每天七点）。只查一个方向，
+     * 另一种写法就会静默并成两条。
+     */
+    private fun findPinnedConflict(kind: String, newKey: String, newContent: String): MemoryItem? {
+        if (kind == KIND_EVENT) return null
+        if (newKey.length < MIN_SUPERSEDE_CHARS) return null
+        var best: MemoryItem? = null
+        var bestLen = 0
+        items.forEach { old ->
+            if (!old.isActive || !old.pinned || old.kind != kind) return@forEach
+            val oldKey = MemoryAutoCapture.normalizeForCompare(old.content)
+            val forward = isSupersedeShape(old.content, oldKey, newKey, newContent)
+            val backward = isSupersedeShape(newContent, newKey, oldKey, old.content)
+            if (!forward && !backward) return@forEach
+            if (oldKey.length > bestLen) {
+                bestLen = oldKey.length
+                best = old
+            }
+        }
+        return best
+    }
+
+    /**
+     * §11.21.6：与某条钉住的记忆冲突、却因钉住而并存的其他活跃条目（给界面提示用）。
+     *
+     * 只读快照，不改状态。条目不存在 / 已失效 / 没钉住 / 是 event 时返回空——
+     * 「钉住」是这条提示成立的前提，不钉的普通旧条目会被正常取代，不存在并存的冲突。
+     */
+    fun conflictsOfPinned(id: String): List<MemoryItem> {
+        val snapshot = synchronized(lock) { items.toList() }
+        val pinned = snapshot.firstOrNull { it.id == id && it.isActive && it.pinned } ?: return emptyList()
+        if (pinned.kind == KIND_EVENT) return emptyList()
+        val pinKey = MemoryAutoCapture.normalizeForCompare(pinned.content)
+        return snapshot.filter { other ->
+            other.id != pinned.id && other.isActive && other.kind == pinned.kind &&
+                run {
+                    val key = MemoryAutoCapture.normalizeForCompare(other.content)
+                    isSupersedeShape(pinned.content, pinKey, key, other.content) ||
+                        isSupersedeShape(other.content, key, pinKey, pinned.content)
+                }
+        }.sortedByDescending { it.updatedAt }
     }
 
     /* ---------------- 「细化取代」：一件全称的事被拆成几种情况 ---------------- */
