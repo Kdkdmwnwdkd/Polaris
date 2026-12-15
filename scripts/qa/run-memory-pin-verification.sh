@@ -64,6 +64,7 @@ compile_ctx() {
       "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt" \
       "$ROOT/scripts/qa/MemoryPinVerification.kt" 2>&1) || true
   else
     local kcp="$KOTLINC_JAR:$STDLIB"
@@ -74,6 +75,7 @@ compile_ctx() {
       "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt" \
       "$ROOT/scripts/qa/MemoryPinVerification.kt" 2>&1) || true
   fi
   if grep -q "error:" <<<"$out"; then

@@ -7,6 +7,7 @@ import com.beichen.polaris.core.PromptDeleteResult
 import com.beichen.polaris.core.PromptItem
 import com.beichen.polaris.core.PromptUpsertResult
 import com.beichen.polaris.memory.MemoryItem
+import com.beichen.polaris.memory.MemoryStore
 import com.beichen.polaris.skill.market.MarketInstallPreview
 import com.beichen.polaris.skill.market.MarketSource
 import com.beichen.polaris.skill.market.MarketUiItem
@@ -67,6 +68,9 @@ interface MemoryBankContract {
 
     /** §11.21.6：钉住 / 解除钉住（「永远别忘」）。返回是否命中一条记忆。 */
     fun setMemoryPinned(id: String, pinned: Boolean): Boolean
+
+    /** §11.21.6：批量钉住 / 解钉（一次落盘）；返回改动 / 未变 / 已不在的条数。 */
+    fun setMemoriesPinned(ids: Collection<String>, pinned: Boolean): MemoryStore.BulkPinResult
 
     /** §11.21.6：与这条钉住的记忆冲突、却因钉住而并存的条目（只读，详情卡提示用）。 */
     fun memoryConflicts(id: String): List<MemoryItem>

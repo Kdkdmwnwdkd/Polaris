@@ -651,6 +651,41 @@ class MemoryStore(private val dir: File) {
         }
     }
 
+    /** §11.21.6：批量钉住 / 解钉的结果。missing 是「传进来的 id 里库里已经不存在的条数」。 */
+    data class BulkPinResult(val changed: Int, val unchanged: Int, val missing: Int)
+
+    /**
+     * §11.21.6：批量钉住 / 解钉。
+     *
+     * 与单条 [setPinned] 同语义（不复活已失效条目、已是目标状态的不改 updatedAt），
+     * 但三点必须不同：
+     *  - **一次落盘**：二十条就写二十次盘，中途被杀会留下一半钉一半没钉的状态；
+     *  - **去重后如实报数**：同一个 id 传两遍不该算两条，库里没有的计入 missing
+     *    而不是假装成功——界面据此说「N 条已不在」；
+     *  - **共用同一个时间戳**：逐条取 now，同一批条目会拿到不同的 updatedAt，
+     *    排序时它们会莫名分成前后两拨。
+     */
+    fun setPinnedBulk(ids: Collection<String>, pinned: Boolean): BulkPinResult {
+        return synchronized(lock) {
+            val wanted = ids.toSet()
+            if (wanted.isEmpty()) return@synchronized BulkPinResult(0, 0, 0)
+            var changed = 0
+            var hit = 0
+            val now = System.currentTimeMillis()
+            for (i in items.indices) {
+                val old = items[i]
+                if (old.id !in wanted) continue
+                hit++
+                if (old.pinned != pinned) {
+                    items[i] = old.copy(pinned = pinned, updatedAt = now)
+                    changed++
+                }
+            }
+            if (changed > 0) persist()
+            BulkPinResult(changed = changed, unchanged = hit - changed, missing = wanted.size - hit)
+        }
+    }
+
     /** 清空全部记忆（含落盘文件）。 */
     fun clear() {
         synchronized(lock) {

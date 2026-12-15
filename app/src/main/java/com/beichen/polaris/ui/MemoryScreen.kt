@@ -3,6 +3,8 @@ package com.beichen.polaris.ui
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -95,6 +97,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.beichen.polaris.core.memory.MemoryPinBoard
 import com.beichen.polaris.memory.MemoryExport
 import com.beichen.polaris.memory.MemoryForceLayout
 import com.beichen.polaris.memory.MemoryItem
@@ -123,6 +126,11 @@ fun MemoryScreen(vm: MemoryBankContract) {
     var showAdd by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    // §11.21.6：按钉住状态筛选 + 列表多选（批量钉 / 批量解钉）。
+    // 筛选值存名字而不是枚举实例：rememberSaveable 只认可序列化的基本类型。
+    var pinFilterName by rememberSaveable { mutableStateOf(MemoryPinBoard.Filter.ALL.name) }
+    var picking by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
     // hotfix31 曾把默认模式改成列表（理由：图谱只是照着星图摆了个形状，节点难戳）。
     // W-68 把星图换成真力导向之后，这个理由不成立了：节点按重要度放大、可按可拖、
     // 选中后邻居高亮，图谱成了**信息量更大**的那一面，于是默认回到图谱，列表留作扫读。
@@ -134,12 +142,37 @@ fun MemoryScreen(vm: MemoryBankContract) {
     var editTags by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
 
+    // §11.21.6：筛选值失效（刚把最后一条解钉了）时收敛回「全部」，不留一片空白。
+    val pinFilter = MemoryPinBoard.resolve(
+        MemoryPinBoard.Filter.values().firstOrNull { it.name == pinFilterName }
+            ?: MemoryPinBoard.Filter.ALL,
+        memories, { it.pinned }
+    )
+    val shown = MemoryPinBoard.keep(memories, pinFilter, { it.pinned })
+    // 选中集只认当前看得见的 id：刷新 / 搜索之后旧 id 不许被批量操作改到（prune 兜底，
+    // 切筛选与搜索时还会直接清空选择）。
+    val pickedIds = remember(picked, shown) { MemoryPinBoard.prune(picked, shown.map { it.id }) }
     // 选中项随结果集派生：搜索 / 刷新 / 遗忘后原选中可能已不在列表里，不强行续命
-    val selected = memories.firstOrNull { it.id == selectedId }
+    val selected = shown.firstOrNull { it.id == selectedId }
     // §11.21.6：钉住的条目若和新写的记忆冲突，两条会并存——在详情卡里把这件事说出来，
     // 否则用户只看到两条相近的话，不知道其中一条是被钉住的、为什么没被新版顶掉。
-    val pinnedConflicts = remember(memories, selectedId) {
+    val pinnedConflicts = remember(memories, selectedId, pinFilterName) {
         if (selected?.pinned == true) vm.memoryConflicts(selected.id) else emptyList()
+    }
+
+    // 切筛选 / 点「全部」：清掉选择并退出多选（旧选择属于旧列表，留着只会改错对象）
+    val chooseFilter: (MemoryPinBoard.Filter) -> Unit = { f ->
+        pinFilterName = (if (pinFilter == f) MemoryPinBoard.Filter.ALL else f).name
+        picked = emptySet()
+        picking = false
+    }
+    // 批量操作：只提交当前可见且勾着的 id；结果按 store 的实数说清（改了 / 本来就这样 / 已不在）
+    val applyBulk: (Boolean) -> Unit = { toPinned ->
+        val r = vm.setMemoriesPinned(pickedIds, toPinned)
+        val note = MemoryPinBoard.note(toPinned, r.changed, r.unchanged, r.missing)
+        if (note.isNotEmpty()) Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+        picked = emptySet()
+        picking = false
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -151,17 +184,28 @@ fun MemoryScreen(vm: MemoryBankContract) {
                     title = AppDest.MEMORY.title,
                     actionIcon = Icons.Outlined.Refresh,
                     actionDescription = "刷新",
-                    onAction = { vm.refreshMemories() }
+                    onAction = {
+                        vm.refreshMemories()
+                        picked = emptySet()
+                        picking = false
+                    }
                 )
 
                 // —— 顶栏下方一行：圆角搜索框 + 计数徽章；有筛选时再给一枚「全部」复位 —
                 MemorySearchRow(
                     query = query,
-                    resultCount = memories.size,
+                    resultCount = shown.size,
                     onQueryChange = { query = it },
-                    onSearch = { vm.searchMemory(query) },
+                    onSearch = {
+                        vm.searchMemory(query)
+                        picked = emptySet()
+                        picking = false
+                    },
                     onReset = {
                         query = ""
+                        pinFilterName = MemoryPinBoard.Filter.ALL.name
+                        picked = emptySet()
+                        picking = false
                         vm.refreshMemories()
                     },
                     onExport = {
@@ -194,19 +238,44 @@ fun MemoryScreen(vm: MemoryBankContract) {
                     AkChip(
                         text = "图谱",
                         selected = !listMode,
-                        onClick = { listMode = false }
+                        // 图谱不做多选（节点小、戳不准）：切回图谱必须退出多选，
+                        // 否则工具条随列表模式藏起来，用户无法取消也无法操作。
+                        onClick = {
+                            listMode = false
+                            picked = emptySet()
+                            picking = false
+                        }
                     )
                     AkChip(
                         text = "列表",
                         selected = listMode,
                         onClick = { listMode = true }
                     )
-                    if (query.isNotBlank()) {
+                    // §11.21.6：按钉住状态筛选。没钉住的条目才给「未钉住」、有钉住的才给「永远别忘」——
+                    // chip 点进去是空页比不提供更糟（同「失效筛选值收敛」）。
+                    if (MemoryPinBoard.offers(MemoryPinBoard.Filter.PINNED, memories, { it.pinned })) {
+                        AkChip(
+                            text = MemoryPinBoard.Filter.PINNED.label,
+                            selected = pinFilter == MemoryPinBoard.Filter.PINNED,
+                            onClick = { chooseFilter(MemoryPinBoard.Filter.PINNED) }
+                        )
+                    }
+                    if (MemoryPinBoard.offers(MemoryPinBoard.Filter.UNPINNED, memories, { it.pinned })) {
+                        AkChip(
+                            text = MemoryPinBoard.Filter.UNPINNED.label,
+                            selected = pinFilter == MemoryPinBoard.Filter.UNPINNED,
+                            onClick = { chooseFilter(MemoryPinBoard.Filter.UNPINNED) }
+                        )
+                    }
+                    if (query.isNotBlank() || pinFilter != MemoryPinBoard.Filter.ALL) {
                         AkChip(
                             text = "全部",
                             selected = false,
                             onClick = {
                                 query = ""
+                                pinFilterName = MemoryPinBoard.Filter.ALL.name
+                                picked = emptySet()
+                                picking = false
                                 vm.refreshMemories()
                             }
                         )
@@ -226,6 +295,49 @@ fun MemoryScreen(vm: MemoryBankContract) {
                     )
                 }
 
+                // §11.21.6：多选工具条（仅列表模式）。两行而不是一行：五个按钮挤在 360dp 上
+                // 会把「取消钉住」截成「取消钉」，误触的代价是改了不想改的条目。
+                if (listMode && picking) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AgentSpacing.space5, vertical = AgentSpacing.space1),
+                        verticalArrangement = Arrangement.spacedBy(AgentSpacing.space1)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "已选 ${pickedIds.size} 条",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.weight(1f))
+                            AkTextButton(
+                                text = "全选",
+                                onClick = { picked = MemoryPinBoard.selectAll(shown.map { it.id }) }
+                            )
+                            AkTextButton(
+                                text = "退出",
+                                onClick = {
+                                    picked = emptySet()
+                                    picking = false
+                                }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(AgentSpacing.space2)) {
+                            AkTextButton(
+                                text = "钉住所选",
+                                enabled = pickedIds.isNotEmpty(),
+                                onClick = { applyBulk(true) }
+                            )
+                            AkTextButton(
+                                text = "取消钉住",
+                                enabled = pickedIds.isNotEmpty(),
+                                onClick = { applyBulk(false) }
+                            )
+                        }
+                    }
+                }
+
                 if (memories.isEmpty()) {
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         AkEmptyState(
@@ -242,9 +354,18 @@ fun MemoryScreen(vm: MemoryBankContract) {
                     // hotfix31：列表模式——LazyColumn 记忆行，好扫好点；
                     // 行内直接显示 kind 徽章 + 摘要 + 重要度 + 时间，点选看详情
                     MemoryList(
-                        memories = memories,
+                        memories = shown,
                         selectedId = selected?.id,
                         onSelect = { id -> selectedId = if (selectedId == id) null else id },
+                        picking = picking,
+                        pickedIds = pickedIds,
+                        onTogglePick = { id -> picked = MemoryPinBoard.toggle(pickedIds, id) },
+                        onLongPress = { id ->
+                            // 长按进入多选并勾上这一条；图谱不做多选（节点小、戳不准）
+                            selectedId = null
+                            picking = true
+                            picked = setOf(id)
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -252,7 +373,7 @@ fun MemoryScreen(vm: MemoryBankContract) {
                 } else {
                     // —— 星图模式：核心视觉，吃满剩余空间；可拖可缩放（W-68 力导向）——
                     MemoryGraph(
-                        memories = memories,
+                        memories = shown,
                         selectedId = selected?.id,
                         onSelect = { id -> selectedId = if (selectedId == id) null else id },
                         onClearSelection = { selectedId = null },
@@ -261,7 +382,7 @@ fun MemoryScreen(vm: MemoryBankContract) {
                             .fillMaxWidth()
                     )
                 }
-                if (selected != null) {
+                if (selected != null && !picking) {
                     MemoryDetailCard(
                         item = selected,
                         conflicts = pinnedConflicts,
@@ -969,11 +1090,16 @@ private fun MemoryAddDialog(
  * kind 徽章 + 摘要两行 + 重要度 + 时间，点选与图谱同语义（选中看详情/编辑）。
  * 选中态左缘 3dp primary 竖条，与 DrawerConversationRow 同一套视觉语言。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MemoryList(
     memories: List<MemoryItem>,
     selectedId: String?,
     onSelect: (String) -> Unit,
+    picking: Boolean = false,
+    pickedIds: Set<String> = emptySet(),
+    onTogglePick: (String) -> Unit = {},
+    onLongPress: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ak = LocalAkColors
@@ -987,6 +1113,7 @@ private fun MemoryList(
     ) {
         items(memories, key = { it.id }) { item ->
             val selected = item.id == selectedId
+            val picked = item.id in pickedIds
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -1006,7 +1133,10 @@ private fun MemoryList(
                     Modifier
                         .fillMaxWidth()
                         .padding(start = if (selected) 6.dp else 0.dp)
-                        .clickable { onSelect(item.id) }
+                        .combinedClickable(
+                            onClick = { if (picking) onTogglePick(item.id) else onSelect(item.id) },
+                            onLongClick = { if (!picking) onLongPress(item.id) }
+                        )
                 ) {
                     Column(Modifier.padding(AgentSpacing.space3)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1021,6 +1151,15 @@ private fun MemoryList(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            if (picking) {
+                                Spacer(Modifier.width(AgentSpacing.space2))
+                                AkBadge(
+                                    text = if (picked) "已选" else "未选",
+                                    container = if (picked) MaterialTheme.colorScheme.primary else ak.surface2,
+                                    content = if (picked) MaterialTheme.colorScheme.onPrimary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (item.pinned) {
                                 Spacer(Modifier.width(AgentSpacing.space2))
                                 Text(

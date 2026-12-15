@@ -71,6 +71,19 @@ internal class MemoryFacade(private val memoryStore: MemoryStore) {
         return ok
     }
 
+    /**
+     * §11.21.6：批量钉住 / 解钉（一次落盘）。
+     *
+     * 只把传进来的 id 交给 store（它负责去重、如实报 missing）；界面保证这些 id
+     * 都在当前可见范围内（`MemoryPinBoard.prune`），这里不再二次过滤——两处各筛一遍，
+     * 某天口径分岔就会出现「界面说选了 3 条、store 改了 2 条」。
+     */
+    fun setMemoriesPinned(ids: Collection<String>, pinned: Boolean): MemoryStore.BulkPinResult {
+        val r = memoryStore.setPinnedBulk(ids, pinned)
+        refreshMemories()
+        return r
+    }
+
     /** §11.21.6：与这条钉住的记忆冲突的活跃条目（只读快照，供详情卡提示）。 */
     fun memoryConflicts(id: String): List<MemoryItem> = memoryStore.conflictsOfPinned(id)
 

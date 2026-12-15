@@ -199,6 +199,89 @@ class MemoryPinnedTest {
         assertTrue("详情卡也不该把跨 kind 的那条列为冲突", s.conflictsOfPinned(old.id).isEmpty())
     }
 
+    // ---- §11.21.6 未做项：批量钉住 / 解钉 ----------------------------------------
+
+    @Test
+    fun `批量钉住一次落盘，重开仍钉着且同批时间戳一致`() {
+        val dir = newDir()
+        val s = MemoryStore(dir)
+        val a = s.add("每天七点起床", kind = "fact")
+        val b = s.add("喜欢喝美式", kind = "preference")
+        val c = s.add("身份证在书房抽屉", kind = "fact")
+
+        val r = s.setPinnedBulk(listOf(a.id, b.id, c.id), true)
+        assertEquals("三条都该改", 3, r.changed)
+        assertEquals("没有已是目标的", 0, r.unchanged)
+        assertEquals("没有缺失的", 0, r.missing)
+
+        val after = s.snapshot().filter { it.id in setOf(a.id, b.id, c.id) }
+        assertTrue("内存里都钉上", after.all { it.pinned })
+        assertEquals("同一次批量必须共用一个时间戳", 1, after.map { it.updatedAt }.toSet().size)
+
+        val reopened = MemoryStore(dir)
+        val back = reopened.snapshot().filter { it.id in setOf(a.id, b.id, c.id) }
+        assertEquals("重开之后三条都在", 3, back.size)
+        assertTrue("落盘后重开仍全钉着", back.all { it.pinned })
+    }
+
+    @Test
+    fun `批量钉住去重并如实报缺失`() {
+        val s = MemoryStore(newDir())
+        val a = s.add("每天七点起床", kind = "fact")
+        val b = s.add("喜欢喝美式", kind = "preference")
+
+        val r = s.setPinnedBulk(listOf(a.id, a.id, b.id, "no-such-id"), true)
+        assertEquals("重复 id 不该算两条", 2, r.changed)
+        assertEquals("缺失的照实报", 1, r.missing)
+        assertEquals("未变的为零", 0, r.unchanged)
+        assertTrue("库里不存在的不能装成功", s.snapshot().none { it.id == "no-such-id" })
+    }
+
+    @Test
+    fun `批量钉住已钉着的不改更新时间`() {
+        val s = MemoryStore(newDir())
+        val a = s.add("每天七点起床", kind = "fact")
+        val b = s.add("喜欢喝美式", kind = "preference")
+        assertTrue(s.setPinned(a.id, true))
+        val before = s.snapshot().first { it.id == a.id }.updatedAt
+        Thread.sleep(5)
+
+        val r = s.setPinnedBulk(listOf(a.id, b.id), true)
+        assertEquals("只改真正没钉的那条", 1, r.changed)
+        assertEquals("已经钉着的不算改动", 1, r.unchanged)
+        assertEquals(
+            "已钉着的不能因为批量操作跳到列表最前",
+            before,
+            s.snapshot().first { it.id == a.id }.updatedAt
+        )
+        assertTrue("b 应该钉上", s.snapshot().first { it.id == b.id }.pinned)
+    }
+
+    @Test
+    fun `批量解钉把条目恢复成普通记忆`() {
+        val dir = newDir()
+        val s = MemoryStore(dir)
+        val a = s.add("每天七点起床", kind = "fact")
+        val b = s.add("喜欢喝美式", kind = "preference")
+        s.setPinnedBulk(listOf(a.id, b.id), true)
+
+        val r = s.setPinnedBulk(listOf(a.id, b.id), false)
+        assertEquals("两条都解钉", 2, r.changed)
+        val reopened = MemoryStore(dir)
+        assertTrue("落盘后重开都是未钉", reopened.snapshot().filter { it.id in setOf(a.id, b.id) }.none { it.pinned })
+    }
+
+    @Test
+    fun `批量操作空集合不改动也不出错`() {
+        val s = MemoryStore(newDir())
+        val a = s.add("每天七点起床", kind = "fact")
+        val r = s.setPinnedBulk(emptyList(), true)
+        assertEquals(0, r.changed)
+        assertEquals(0, r.unchanged)
+        assertEquals(0, r.missing)
+        assertFalse("库里的条目没被动过", s.snapshot().first { it.id == a.id }.pinned)
+    }
+
     @Test
     fun `取消钉住会刷新更新时间，让改动可见`() {
         val s = MemoryStore(newDir())

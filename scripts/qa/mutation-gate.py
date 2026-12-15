@@ -619,11 +619,16 @@ GROUPS = {
     "mempin": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt",
             "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
             "app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt",
+            "core/src/test/java/com/beichen/polaris/core/memory/MemoryPinBoardTest.kt",
             "app/src/test/java/com/beichen/polaris/memory/MemoryPinnedTest.kt",
         ],
-        "classes": ["com.beichen.polaris.memory.MemoryPinnedTest"],
+        "classes": [
+            "com.beichen.polaris.memory.MemoryPinnedTest",
+            "com.beichen.polaris.core.memory.MemoryPinBoardTest",
+        ],
     },
     # 成本小票（§11.21.5，2026-12-10）。编译闭包 = 小票 + 价表。
     # 这一组的坏法全是「说错话」：把未知算成免费、把美元当元、把 0 秒说成瞬间完成。
@@ -3588,9 +3593,82 @@ MUTATIONS = [
         "id": "MP5 重复钉同一边也刷新时间",
         "group": "mempin",
         "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
-        "old": "                if (old.pinned != pinned) {",
-        "new": "                if (true) {",
+        "old": "                if (old.pinned != pinned) {\n                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())",
+        "new": "                if (true) {\n                    items[idx] = old.copy(pinned = pinned, updatedAt = System.currentTimeMillis())",
         "expect": ["重复钉同一边界不改更新时间"],
+    },
+    # ---- 批量钉 / 按钉住状态筛选（§11.21.6 未做项，2026-12-15）--------------------
+    {
+        # 没钉着的条目也提供「永远别忘」chip：点进去是一片空白，用户以为记忆丢了。
+        "id": "MP12 没有钉住条目也给已钉筛选",
+        "group": "mempin",
+        "file": "core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt",
+        "old": "        Filter.PINNED -> items.any(isPinned)",
+        "new": "        Filter.PINNED -> true",
+        "expect": ["没有钉住条目时不提供已钉筛选"],
+    },
+    {
+        # 失效筛选值不收敛：刚解钉最后一条，列表空成一片。
+        "id": "MP13 失效筛选值不收敛",
+        "group": "mempin",
+        "file": "core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt",
+        "old": "        if (offers(filter, items, isPinned)) filter else Filter.ALL",
+        "new": "        filter",
+        "expect": ["筛选失效时收敛回全部"],
+    },
+    {
+        # 选择集不剪掉看不见的 id：批量操作会改到屏幕外那几条。
+        "id": "MP14 选择集不剪掉不可见的",
+        "group": "mempin",
+        "file": "core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt",
+        "old": "        return selected.filter { it in keep }.toSet()",
+        "new": "        return selected",
+        "expect": ["prune 去掉当前看不见的 id"],
+    },
+    {
+        # toggle 只加不减：再点一次取消不了，全选之后无法反选。
+        "id": "MP15 勾选只加不减",
+        "group": "mempin",
+        "file": "core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt",
+        "old": "        if (id in selected) selected - id else selected + id",
+        "new": "        selected + id",
+        "expect": ["toggle 勾选与取消勾选"],
+    },
+    {
+        # 批量把已钉着的也刷一遍时间：整批条目的 updatedAt 一起跳到最前。
+        "id": "MP16 批量把已钉着的也刷时间",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "                hit++\n                if (old.pinned != pinned) {",
+        "new": "                hit++\n                if (true) {",
+        "expect": ["批量钉住已钉着的不改更新时间"],
+    },
+    {
+        # 不去重：同一个 id 传两遍，missing 被算大（库里没有的条数报错）。
+        "id": "MP17 批量 id 不去重",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            val wanted = ids.toSet()\n            if (wanted.isEmpty()) return@synchronized BulkPinResult(0, 0, 0)",
+        "new": "            val wanted = ids\n            if (wanted.isEmpty()) return@synchronized BulkPinResult(0, 0, 0)",
+        "expect": ["批量钉住去重并如实报缺失"],
+    },
+    {
+        # 批量不落盘：内存看着全钉上了，重开 App 全没钉住。
+        "id": "MP18 批量改动不落盘",
+        "group": "mempin",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": "            if (changed > 0) persist()\n            BulkPinResult(",
+        "new": "            if (false) persist()\n            BulkPinResult(",
+        "expect": ["批量钉住一次落盘"],
+    },
+    {
+        # 一条都没变时不出声：用户以为点了没反应，反复点。
+        "id": "MP19 一条没变时不出声",
+        "group": "mempin",
+        "file": "core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt",
+        "old": "            unchanged > 0 -> parts += \"这 $unchanged 条$already\"",
+        "new": "            unchanged > 0 -> Unit",
+        "expect": ["一条都没变时也出声"],
     },
     # ---- 事后撤窗口（§11.21.3 后半）-----------------------------------------------
     {

@@ -289,4 +289,12 @@ text __TOTAL__ 1952
 text scripts/qa/CompensationVerification.kt 27
 text __TOTAL__ 1979
 # 2026-12-14：1979 → 1985（run-receipt-verification.sh 6 → 12，理由见上）。
-text __TOTAL__ 1985
+# 2026-12-15：1985 → 1993（§11.21.6 未做项：批量钉 / 筛选）。
+#   MemoryPinVerification.kt 新增 P-17 共 6 条读源码断言（其余 2 条是文件自身的
+#   assertContains 定义行与辅助函数），钉的是 Android/Compose 接线：
+#   MemoryScreen 必须走 MemoryPinBoard.keep / prune / note 与 vm.setMemoriesPinned，
+#   ChatViewModel 必须转发批量方法，MemoryFacade 必须调 store.setPinnedBulk。
+#   筛选/多选界面依赖 Compose，编不进 kotlinc 门禁；行为本身由 P-12…P-16 与
+#   MemoryPinBoardTest 13 条覆盖，这里只钉「界面真的接上了」。
+text scripts/qa/MemoryPinVerification.kt 8
+text __TOTAL__ 1993

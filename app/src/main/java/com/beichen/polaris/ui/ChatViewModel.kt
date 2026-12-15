@@ -786,8 +786,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             runCatching { jobStore.reconcile(System.currentTimeMillis()) }
             // 两份证据（运行态 + 回合日志）在 recoveryFor 里串行取，全部到手才 complete。
             val state = runCatching { agentRunStateStore.reconcile() }.getOrNull()
-            // 扫描 + 合成在 core（输出可被纯 JVM 断言）。异常也不能跳过 complete——
-            // 跳过等于 await 永久挂起、自动续跑静默失效。
+            // 扫描 + 合成在 core（输出可被纯 JVM 断言）。异常也不能跳过 complete——跳过等于 await 永久挂起、自动续跑静默失效。
             val recovery = runCatching { turnJournal.recoveryFor() }
                 .getOrDefault(StartupRecovery.EMPTY)
             pendingRecoveryNote = recovery.note
@@ -1804,6 +1803,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun forgetMemory(id: String) = memoryFacade.forgetMemory(id)
 
     override fun setMemoryPinned(id: String, pinned: Boolean): Boolean = memoryFacade.setMemoryPinned(id, pinned)
+    override fun setMemoriesPinned(ids: Collection<String>, pinned: Boolean): MemoryStore.BulkPinResult = memoryFacade.setMemoriesPinned(ids, pinned)
 
     /** §11.21.6：钉住条目的冲突提示（只读）。 */
     override fun memoryConflicts(id: String): List<MemoryItem> = memoryFacade.memoryConflicts(id)
