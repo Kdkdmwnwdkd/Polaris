@@ -288,16 +288,20 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt",
             "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+            "core/src/main/java/com/beichen/polaris/core/compensate/CompensationCustom.kt",
+            "core/src/main/java/com/beichen/polaris/core/compensate/CompensationCustomBook.kt",
             "core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt",
             "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
             "app/src/main/java/com/beichen/polaris/compensate/CompensationStore.kt",
             "core/src/test/java/com/beichen/polaris/core/compensate/CompensationTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/compensate/CompensationCustomTest.kt",
             "core/src/test/java/com/beichen/polaris/core/compensate/CompensationPartialTest.kt",
             "core/src/test/java/com/beichen/polaris/core/compensate/CompensationLedgerTest.kt",
             "app/src/test/java/com/beichen/polaris/compensate/CompensationStoreTest.kt",
         ],
         "classes": [
             "com.beichen.polaris.core.compensate.CompensationTest",
+            "com.beichen.polaris.core.compensate.CompensationCustomTest",
             "com.beichen.polaris.core.compensate.CompensationPartialTest",
             "com.beichen.polaris.core.compensate.CompensationLedgerTest",
             "com.beichen.polaris.compensate.CompensationStoreTest",
@@ -4743,8 +4747,8 @@ MUTATIONS = [
         "id": "CM13 判不出也记一条",
         "group": "compensate",
         "file": "app/src/main/java/com/beichen/polaris/compensate/CompensationStore.kt",
-        "old": "        val entry = Compensation.entryOf(text, at) ?: return false",
-        "new": '        val entry = Compensation.entryOf(text, at) ?: Compensation.entryOf("确认支付", at)!!',
+        "old": "        val entry = Compensation.entryOf(text, at, customRules) ?: return false",
+        "new": '        val entry = Compensation.entryOf(text, at, customRules) ?: Compensation.entryOf("确认支付", at, customRules)!!',
         "expect": ["判不出规则的动作不记"],
     },
     {
@@ -4851,6 +4855,86 @@ MUTATIONS = [
         "old": "        if (swapped) persist()\n        return swapped",
         "new": "        if (swapped) Unit\n        return swapped",
         "expect": ["全部撤完与清掉登记都落盘"],
+    },
+    {
+        # 小时按分钟算：用户写「24小时」，账本说 24 分钟后就过期——早撤晚了一步。
+        "id": "CM25 小时被按分钟算",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationCustom.kt",
+        "old": """        val ms = when (unit) {
+            "分钟" -> n * 60_000L
+            "小时" -> n * 3_600_000L
+            else -> n * 86_400_000L
+        }""",
+        "new": """        val ms = when (unit) {
+            "分钟" -> n * 60_000L
+            "小时" -> n * 60_000L
+            else -> n * 86_400_000L
+        }""",
+        "expect": ["分钟、小时、天三种写法都按毫秒换算"],
+    },
+    {
+        # 与内置同名的词也放进来：用户写一条「付款」，把内置九类里的付款顶掉。
+        "id": "CM26 同名自定义顶掉内置",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationCustom.kt",
+        "old": "            if (key.length <= builtHit) {",
+        "new": "            if (key.length < builtHit) {",
+        "expect": ["只补充不替换内置——内置已覆盖的动作词不能自定义"],
+    },
+    {
+        # 自定义规则不看信息页排除词：点「订阅记录」「取消订阅」也被记成一次出边界动作。
+        "id": "CM27 自定义规则不看排除词",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": "            if (rule.notWith.any { norm.contains(it) }) continue",
+        "new": "            if (false) continue",
+        "expect": ["信息页与取消动作不记——订阅记录、订阅管理、取消订阅都不命中"],
+    },
+    {
+        # 内置命中后直接返回：用户写的更具体「境外支付」永远被宽泛的「支付」顶掉。
+        "id": "CM28 内置命中后不再看自定义",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt",
+        "old": "        if (custom.isEmpty()) return best\n        val norm = normalize(t)",
+        "new": "        if (custom.isEmpty() || best != null) return best\n        val norm = normalize(t)",
+        "expect": ["更具体的自定义词能盖过宽泛内置，平手或更短内置优先"],
+    },
+    {
+        # 保留期只看 48 小时：用户写了 7 天可退，第 3 天记录就被删掉了。
+        "id": "CM29 长期限被 48 小时提前删掉",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt",
+        "old": "        val until = if (n.deadlineAt > n.at + KEEP_MS) {",
+        "new": "        val until = if (false) {",
+        "expect": ["长于 48 小时的自定义期限，账本不会提前删"],
+    },
+    {
+        # 记账时不传自定义规则：规则写进去了，点中按钮还是判不出、永远不记。
+        "id": "CM30 记账不带自定义规则",
+        "group": "compensate",
+        "file": "app/src/main/java/com/beichen/polaris/compensate/CompensationStore.kt",
+        "old": "        val entry = Compensation.entryOf(text, at, customRules) ?: return false",
+        "new": "        val entry = Compensation.entryOf(text, at) ?: return false",
+        "expect": ["自己写的补偿路径能落盘，点中对应按钮就按它记一条"],
+    },
+    {
+        # 留空被当成 1 分钟：用户没写期限，记进去一分钟就说已过期。
+        "id": "CM31 留空被当成 1 分钟期限",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationCustom.kt",
+        "old": "        if (s.isEmpty()) return WindowResult.Ok(Compensation.NO_WINDOW)",
+        "new": "        if (s.isEmpty()) return WindowResult.Ok(60_000L)",
+        "expect": ["期限留空是没有确定期限，不是 0 分钟已过期"],
+    },
+    {
+        # 排除词表漏了「取消」：点「取消订阅」反而被记成一次订阅。
+        "id": "CM32 排除词漏掉取消",
+        "group": "compensate",
+        "file": "core/src/main/java/com/beichen/polaris/core/compensate/CompensationCustom.kt",
+        "old": '        "列表", "帮助", "攻略", "怎么", "如何", "管理", "设置", "取消"',
+        "new": '        "列表", "帮助", "攻略", "怎么", "如何", "管理", "设置"',
+        "expect": ["信息页与取消动作不记——订阅记录、订阅管理、取消订阅都不命中"],
     },
     {
         # 只改文案不改键：弹窗写着「微信里的界面点击」，白名单里存的仍是全局组键——

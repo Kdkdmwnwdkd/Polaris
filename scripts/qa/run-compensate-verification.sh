@@ -32,6 +32,8 @@ echo "[1/2] compiling compensation harness ..."
   "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/UiDangerWords.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/compensate/Compensation.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/compensate/CompensationCustom.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/compensate/CompensationCustomBook.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/compensate/CompensationPartial.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/compensate/CompensationLedger.kt" \
   "$ROOT/app/src/main/java/com/beichen/polaris/compensate/CompensationStore.kt" \

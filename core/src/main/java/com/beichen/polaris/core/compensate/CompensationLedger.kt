@@ -174,10 +174,27 @@ class CompensationLedger(
      * （比如付款）比三天前的转账更值得留着核对。
      */
     private fun prune(at: Long) {
-        notes.removeAll { it.at < at - KEEP_MS }
+        notes.removeAll { isExpired(it, at) }
         while (notes.size > MAX_NOTES) {
             notes.removeAt(notes.lastIndex)
         }
+    }
+
+    /**
+     * 什么时候可以丢掉一条。
+     *
+     * 基础保留 [KEEP_MS]（48 小时，覆盖内置最长窗口 24 小时 + 次日回看）；
+     * 用户自己写的期限可能长于 48 小时（§11.20.5 自定义补偿路径，最长 30 天），
+     * 这时按「到期后再留一天」算——否则一条 7 天可退的记录会在第 3 天被删掉，
+     * 用户还没来得及去撤就查不到了。
+     */
+    private fun isExpired(n: Note, at: Long): Boolean {
+        val until = if (n.deadlineAt > n.at + KEEP_MS) {
+            n.deadlineAt + AFTER_DEADLINE_MS
+        } else {
+            n.at + KEEP_MS
+        }
+        return at > until
     }
 
     private fun load() {
@@ -198,8 +215,11 @@ class CompensationLedger(
     }
 
     companion object {
-        /** 保留 48 小时：最长窗口 24 小时 + 一天，够用户第二天回来看。 */
+        /** 保留 48 小时：最长内置窗口 24 小时 + 一天，够用户第二天回来看。 */
         const val KEEP_MS: Long = 48L * 60 * 60 * 1000
+
+        /** 自定义期限超过 48 小时时，到期后再留一天（与内置转账的「过期后仍可回看」同一条）。 */
+        const val AFTER_DEADLINE_MS: Long = 24L * 60 * 60 * 1000
 
         /** 上限。比坑图（200）小得多：这是「这台手机刚才做了什么」，不是长期经验。 */
         const val MAX_NOTES = 40

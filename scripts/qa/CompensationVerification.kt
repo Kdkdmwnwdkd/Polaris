@@ -10,6 +10,7 @@
 import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.core.agent.UiDangerWords
 import com.beichen.polaris.core.compensate.Compensation
+import com.beichen.polaris.core.compensate.CompensationCustom
 import com.beichen.polaris.core.compensate.CompensationLedger
 import com.beichen.polaris.core.compensate.CompensationPartial
 import java.io.File
@@ -34,6 +35,14 @@ private fun assertTrue(msg: String, cond: Boolean) {
 
 private fun assertEquals(expected: Any?, actual: Any?) {
     if (expected != actual) throw AssertionError("期望 $expected，实际 $actual")
+}
+
+private fun assertEquals(msg: String, expected: Any?, actual: Any?) {
+    if (expected != actual) throw AssertionError("$msg：期望 $expected，实际 $actual")
+}
+
+private fun assertNotNull(value: Any?) {
+    if (value == null) throw AssertionError("期望非 null，实际 null")
 }
 
 private fun tmpDir(name: String): File =
@@ -265,6 +274,75 @@ fun main() {
             val body = ledger.substringAfter("fun $from(").substringBefore("fun $to(")
             assertTrue("$from 必须落盘", body.contains("persist()"))
         }
+    }
+
+    // ---------------------------------------------- 自定义补偿路径（§11.20.5 最后一格）
+    check("C-23 自定义规则：写进去 → 点中对应按钮 → 按用户写的记进清单，重开还在") {
+        val d = tmpDir("c23")
+        val added = CompensationStore.custom(d).add(
+            "自动续费", "App Store → 订阅 → 取消续订", "Apple 支持", "7天"
+        )
+        assertTrue("应当能加上：$added", added is CompensationCustom.AddResult.Ok)
+        assertTrue("应真记了一条", CompensationStore.note(d, "确认自动续费 198 元", now))
+        CompensationStore.reset()
+        val note = CompensationStore.of(d).snapshot().first()
+        assertEquals("user:自动续费", note.rule)
+        assertEquals("自动续费", note.label)
+        assertEquals("App Store → 订阅 → 取消续订", note.how)
+        assertEquals("Apple 支持", note.who)
+        assertEquals(now + 7L * 24 * 3_600_000L, note.deadlineAt)
+        assertTrue("对象原文要留着：${note.subject}", "198 元" in note.subject)
+        val entry = Compensation.entryOf(note)
+        val status = Compensation.statusText(entry, now)
+        assertTrue("应按用户写的 7 天说还剩：$status", "还剩" in status && "7 天" in status)
+    }
+
+    check("C-24 只补内置：内置已覆盖的动作不能自定义，且内置仍优先") {
+        val d = tmpDir("c24")
+        val rejected = CompensationStore.custom(d).add("付款", "在订单里申请退款", "商户", "")
+        assertTrue("内置已覆盖应拒收", rejected is CompensationCustom.AddResult.Rejected)
+        assertEquals("被拒的不落盘", 0, CompensationStore.custom(d).rules().size)
+        val rules = CompensationCustom.toRules(CompensationStore.custom(d).rules())
+        assertNotNull(Compensation.of("确认支付", rules))
+        assertEquals("payment", Compensation.of("确认支付", rules)!!.id)
+    }
+
+    check("C-25 长于 48 小时的期限不会被账本提前删掉") {
+        val d = tmpDir("c25")
+        val day = 24L * 3_600_000L
+        val added = CompensationStore.custom(d).add(
+            "自动续费", "App Store → 订阅 → 取消续订", "Apple 支持", "7天"
+        )
+        assertTrue("应当能加上：$added", added is CompensationCustom.AddResult.Ok)
+        assertTrue("应当记下来", CompensationStore.note(d, "确认自动续费", now - 3 * day))
+        // 重开：加载时 prune 用的是真实当前时刻，第 3 天仍在 7 天期限内，不能被当老账清掉。
+        CompensationStore.reset()
+        assertEquals(1, CompensationStore.of(d).size())
+        val entry = Compensation.entryOf(CompensationStore.of(d).snapshot().first())
+        assertEquals(Compensation.State.OPEN, Compensation.state(entry, now))
+    }
+
+    check("C-26 信息页与取消动作不记，取消订阅不是出边界动作") {
+        val d = tmpDir("c26")
+        CompensationStore.custom(d).add("订阅", "在对应平台里取消续订", "平台客服", "")
+        assertEquals(false, CompensationStore.note(d, "订阅记录", now))
+        assertEquals(false, CompensationStore.note(d, "订阅管理", now))
+        assertEquals(false, CompensationStore.note(d, "取消订阅", now))
+        assertTrue("确认订阅应记", CompensationStore.note(d, "确认订阅", now))
+        assertEquals(1, CompensationStore.of(d).size())
+    }
+
+    check("C-27 读源码：点屏记一条时真读了自定义规则，页面空清单时也进得去表单") {
+        val store = read("app/src/main/java/com/beichen/polaris/compensate/CompensationStore.kt")
+        assertTrue("没把自定义规则传给判定", "CompensationCustom.toRules(custom(filesDir).rules())" in store)
+        assertTrue("判定没带自定义规则", "Compensation.entryOf(text, at, customRules)" in store)
+        val page = read("app/src/main/java/com/beichen/polaris/ui/CompensationScreen.kt")
+        assertTrue("页面没接自定义区块", "CompensationCustomSection(book = remember { CompensationStore.custom(ctx.filesDir) })" in page)
+        assertTrue("自定义区块必须在空清单分支之外", page.indexOf("CompensationCustomSection(") < page.indexOf("if (notes.isEmpty())"))
+        val section = read("app/src/main/java/com/beichen/polaris/ui/CompensationCustomSection.kt")
+        assertTrue("表单没调书的 add", "book.add(word, how, who, window)" in section)
+        assertTrue("拒收理由没贴着显示", "is CompensationCustom.AddResult.Rejected -> error = r.reason" in section)
+        assertTrue("删掉没调书的 remove", "book.remove(it.word)" in section)
     }
 
     dir.deleteRecursively()

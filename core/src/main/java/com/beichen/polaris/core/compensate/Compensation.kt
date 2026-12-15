@@ -225,8 +225,13 @@ object Compensation {
      *
      * 先看排除词：`付款码` 命中「付款」但含「码」，整条不成立——这是入口。
      * 再取最长命中词，`申请退款` 报「退款」而不是「付款」。
+     *
+     * [custom] 是用户自己写的补充规则（§11.20.5，`CompensationCustom.toRules` 产出）：
+     * **更具体的赢，平手时内置优先**。内置九类照常按最长命中判；自定义只在命中词
+     * 严格长于内置命中时才接管（`CompensationCustom.check` 已经拒掉长度不占优的
+     * 同名词），所以用户写的「境外支付」能盖过宽泛的「支付」，但写「付款」抢不走内置。
      */
-    fun of(text: String): Rule? {
+    fun of(text: String, custom: List<Rule> = emptyList()): Rule? {
         val t = text.trim()
         if (t.isEmpty()) return null
         var best: Rule? = null
@@ -239,8 +244,22 @@ object Compensation {
                 best = rule
             }
         }
+        if (custom.isEmpty()) return best
+        val norm = normalize(t)
+        for (rule in custom) {
+            if (rule.notWith.any { norm.contains(it) }) continue
+            val hit = rule.anyOf.filter { norm.contains(it) }.maxOfOrNull { it.length } ?: continue
+            if (hit > bestLen) {
+                bestLen = hit
+                best = rule
+            }
+        }
         return best
     }
+
+    /** 自定义规则的匹配键：小写 + 去掉空白（与 [CompensationCustom] 同一口径）。 */
+    internal fun normalize(text: String): String =
+        text.trim().lowercase().replace(Regex("""\s+"""), "")
 
     /**
      * 把一次点击变成清单里的一条。
@@ -259,7 +278,8 @@ object Compensation {
     )
 
     /** 便捷入口：文案判不出规则时返回 null（**不记**，宁缺勿错）。 */
-    fun entryOf(text: String, at: Long): Entry? = of(text)?.let { entry(it, at, text) }
+    fun entryOf(text: String, at: Long, custom: List<Rule> = emptyList()): Entry? =
+        of(text, custom)?.let { entry(it, at, text) }
 
     /**
      * 现在还能不能撤。

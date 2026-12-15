@@ -81,6 +81,38 @@ class CompensationStoreTest {
     }
 
     @Test
+    fun `自己写的补偿路径能落盘，点中对应按钮就按它记一条`() {
+        val at = System.currentTimeMillis()
+        val added = CompensationStore.custom(dir).add(
+            "自动续费", "App Store → 订阅 → 取消续订", "Apple 支持", "7天"
+        )
+        assertTrue("应当能加上：$added", added is com.beichen.polaris.core.compensate.CompensationCustom.AddResult.Ok)
+        assertTrue(File(dir, "compensate/custom.json").exists())
+
+        CompensationStore.reset()
+        assertEquals(1, CompensationStore.custom(dir).rules().size)
+        assertTrue(CompensationStore.note(dir, "确认自动续费 198 元", at))
+        val note = CompensationStore.of(dir).snapshot().first()
+        assertEquals("user:自动续费", note.rule)
+        assertEquals("Apple 支持", note.who)
+        assertEquals(at + 7L * 24 * 3_600_000L, note.deadlineAt)
+    }
+
+    @Test
+    fun `自定义规则不能顶掉内置——内置判得出的仍走内置`() {
+        val at = System.currentTimeMillis()
+        CompensationStore.custom(dir).add(
+            "自动续费", "App Store → 订阅 → 取消续订", "Apple 支持", "7天"
+        )
+        assertTrue(CompensationStore.note(dir, "确认支付", at))
+        assertTrue(CompensationStore.note(dir, "确认自动续费", at))
+        assertEquals(
+            listOf("user:自动续费", "payment"),
+            CompensationStore.of(dir).snapshot().map { it.rule }
+        )
+    }
+
+    @Test
     fun `落盘位置在 filesDir 下，且能给出 TTL`() {
         val at = 1_700_000_000_000L
         CompensationStore.note(dir, "转账给张三", at)

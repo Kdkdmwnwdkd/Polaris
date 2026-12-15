@@ -76,18 +76,6 @@ fun CompensationScreen() {
     var settleTarget by remember { mutableStateOf<Note?>(null) }
     var resetTarget by remember { mutableStateOf<Note?>(null) }
 
-    if (notes.isEmpty()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            AkEmptyState(
-                icon = Icons.Outlined.ReceiptLong,
-                title = "还没出过设备边界的事",
-                description = "付款、转账、发消息、注销这类一旦发生就撤不回来的动作，" +
-                    "会记在这里，并写上怎么撤、多久内、找谁。没有记录说明还没做过这样的事。"
-            )
-        }
-        return
-    }
-
     Column(
         Modifier
             .fillMaxSize()
@@ -97,7 +85,7 @@ fun CompensationScreen() {
         Spacer(Modifier.height(12.dp))
         Text(
             text = "这些动作出了这台手机，技术上撤不回来，能给的只有下一步。" +
-                "记录只留在这台手机上（含单号与金额），不进备份、不上传。",
+                "记录与自定义规则都只留在这台手机上（记录含单号与金额），不进备份、不上传。",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 21.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -108,31 +96,45 @@ fun CompensationScreen() {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        notes.forEach { note ->
-            EntryCard(
-                note = note,
-                now = now,
-                onPartial = {
-                    editing = it
-                    amountInput = ""
-                    amountErr = ""
-                },
-                onSettle = { settleTarget = it },
-                onReset = { resetTarget = it }
-            )
-            AkDivider(Modifier.padding(top = 4.dp))
-        }
+        // 空清单时也要能写自定义路径：用户点开这一页往往正是「刚订了一个想撤」。
+        CompensationCustomSection(book = remember { CompensationStore.custom(ctx.filesDir) })
 
-        Spacer(Modifier.height(22.dp))
-        Text(
-            text = "只保留最近 48 小时、最多 ${CompensationLedger.MAX_NOTES} 条。" +
-                "清空只删这份记录，不影响那笔交易本身。",
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-            AkOutlinedButton(text = "清空这份记录", onClick = { confirmClear = true })
+        if (notes.isEmpty()) {
+            AkEmptyState(
+                icon = Icons.Outlined.ReceiptLong,
+                title = "还没出过设备边界的事",
+                description = "付款、转账、发消息、注销这类一旦发生就撤不回来的动作，" +
+                    "会记在这里，并写上怎么撤、多久内、找谁。没有记录说明还没做过这样的事。"
+            )
+        } else {
+            Spacer(Modifier.height(18.dp))
+            notes.forEach { note ->
+                EntryCard(
+                    note = note,
+                    now = now,
+                    onPartial = {
+                        editing = it
+                        amountInput = ""
+                        amountErr = ""
+                    },
+                    onSettle = { settleTarget = it },
+                    onReset = { resetTarget = it }
+                )
+                AkDivider(Modifier.padding(top = 4.dp))
+            }
+
+            Spacer(Modifier.height(22.dp))
+            Text(
+                text = "没有确定期限、或期限内不超过 48 小时的记录只保留最近 48 小时；" +
+                    "写了自己期限的会留到过期后一天。最多 ${CompensationLedger.MAX_NOTES} 条。" +
+                    "清空只删这份记录，不影响那笔交易本身。",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                AkOutlinedButton(text = "清空这份记录", onClick = { confirmClear = true })
+            }
         }
         Spacer(Modifier.height(32.dp))
     }
