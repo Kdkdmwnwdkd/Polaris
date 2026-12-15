@@ -97,10 +97,12 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 # 2026-12-15：40 → 41。新增 DependencyStore（自定义语义依赖表单例）——设置页写、
 #   审批卡/计划卡片/执行日志读、备份恢复合并，与 PitStore 同一条：两个实例时删了会被
 #   旧表整份写回（删了没用，且不报错）。
+# 2026-12-16：41 → 42。新增 NotDoneStore（「没做，为什么」账簿单例）——审批拒绝 / 超时 / 熔断
+#   三处写，审批卡与「没做的事」页读，与 PitStore 同一条：两个实例时清了会被旧表写回。
 # 2026-12-14：37 → 38。新增 AutoBackupStore（自动备份策略与结果）——
 # 它按 filesDir 缓存一份状态，与 PitStore / DoneLibraryStore 同一条：
 # 「上次成功时间」若有两个实例各持一份，界面与写入方各说各话。
-check("A1 清单条数为 41", len(entries) == 41, f"实际 {len(entries)}")
+check("A1 清单条数为 42", len(entries) == 42, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

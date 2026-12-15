@@ -90,7 +90,28 @@ private const val PIT_SAMPLE_IN_HINT = 60
  *    三不（不计数、不清除、不拦截）。
  * 被拦截的调用不更新状态：模型必须改参数/换工具才能解锁。
  */
-class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = null) {
+/**
+ * 「没做，为什么」的写口（§11.19.6）。
+ *
+ * 放在本文件而不是直接依赖 `NotDoneBook`：只编 `FailureGuard.kt` 与坑图一族的
+ * harness（pitbook / pitstamp 等）不应为了一条提醒多编一个文件、多一份失败可能。
+ * 实现是 core.agent 的 `NotDoneBook`（app 层单例 `NotDoneStore` 持有）——
+ * 三个方法就是系统能确认的三类否定决策：用户拒绝 / 确认卡没人回应 / 反复失败放弃。
+ */
+interface NotDoneSink {
+    fun refused(key: String, tool: String, sample: String)
+    fun unanswered(key: String, tool: String, sample: String)
+    fun stuck(key: String, tool: String, sample: String)
+}
+
+class FailureGuard(
+    private val pits: com.beichen.polaris.core.pit.PitSink? = null,
+    /**
+     * 「没做，为什么」（§11.19.6）：同一调用失败到第 2 次（熔断阈值）时记一条 STUCK。
+     * **只记不判**——绝不回流本类的是否拦截判定（与坑图同一条纪律）。
+     */
+    val notDone: NotDoneSink? = null
+) {
 
     // T03 并行批：多个只读工具在 async 内并发 check/onExecuted（不同指纹键），
     // 裸 HashMap 并发 put 会丢键/resize 损坏（QA 已复现 199/200、166/200）。
@@ -234,6 +255,12 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
             // 注意这是**单向**的——坑图绝不会回流影响 [check] 的判定，
             // 否则就等于把 W-8 修掉的那个「跨会话永久毒化」原样装回来。
             if (tool.isNotEmpty()) pits?.onFailed(tool, site.ifEmpty { fingerprint }, code, sample)
+            // §11.19.6「记为什么没做」：第 2 次失败正是 requiresChangedCall 的门槛——
+            // 「试了几次没过，放弃了」在这一刻成立。只在这一次记，之后被熔断拦住的重复
+            // 调用不再计数（否则同一处被拦 10 次会把 hits 写成 10）。
+            if (tool.isNotEmpty() && cur.failures + 1 == STUCK_AT_FAILURES) {
+                runCatching { notDone?.stuck(site.ifEmpty { fingerprint }, tool, sample) }
+            }
         } else {
             // 成功清指纹：调用已被证明可工作，允许后续原样重试
             states.remove(fingerprint)
@@ -256,6 +283,11 @@ class FailureGuard(private val pits: com.beichen.polaris.core.pit.PitSink? = nul
     fun clear() {
         states.clear()
         unknownReplay.clear()
+    }
+
+    companion object {
+        /** [FailureState.requiresChangedCall] 的阈值：同参失败到第 2 次起熔断（「试了几次没过」）。 */
+        private const val STUCK_AT_FAILURES = 2
     }
 }
 

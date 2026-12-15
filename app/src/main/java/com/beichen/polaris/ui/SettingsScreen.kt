@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -699,6 +700,14 @@ fun SettingsScreen(
                     title = "动作后果",
                     description = "自己写「这个动作还会顺带影响什么」",
                     onClick = { onNavigate(AppDest.DEPENDENCY) }
+                )
+                // 没做的事（§11.19.6）：与「踩过的坑」成对——那个记失败了什么，
+                // 这个记**决定不做什么、为什么**（只提醒，不替你决定）。
+                AkListItem(
+                    icon = Icons.Outlined.History,
+                    title = "没做的事",
+                    description = "你拒绝过的、没人回应的、放弃了的",
+                    onClick = { onNavigate(AppDest.NOT_DONE) }
                 )
                 // 出了边界的事（§11.20.5）：与「踩过的坑」同一组——都是「发生过什么」，
                 // 差别是这里记的动作**撤不回来**，所以每一条都带补救路子。

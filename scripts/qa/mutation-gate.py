@@ -936,6 +936,26 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.ExecutionTierTest"],
     },
+    # 「没做，为什么」（§11.19.6，2026-12-16）。闭包照 unknownreplay 组：NotDone 用到
+    # PitDigest 翻人话，NotDoneTest 还要编 FailureGuard（它在第 2 次失败时记 STUCK）。
+    # 它守的是「三种原因不串、次数/保留期/上限不错」——坏法都是安静的：
+    # 没人回应被写成拒绝、过期不删、时钟回拨把记录改旧、上限形同虚设。
+    "notdone": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+            "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/NotDone.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/NotDoneTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.NotDoneTest"],
+    },
     "attachment": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
@@ -5432,6 +5452,88 @@ MUTATIONS = [
         "old": "        val amount = if (cny < 0.01) \"不到 1 分钱\" else \"约 \" + fmt(cny) + \" 元\"",
         "new": "        val amount = \"约 \" + fmt(cny) + \" 元\"",
         "expect": ["不到一分钱不显示成 0 元"],
+    },
+    # ---------------- 「没做，为什么」（§11.19.6，2026-12-16） ----------------
+    {
+        # 提醒里抹掉「这次仍由你定」：读起来像平台已经决定了，用户不再有机会允许。
+        "id": "ND1 拒绝提醒抹掉用户决定权",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/NotDone.kt",
+        "old": '''                "上次（$age）这一步被你拒绝了$more。这次允不允许仍由你定。"''',
+        "new": '''                "上次（$age）这一步被你拒绝了$more。"''',
+        "expect": ["拒绝的提醒：说清上次拒绝过，并声明这次仍由用户决定"],
+    },
+    {
+        # 没人回应写成被拒：替用户表态，下次文案还会用「你拒绝了」。
+        "id": "ND2 没人回应写成被拒",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/NotDone.kt",
+        "old": '''                "上次（$age）这张确认卡没人回应$more——不是拒绝。"''',
+        "new": '''                "上次（$age）这一步被你拒绝了$more。这次允不允许仍由你定。"''',
+        "expect": ["没人回应必须说不是拒绝"],
+    },
+    {
+        # 同键同因不累加：拒绝三次也只显示一次，用户看不到「已经拒过几次」。
+        "id": "ND3 同键同因不累加次数",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/NotDone.kt",
+        "old": "                    hits = old.hits + 1,",
+        "new": "                    hits = old.hits,",
+        "expect": ["同键同因累加次数且第一次时间不变"],
+    },
+    {
+        # 时钟回拨把记录改旧：调早系统时间一天，上次拒绝变成「一天前」还可能被误删。
+        "id": "ND4 时钟回拨把记录改旧",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/NotDone.kt",
+        "old": "                    lastAt = maxOf(old.lastAt, at)",
+        "new": "                    lastAt = at",
+        "expect": ["时钟回拨不把记录改旧也不当过期"],
+    },
+    {
+        # 过期判定方向反了：新的记录全被当过期的清掉，提醒永远不出现。
+        "id": "ND5 过期判定方向反了",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/NotDone.kt",
+        "old": "    private fun expired(n: NotDoneNote, at: Long): Boolean = at - n.lastAt > NotDone.KEEP_MS",
+        "new": "    private fun expired(n: NotDoneNote, at: Long): Boolean = at - n.lastAt < NotDone.KEEP_MS",
+        "expect": ["超过 30 天未再发生就过期"],
+    },
+    {
+        # 上限形同虚设：记录无限增长，写盘越来越慢。
+        "id": "ND6 上限不淘汰",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/NotDone.kt",
+        "old": "        while (notes.size > NotDone.MAX_NOTES) {",
+        "new": "        while (false && notes.size > NotDone.MAX_NOTES) {",
+        "expect": ["上限 100 条时先淘汰次数少且最久没出现的"],
+    },
+    {
+        # 第 2 次失败不记 STUCK：同一处试了几回没过，账本上什么都没有。
+        "id": "ND7 第 2 次失败不记 STUCK",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+        "old": "            if (tool.isNotEmpty() && cur.failures + 1 == STUCK_AT_FAILURES) {",
+        "new": "            if (tool.isNotEmpty() && cur.failures + 1 == 99) {",
+        "expect": ["同一调用失败到第 2 次才记一次 STUCK"],
+    },
+    {
+        # 第 1 次失败就记 STUCK：偶然错一次被写成「放弃了」。
+        "id": "ND8 第 1 次失败就记 STUCK",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+        "old": "            if (tool.isNotEmpty() && cur.failures + 1 == STUCK_AT_FAILURES) {",
+        "new": "            if (tool.isNotEmpty() && cur.failures + 1 >= 1) {",
+        "expect": ["同一调用失败到第 2 次才记一次 STUCK"],
+    },
+    {
+        # 净化不挡未知原因：脏记录（未知 reason）会让页面显示半句没有主语的提醒。
+        "id": "ND9 净化放过未知原因",
+        "group": "notdone",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/NotDone.kt",
+        "old": "            if (key.isEmpty() || NotDoneReason.of(n.reason) == null) return@forEach",
+        "new": "            if (key.isEmpty()) return@forEach",
+        "expect": ["净化掉坏条目"],
     },
 ]
 

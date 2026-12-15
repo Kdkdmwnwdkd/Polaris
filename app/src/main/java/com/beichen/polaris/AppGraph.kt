@@ -19,6 +19,7 @@ import com.beichen.polaris.pet.PetState
 import com.beichen.polaris.backup.AutoBackupStore
 import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.effects.DependencyStore
+import com.beichen.polaris.notdone.NotDoneStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
@@ -390,6 +391,16 @@ object AppGraph {
                     "与 PitStore 同一条：整表读入 + 整表写回，两个实例时用户点了「清空」，" +
                     "下一笔记一条就把旧表整份写回——清了没用，且不报错",
                 reset = { CompensationStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "NotDoneStore",
+                packageName = "com.beichen.polaris.notdone",
+                link = "「没做，为什么」（审批拒绝/超时/反复失败的位置，审批卡与「没做的事」页读、" +
+                    "对话页三处写）。与 PitStore 同一条：整表读入 + 整表写回，两个实例时用户点了「清空」，" +
+                    "下一次记一条就把旧表整份写回——清了没用，且不报错",
+                reset = { NotDoneStore.reset() }
             )
         )
         add(

@@ -484,6 +484,11 @@ class RegistryToolExecutor(
                 }
                 is Consent.Decision.Denied -> {
                     AgentLogger.w("Tool", "审批未通过，拒绝执行 ${call.name}")
+                    // §11.19.6：用户点了拒绝也是一次「没做」——跨回合记住这个位置，
+                    // 下次同一处的审批卡上补一行「上次被你拒绝过」。只提醒，不自动拒绝。
+                    runCatching {
+                        failureGuard.notDone?.refused(site, call.name, call.arguments.toString().take(160))
+                    }
                     val text = DenyMessage.denied(call.name)
                     return ToolCallOutcome.Completed(
                         toolMessageOf(
@@ -503,6 +508,11 @@ class RegistryToolExecutor(
                     // 否则模型会把「用户没看屏幕」读成「用户不要这个操作」，换工具再试，
                     // 用户就再收到一张卡。
                     AgentLogger.w("Tool", "审批超时（时限内无人回应），未执行 ${call.name}")
+                    // §11.19.6：单独记成 UNANSWERED，绝不能写成 REFUSED——两者下次的
+                    // 提醒文案不同（「不是拒绝」），混了就是替用户表态。
+                    runCatching {
+                        failureGuard.notDone?.unanswered(site, call.name, call.arguments.toString().take(160))
+                    }
                     val text = DenyMessage.timedOut(call.name)
                     return ToolCallOutcome.Completed(
                         toolMessageOf(

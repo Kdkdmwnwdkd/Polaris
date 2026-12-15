@@ -103,6 +103,14 @@ enum class AppDest(
      * 什么，系统查不到，得我自己告诉它」时才来写一笔的地方。
      */
     DEPENDENCY("dependency", "动作后果", "动作后果", Icons.Outlined.WarningAmber),
+    /**
+     * 没做的事（§11.19.6）：它决定不做的事和原因（你拒绝的审批 / 没人回应的确认卡 /
+     * 反复失败被拦下的位置）。
+     *
+     * 与坑图、判据库同一条：不进抽屉。这是一页「它凭什么下次还提醒我这件事」的查看页，
+     * 不是工作页。
+     */
+    NOT_DONE("not-done", "没做的事", "没做的事", Icons.Outlined.History),
     BOOKMARKS("bookmarks", "收藏", "收藏", Icons.Outlined.Bookmark),
     /** W-69：全部对话——抽屉只留最近 8 条，旧的按标题找不到了，补一个完整列表页。 */
     CONVERSATIONS("conversations", "全部对话", "全部对话", Icons.Outlined.History),

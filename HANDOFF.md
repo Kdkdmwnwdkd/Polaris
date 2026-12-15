@@ -1847,6 +1847,25 @@ harness 基线 214 → 215。
 变异组 `compensate` 新增 CM25–CM32 全捕获；文本断言 2024 未增、单测 1593 → 1612（126 文件）、
 harness 基线 215 不变。真机验证看真机矩阵 AV 组。
 
+**2026-12-16 第四十九轮**：§11.19.6 想法池第一条——记「为什么没做」（只记系统能确认的三类，只提醒、不拦截）。
+
+现在的记忆全是「做了什么」，坑图记「哪里失败了」，两者都没记「**决定不做**」：
+同回合的拒绝文案说过一次，跨回合就忘了——下次同一个位置又弹一张一样的卡。
+本轮先落能确认的三类，原文那三条例子里「要验证码 / 扣款记录」没有可靠信号，不自动写。
+
+| 内容 | 判据 |
+|---|---|
+| `core/agent/NotDone.kt`（零 Android） | `NotDoneReason`（REFUSED 用户拒绝 / UNANSWERED 确认卡没人回应 / STUCK 同一处试了几次没过）；`NotDoneBook`：位置键与坑图同源 `PitSite`；原子写 + `.bak` 回退；30 天保留、上限 100、坏文件当空表；时钟回拨不把记录改旧；`hintOf` 三种原因各说各的（**没人回应明说「不是拒绝」**）；`actionOf/describe` 复用 `PitDigest` 翻人话 |
+| 写点三处 | `ToolExecutor` 的 `Consent.Decision.Denied` → REFUSED、`TimedOut` → UNANSWERED；`FailureGuard.onExecuted` 在第 2 次失败（熔断阈值那一刻）→ STUCK，只记一次（被熔断拦下的重复不涨次数）；经 `RealAgentLoop` / `AgentLoopFactory` 透传 `notDone` 到 `NotDoneStore` 单例 |
+| 读点两处 | `ChatViewModel.requestApproval` 在审批卡正文补一行「上次（…）」（`undoNote` 与 `preview` 之间；位置键用同一套前台三参数重算，与执行器/坑图同源）；设置 → 数据 →「没做的事」只读列表页（按应用分组、可清空）；`NotDoneStore` 登记 `AppGraph`（41 → 42） |
+
+边界：不猜无信号的原因（验证码 / 扣款记录）；免审放行的动作不经审批不记；出站确认卡不带这行；
+**只提醒、不拦截**（不进入免审 / 档位 / 超时跳过判定）；不进备份；清空只删这份记录。
+
+判据：20 条 `NotDoneTest` + harness `run-notdone-verification.sh` 17 条（8 行为 + 9 读源码钉接线）+
+变异组 `notdone` ND1–ND9 全捕获；文本断言 2024 未增、单测 1612 → 1632（127 文件）、
+harness 基线 215 → 216。真机验证看真机矩阵 AW 组。
+
 
 ## 1. 上手三条命令
 

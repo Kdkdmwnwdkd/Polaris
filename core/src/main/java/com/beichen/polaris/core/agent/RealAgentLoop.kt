@@ -273,7 +273,7 @@ class RealAgentLoop(
     private val foregroundPackage: () -> String = { "" },
     /** 坑图页面段（§11.21.2）：Activity 类名；空串 = 不拼。与包名同源同新鲜度。见 `PitPage`。 */
     private val foregroundPage: () -> String = { "" },
-    /** 坑图指纹段（§11.21.8）：这一屏的结构指纹；空串 = 不拼。见 `PageStamp`。 */ private val foregroundStamp: () -> String = { "" }, private val extraEffects: () -> List<com.beichen.polaris.core.effects.Effects.Rule> = { emptyList() } // §11.21.4 ④：执行日志后果预演，不参与判定
+    /** 坑图指纹段（§11.21.8）：这一屏的结构指纹；空串 = 不拼。见 `PageStamp`。 */ private val foregroundStamp: () -> String = { "" }, private val extraEffects: () -> List<com.beichen.polaris.core.effects.Effects.Rule> = { emptyList() }, private val notDone: NotDoneBook? = null // §11.21.4 ④：执行日志后果预演，不参与判定；notDone = §11.19.6「没做，为什么」
 ) : AgentLoop {
     /**
      * T04：失败熔断 + 调用指纹去重。
@@ -284,7 +284,7 @@ class RealAgentLoop(
      * 两次 service_not_ready（瞬时故障）把恒定指纹的失败计数永久留下，下个回合服务
      * 就绪后 ui_tree 仍被 requires_changed_call 挡死，模型「有眼无手」任务必败。
      */
-    private val failureGuard = FailureGuard(pits)
+    private val failureGuard = FailureGuard(pits, notDone)
     /**
      * 本步已尝试的请求次数（P5-1）。
      *

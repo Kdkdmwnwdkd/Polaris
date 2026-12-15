@@ -64,7 +64,7 @@ hr{border:none;border-top:1px solid var(--line);margin:30px 0}
 <div class="wrap">
 <span class="badge">修复纪实</span>
 <h1>北辰 · 产品决策总表</h1>
-<p class="sub">最后更新 2026-12-15</p>
+<p class="sub">最后更新 2026-12-16</p>
 
 <blockquote>
 <p><strong>这是一份活文档。</strong> 以后每次讨论完，只改这一份，不再新建文件。<br />
@@ -4496,6 +4496,59 @@ commit(action = &quot;退款&quot;)
 </ul>
 <p>作用：下次遇到同样情况<strong>不用重新纠结</strong>。而且它是"良心"外设的知识来源——判据不只是规则表，还有"上次这里我停过"。</p>
 <p>成本：低（数据结构同负知识，多一个字段）。</p>
+<p><strong>已做（2026-12-16）：记"为什么没做"——只记系统能确认的三类否定决策。</strong></p>
+<p>原文三条例子（要验证码 / 扣款记录 / 试了两次界面没变）里，前两条没有可靠信号，<br />
+不自动写；这次先落<strong>能确认的三类</strong>，并统一一条纪律：<strong>只提醒、不拦截</strong>。<br />
+<code>core/agent/NotDone.kt</code>（零 Android）：<code>NotDoneReason</code>（REFUSED / UNANSWERED / STUCK）、<br />
+<code>NotDoneBook</code>（位置键与坑图同源 <code>PitSite</code>，原子写 + <code>.bak</code> 回退，30 天保留、上限 100、<br />
+坏文件当空表；时钟回拨不把记录改旧）、<code>hintOf</code>（三种原因各说各的，<strong>没人回应必须明说<br />
+「不是拒绝」</strong>）、<code>actionOf/describe</code> 复用 <code>PitDigest</code> 翻人话。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>只记系统能确认的三类</strong></td>
+<td>编一条「因为要验证码」记下来，用户会看到一句我们猜的原因</td>
+</tr>
+<tr>
+<td><strong>UNANSWERED 与 REFUSED 分开</strong></td>
+<td>没人回应写成被拒——替用户表态，下次文案还说「你拒绝了」</td>
+</tr>
+<tr>
+<td><strong>同一调用失败到第 2 次（熔断阈值）才记 STUCK，且只记那一次</strong></td>
+<td>第 1 次失误就被记成「放弃了」；或同一回合被熔断拦 10 次把次数写成 10</td>
+</tr>
+<tr>
+<td><strong>只提醒、不拦截</strong>：不进入免审/档位/超时跳过判定</td>
+<td>下次同一位置被自动拒掉——用户改主意也无路可走</td>
+</tr>
+<tr>
+<td><strong>位置键与坑图同源（<code>PitSite</code>：包名/页面/指纹/工具/动作锚点）</strong></td>
+<td>同一个「这里」两个账本各算各的，或换了 App 还串</td>
+</tr>
+<tr>
+<td><strong>过期 30 天、上限 100、清空走单例</strong></td>
+<td>记录永久留着成了「黑账」；或页面清了被下一次写回</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点三处：<code>ToolExecutor</code> 的 <code>Consent.Decision.Denied</code> → REFUSED、<code>TimedOut</code> → UNANSWERED；<br />
+<code>FailureGuard.onExecuted</code> 在第 2 次失败（<code>requiresChangedCall</code> 阈值）时 → STUCK，经<br />
+<code>RealAgentLoop</code> / <code>AgentLoopFactory</code>（新增 <code>notDone</code> 参数）落到 <code>NotDoneStore</code> 单例。<br />
+读点两处：<code>ChatViewModel.requestApproval</code> 在审批卡正文（<code>undoNote</code> 与 <code>preview</code> 之间）<br />
+补一行「上次（…）」，位置键用同一套前台三参数重算；设置 → 数据 →「没做的事」新增<br />
+只读列表页（按应用分组，可清空）。<code>NotDoneStore</code> 登记 <code>AppGraph</code>（41 → 42）。</p>
+<p>边界：不自动写需要推断的原因（验证码 / 扣款记录 / 版面没变留下的都是坑图与账本，<br />
+不是这里的判断）；只记审批卡上的拒绝与超时，免审放行的动作不经审批不记；出站确认<br />
+（<code>requestEgressConsent</code>）的卡不带这行；不跨设备（不进备份）；清空只删这份记录。</p>
+<p>判据：20 条 <code>NotDoneTest</code> + harness <code>run-notdone-verification.sh</code> 17 条（8 行为 + 9 读<br />
+源码钉接线）+ 变异组 <code>notdone</code> ND1–ND9 全捕获；文本断言 2024 未增、<br />
+单测 1612 → 1632（127 文件）、harness 基线 215 → 216。</p>
 <h4>11.19.7 什么会杀死这套架构</h4>
 <p>想创新也得想什么会让它崩。四条，每条都指向"我们选的那层是对的"：</p>
 <div class="tblwrap"><table>
@@ -7488,7 +7541,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>215 个 runner 全跑到，PASS=214 / SKIP=1 / FAIL=0</strong>（唯一 SKIP 是未传 APK 的静态反验，已对 1.1033 单独补跑通过；<code>gate.sh</code> 六条全过；2026-12-15 复跑）+ 文本断言 <strong>2024 条 / 87 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-15 复跑）+ JVM 单测 <strong>126 个文件 / 1612 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>216 个 runner 全跑到，PASS=215 / SKIP=1 / FAIL=0</strong>（唯一 SKIP 是未传 APK 的静态反验，已对 1.1034 单独补跑通过；<code>gate.sh</code> 六条全过；2026-12-16 复跑）+ 文本断言 <strong>2024 条 / 87 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-16 复跑）+ JVM 单测 <strong>127 个文件 / 1632 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -7654,7 +7707,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 </tr>
 <tr>
 <td><strong>想法池（§11.19）</strong></td>
-<td><strong>无外部来源，是前几节推出来的</strong>。六条：Action IR（动作语义化）、可回放三衍生（预警/接力/教学）、意图回声、权限人格化、时间资源化、否定性决策。全部标注为设想非结论</td>
+<td><strong>无外部来源，是前几节推出来的</strong>。六条：Action IR（动作语义化）、可回放三衍生（预警/接力/教学）、意图回声、权限人格化、时间资源化、否定性决策（2026-12-16 落第一版：审批拒绝 / 没人回应 / 反复失败三类，只提醒不拦截）。全部标注为设想非结论</td>
 <td>筛选标准：别人没做 + 我们做得了 + 越用越值钱；依赖链：钩子→账本→IR→技能→前推</td>
 </tr>
 <tr>
@@ -8004,7 +8057,8 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 | 2026-12-15 | <strong>§11.21.7 最后一格兑现：停止气泡能承载动作——「去自动备份」直达真能按的入口</strong>。原条目是「一键退回本回合改动」按钮，按 12-11 改判不做自动撤回（撤掉已生效改动是替用户做决定）；本轮补的是另一半：摘要第二句说「要退的话去『编辑器 → 自动备份』」时，气泡上给一个真按钮。<code>UiItem.Assistant</code> 新增 <code>action</code>（随会话落盘：写入 / 单条读回 / 逐轮重建三条路径都带，切走再回来按钮还在），<code>core/UiAction</code> 只登记 <code>OPEN_FILE_BACKUP</code> 一个动作 id（core 不认路由名，路由改名不会把旧会话变成死链）；<code>StopNotice.notice()</code> 一次返回正文 + <code>canRetreat</code>，与第二句同源（同一次 <code>SafePoint.judge</code> 的 <code>retreat</code>），只读 / 碰屏 / 写失败 / shell 重定向都不挂；<code>ChatViewModel</code> 取消分支只在 <code>canRetreat</code> 时挂动作；点击后 <code>AppScaffold</code> 跳编辑器并置一次性标记，<code>EditorScreen</code> 等布局算出滚动上限后滚到列表最下方的自动备份区并清标记；ChatScreen 不直接调用任何恢复（只指路，撤不撤由用户在备份页自己按）。边界：动作只挂停止气泡；没有「一键退回」；未知动作 id 视为无动作。判据：7 条 <code>StopNoticeTest</code> 新用例 + 4 条 <code>UiActionPersistenceTest</code> + harness <code>run-stop-action-verification.sh</code> 13 条（6 行为 + 7 读源码）+ 变异组 <code>notice</code> 新增 SA1–SA2、<code>attachment</code> 新增 UA1–UA3 全捕获；文本断言 2024 未增、单测 1546 → 1557（122 文件）、harness 基线 212 → 213 |<br />
 | 2026-12-15 | <strong>§11.21.4 未做项 ④ 兑现：自定义语义依赖规则表——系统查不到的事让用户自己写</strong>。原条目写明「语义依赖仍是人工表」：这类依赖观测不到、系统里也查不到，只能是人工表——但原来这张表只有代码里写死的那几家，用户遇到没登记的动作审批卡只能沉默。本轮设置页新增「动作后果」页（<code>DependencyScreen</code> + <code>AppDest.DEPENDENCY</code>），写「动作词 → 后果」，审批卡/计划卡片/执行日志三处后果预演立即可见。规则<strong>补充</strong>内置表而非替换（同条后果按文案去重，内置「登录态失效」与用户「小程序登录态没了」并存）；内置规则永不被覆盖或删除。口径：动作词 2–12 字、后果 1–40 字、最多 20 条、重复拦下（归一后比大小写与空格）、删除按归一键、后果只按换行与顿号拆（逗号不拆）、统一排除词（说明/记录/详情/教程…）防信息页噪音、只读不查、落盘原子写 + .bak 回退 + 损坏不当空表、备份恢复是合并（本机动作词优先）、<code>ToolExecutor</code>/<code>PlanTool</code> 全链路透传。边界：只有「动作文案命中 → 后果文案」，无条件/例外/包名限定，不改变审批判定。判据：23 条 <code>DependencyRulesTest</code> + 5 条 <code>BackupDependencyTest</code> + <code>ApprovalPreviewTest</code> +2 + harness <code>run-dependency-rules-verification.sh</code> 15 条（10 行为 + 5 读源码）+ 变异组 <code>deprules</code> DR1–DR8 全捕获；文本断言 2024 未增、单测 1557 → 1585（124 文件）、harness 基线 213 → 214 |<br />
 | 2026-12-15 | <strong>§11.21.5 未做项 ① 兑现：快 / 稳两档执行取向 + 只报算得出来的那一项</strong>。原条目说两档报价「等策略层、硬编两个数字就是编」；本轮按同一条纪律落地真实存在的那两档——计划模式关（快）/ 开（稳，先只读演练、出计划、批准后动手，多一轮计划调用）。新增 <code>core/agent/ExecutionTier.kt</code>（零 Android：<code>fromPlanMode</code> / <code>planModeOf</code> / <code>labelOf</code> / <code>summaryOf</code> / <code>extraRoundQuote</code>），新增 <code>ui/ExecutionTierBar.kt</code> 放在输入栏上方（两枚下划线 chip「快 / 稳」+ 一句说明），切换写回 <code>SettingsFacade.setPlanMode</code>（与设置页「先计划后执行」同一个真源，契约补 <code>planMode</code> / <code>setPlanMode</code>）。报价只报稳档多一轮计划调用的输入侧估算：取最近一条带用量回答的 <code>usage.promptTokens</code>（实测）× <code>ModelPricing.priceFor</code> 牌价 × <code>RunReceipt.USD_TO_CNY</code> 汇率；<strong>不报时间</strong>（与电量同罪）、<strong>不报整单</strong>（步数与输出未知）；没牌价 / 没有上一轮用量明说未知、本地模型不按 token 计费、不到 1 分钱不显示 0.00 元。边界：没有两种模型/核验强度的整单报价；稳档多出来的输出与审批等待不计入。判据：8 条 <code>ExecutionTierTest</code> + harness <code>run-execution-tier-verification.sh</code> 15 条（7 读源码 + 8 行为）+ 变异组 <code>executiontier</code> ET1–ET7 全捕获；文本断言 2024 未增、单测 1585 → 1593（125 文件）、harness 基线 214 → 215 |<br />
-| 2026-12-15 | <strong>§11.20.5 最后一格兑现：自定义补偿路径——境外支付与订阅类让用户自己写</strong>。原条目写明「境外支付与订阅类仍未做（各家取消期限差异大，硬写就是编）」。新增 <code>core/compensate/CompensationCustom.kt</code>（零 Android：动作词 2–16 字、怎么撤 4–100 字、找谁 2–40 字且拒只写「客服」、期限留空=没有确定期限或 <code>N分钟/N小时/N天</code> 最多 30 天；解析 / 校验 / 净化 / 转 <code>Compensation.Rule</code>），<code>CompensationCustomBook.kt</code>（原子写 + <code>.bak</code> 回退，被拒不写盘）；<code>Compensation.of(text, custom)</code> 改为<strong>更具体的赢、平手内置优先</strong>（写「付款」被拒，写「境外支付」可接管宽泛的「支付」）；自定义规则带统一信息页排除词（含「取消」）；<code>CompensationLedger</code> 保留期对长于 48 小时的期限改为「到期后再留一天」，不再第 3 天删掉 7 天可退记录；<code>CompensationStore</code> 同一单例同时持有清单与自定义规则表并在 <code>note</code> 时把规则带进判定；新增 <code>ui/CompensationCustomSection.kt</code> 接进清单页（空清单时表单也在）。边界：只按按钮文案匹配、不按包名/条件、不改审批与执行判定；自定义规则与清单一样不进备份。判据：17 条 <code>CompensationCustomTest</code> + <code>CompensationStoreTest</code> +2 + harness <code>run-compensate-verification.sh</code> 新增 C-23…C-27 + 变异组 <code>compensate</code> 新增 CM25–CM32 全捕获；文本断言 2024 未增、单测 1593 → 1612（126 文件）、harness 基线 215 不变 |</p>
+| 2026-12-15 | <strong>§11.20.5 最后一格兑现：自定义补偿路径——境外支付与订阅类让用户自己写</strong>。原条目写明「境外支付与订阅类仍未做（各家取消期限差异大，硬写就是编）」。新增 <code>core/compensate/CompensationCustom.kt</code>（零 Android：动作词 2–16 字、怎么撤 4–100 字、找谁 2–40 字且拒只写「客服」、期限留空=没有确定期限或 <code>N分钟/N小时/N天</code> 最多 30 天；解析 / 校验 / 净化 / 转 <code>Compensation.Rule</code>），<code>CompensationCustomBook.kt</code>（原子写 + <code>.bak</code> 回退，被拒不写盘）；<code>Compensation.of(text, custom)</code> 改为<strong>更具体的赢、平手内置优先</strong>（写「付款」被拒，写「境外支付」可接管宽泛的「支付」）；自定义规则带统一信息页排除词（含「取消」）；<code>CompensationLedger</code> 保留期对长于 48 小时的期限改为「到期后再留一天」，不再第 3 天删掉 7 天可退记录；<code>CompensationStore</code> 同一单例同时持有清单与自定义规则表并在 <code>note</code> 时把规则带进判定；新增 <code>ui/CompensationCustomSection.kt</code> 接进清单页（空清单时表单也在）。边界：只按按钮文案匹配、不按包名/条件、不改审批与执行判定；自定义规则与清单一样不进备份。判据：17 条 <code>CompensationCustomTest</code> + <code>CompensationStoreTest</code> +2 + harness <code>run-compensate-verification.sh</code> 新增 C-23…C-27 + 变异组 <code>compensate</code> 新增 CM25–CM32 全捕获；文本断言 2024 未增、单测 1593 → 1612（126 文件）、harness 基线 215 不变 |<br />
+| 2026-12-16 | <strong>§11.19.6 想法池第一条落地：记「为什么没做」——只记系统能确认的三类否定决策，只提醒、不拦截</strong>。<code>core/agent/NotDone.kt</code>（零 Android）：<code>NotDoneReason</code>（REFUSED / UNANSWERED / STUCK）、<code>NotDoneBook</code>（位置键与坑图同源 <code>PitSite</code>；原子写 + <code>.bak</code> 回退；30 天保留、上限 100；坏文件当空表；时钟回拨不改旧）、<code>hintOf</code>（三种原因各说各的，没人回应明说「不是拒绝」）、<code>actionOf/describe</code> 复用 <code>PitDigest</code>；<code>FailureGuard</code> 挂同一本（第 2 次失败＝熔断阈值那一刻记一次 STUCK，不回流判定）；<code>ToolExecutor</code> 的拒绝/超时分支分别记 REFUSED / UNANSWERED；<code>RealAgentLoop</code>/<code>AgentLoopFactory</code> 透传 <code>notDone</code>；<code>ChatViewModel.requestApproval</code> 在审批卡正文补一行「上次（…）」（位置键同一套前台三参数）；<code>NotDoneStore</code> 单例登记 <code>AppGraph</code>（41→42）；设置 → 数据新增「没做的事」只读页（按应用分组、可清空）。边界：不猜「要验证码 / 扣款记录」这类无信号原因；免审放行不经审批不记；出站确认卡不带；不进备份。判据：20 条 <code>NotDoneTest</code> + harness <code>run-notdone-verification.sh</code> 17 条（8 行为 + 9 读源码）+ 变异组 <code>notdone</code> ND1–ND9 全捕获；文本断言 2024 未增、单测 1612 → 1632（127 文件）、harness 基线 215 → 216 |</p>
 <p class="foot">北辰 · Polaris · 这份文件由仓库内 markdown 生成，源文件：<code>北辰-产品决策总表.md</code></p>
 </div>
 </body>

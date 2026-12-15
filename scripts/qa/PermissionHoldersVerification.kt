@@ -104,7 +104,7 @@ fun main() {
 
     check("PH-09 审批入口只在 ui_tap / ui_click 时查并拼进卡片正文") {
         has("收窄", vm, "if (toolName == \"ui_tap\" || toolName == \"ui_click\") PermissionHolderProbe.noteFor(app, args)")
-        has("进正文", vm, "listOf(roles, holders, undoNote.orEmpty(), preview)")
+        has("进正文", vm, "listOf(roles, holders, undoNote.orEmpty(), lastTime, preview)")
     }
 
     check("PH-10 探针走 PackageManager 查询，不跑 shell") {

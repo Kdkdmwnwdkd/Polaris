@@ -30,6 +30,7 @@ import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.effects.DependencyStore
 import com.beichen.polaris.pit.DoneLibraryStore
 import com.beichen.polaris.core.pit.PitSite
+import com.beichen.polaris.notdone.NotDoneStore
 import com.beichen.polaris.automation.PageStamp
 import com.beichen.polaris.core.agent.TurnGauge
 import com.beichen.polaris.core.agent.TurnObservers
@@ -1407,7 +1408,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // §11.21.4 ⑤：撤销权限前补一句「本机还有 N 个 App 拥有同一权限」（只对界面点击查）。
         val holders = if (toolName == "ui_tap" || toolName == "ui_click") PermissionHolderProbe.noteFor(app, args) else ""
         // 卡片与跨应用浮层必须同一份正文：只改一处会让用户看到两张不一样的卡（P0-2 的教训）。
-        val body = listOf(roles, holders, undoNote.orEmpty(), preview).filter { it.isNotEmpty() }.joinToString("\n")
+        // §11.19.6：同位置上次「没做」过（拒绝 / 无人回应 / 放弃）补一行；只提醒，不改判定。
+        val lastTime = NotDoneCard.lineFor(app.filesDir, toolName, args, fgPkg)
+        val body = listOf(roles, holders, undoNote.orEmpty(), lastTime, preview).filter { it.isNotEmpty() }.joinToString("\n")
         _pendingApproval.value = ApprovalRequest(
             toolName = toolName,
             // P0-2：预览与判定同源。take(500) 会砍掉命令尾部——用户看到「构建一下」、实际执行「构建 + rm -rf」。
@@ -1568,7 +1571,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         seams = productionSeams(toolGuards = listOf(egressGuard)),
         checkpoint = { turnGauge.observe(it) },
         // R1：回合日志是崩溃恢复的唯一依据；进程在「工具已执行、结果未落盘」时被杀，重进会重放写操作。
-        journal = turnJournal, pits = PitStore.of(app.filesDir),
+        journal = turnJournal, pits = PitStore.of(app.filesDir), notDone = NotDoneStore.of(app.filesDir),
         // §11.21.2/§11.21.8：位置键用「新鲜」前台包名、页面与结构指纹，自家界面不算坑。
         foregroundPackage = { PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName) },
         foregroundPage = { DeviceContextStore.foregroundClassFresh() },
