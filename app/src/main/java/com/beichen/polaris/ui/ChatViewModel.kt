@@ -110,6 +110,7 @@ import com.beichen.polaris.core.capability.Capability
 import com.beichen.polaris.core.capability.CapabilityResolution
 import com.beichen.polaris.automation.shizuku.ShizukuShell
 import com.beichen.polaris.automation.SystemRoleProbe
+import com.beichen.polaris.automation.PermissionHolderProbe
 import com.beichen.polaris.core.llm.primOrNull
 import kotlinx.serialization.json.contentOrNull
 import com.beichen.polaris.core.agent.AskUserBroker
@@ -1403,23 +1404,22 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         val roles = if (toolName == "app_uninstall") {
             args["package"]?.primOrNull()?.contentOrNull?.let { SystemRoleProbe.warningFor(app, it) }.orEmpty()
         } else ""
+        // §11.21.4 ⑤：撤销权限前补一句「本机还有 N 个 App 拥有同一权限」（只对界面点击查）。
+        val holders = if (toolName == "ui_tap" || toolName == "ui_click") PermissionHolderProbe.noteFor(app, args) else ""
         // 卡片与跨应用浮层必须同一份正文：只改一处会让用户看到两张不一样的卡（P0-2 的教训）。
-        val body = listOf(roles, undoNote.orEmpty(), preview).filter { it.isNotEmpty() }.joinToString("\n")
+        val body = listOf(roles, holders, undoNote.orEmpty(), preview).filter { it.isNotEmpty() }.joinToString("\n")
         _pendingApproval.value = ApprovalRequest(
             toolName = toolName,
-            // P0-2：预览与判定同源。原来 take(500) 会砍掉命令尾部，
-            // 用户看到「构建一下」、实际执行「构建 + rm -rf」，而审批判定用的是全量参数。
+            // P0-2：预览与判定同源。take(500) 会砍掉命令尾部——用户看到「构建一下」、实际执行「构建 + rm -rf」。
             argsPreview = body,
             deferred = deferred,
             grant = grant
         )
         // 卡片已经把它摆到用户眼前：这条待办收口。不清会让「完全放权」变成每步都问。
         if (undoNote != null) chatUndo.acknowledgeFailed()
-        // 跨应用浮层：无障碍在线时由 ApprovalOverlay 画在所有应用之上。
-        // 只发布、不判定——要不要问、记住什么都已在上游定完（见方法头的档位说明）。
+        // 跨应用浮层：无障碍在线时画在所有应用之上；只发布、不判定（判定和记忆都已在上游定完）。
         ApprovalBridge.publish(toolName, body, grant.memoLabel, grant.memorizable)
-        // R-03：超时归 ViewModel（切页卸载弹窗后照样生效），不在 Composable 的倒计时里。
-        // finally 保证无论用户怎么关掉弹窗，pending 都会清空，不会残留卡住下一个工具。
+        // R-03：超时归 ViewModel（切页卸载弹窗后照样生效）；finally 保证无论怎么关，pending 都会清空。
         val outcome: Boolean? = try { awaitApprovalDecision(deferred) } finally {
             ApprovalBridge.withdraw()
             _pendingApproval.value = null

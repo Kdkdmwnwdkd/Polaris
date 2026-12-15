@@ -5838,9 +5838,46 @@ JSON、命令走「执行后会」而不是「还会顺带」、只读命令不�
 <p>判据：<code>EffectsTest</code> +7 条（微信卸载/清数据多报、脏包名回退、同 id 顶掉、两个 App 同名不共用、无专属回退通用、<br />
 包名形状）+ <code>ApprovalPreviewTest</code> +1 条 + harness <code>run-effectapp-verification.sh</code> 13 条（8 行为 + 5 读源码钉三处接线与装配）<br />
 + 变异组 <code>effects</code> 新增 EF8–EF12 全捕获；文本断言 1985（未增）、单测 1436 → 1444（112 文件）、harness 基线 207 → 208。</p>
+<p><strong>已做（2026-12-15）：⑤ 同一权限的其他持有者——给那句「其他 App 也会失效」补上真实数量。</strong></p>
+<p>修前对「关闭通知权限」这类动作只有一句泛泛的「其他依赖这项权限的 App 一起失效」：<br />
+<strong>有后果，但没有量</strong>——用户不知道是另外 1 个还是 20 个，也就无法判断这一下有多值得犹豫。<br />
+「还有谁持有这项权限」和系统角色一样不是推断，是系统里写着的（<code>PackageManager.getPackagesHoldingPermissions</code><br />
+直接读出来），所以不需要遍历所有包的 grant。</p>
+<p>新增 <code>core/effects/PermissionHolders.kt</code>（零 Android）与 <code>automation/PermissionHolderProbe.kt</code>：<br />
+撤销权限前补一句事实「本机还有 N 个 App 拥有「通知」权限」。三条口径各对一种「安静地说错」：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>必须有撤销动词 + 具体权限词</strong></td>
+<td>只是点「查看通知权限」页面也报数字就是噪音；只说「关闭权限」分不清哪一项，猜一个就是假数字</td>
+</tr>
+<tr>
+<td><strong>排除北辰自己、同包去重、滤掉脏值</strong></td>
+<td>北辰自己也持有通知/录音权限，算进去会让用户以为还有别人；同一包命中精确定位+模糊定位两个权限名会凭空翻倍</td>
+</tr>
+<tr>
+<td><strong>0 个 / 查询失败 / 超时一律空串</strong></td>
+<td>拿不到结果时说「0 个 App 持有」是假承诺——用户会以为只有这一个</td>
+</tr>
+</tbody>
+</table></div>
+<p>只在 <code>ui_tap</code> / <code>ui_click</code> 且动作文案命中时查一次（<code>ui_batch</code>、计划卡片不查，避免每个点一下都多一次 binder）；<br />
+通知在 Android 13 前不是运行时权限、相册在 13 起换新权限名，低版本直接不出声，不拿读存储权限冒充。</p>
+<p>边界如实写：数字是「除北辰外的全部持有者」，<strong>包含当前正在改的那个 App</strong>，所以真正的「其他 App」可能比 N 少一个；<br />
+文本只能认出六类常见权限（通知 / 位置 / 相机 / 麦克风 / 通讯录 / 相册），其它权限不报；<br />
+系统里没有「全局开关 vs 单个 App 权限」的可靠区分信号，这一行只陈述持有者数量，不写「它们会一起失效」——<br />
+「会不会一起失效」仍由后果规则那句说清。</p>
+<p>判据：10 条 <code>PermissionHoldersTest</code> + harness <code>run-permission-holders-verification.sh</code> 12 条<br />
+（8 行为 + 4 读源码钉接线与版本门槛）+ 变异组 <code>permholders</code> PMH1–PMH6 全捕获；<br />
+文本断言 1985（未增）、单测 1444 → 1454（113 文件）、harness 基线 208 → 209。</p>
 <p><strong>未做：</strong> ④ <strong>语义依赖仍是人工表</strong>——「卸载微信 → 小程序登录态没了」<br />
-这类要靠人写规则，系统里没有可查的事实。⑤ <strong>同一权限的其他持有者</strong>没查<br />
-（「关掉通知权限，另外 7 个 App 也哑了」需要遍历所有包的 grant，成本高且要另一条查询通道）。</p>
+这类要靠人写规则，系统里没有可查的事实。</p>
 <h4>11.21.5 成本可见：每一步花了多少钱、多少电、多少时间</h4>
 <p>手机 agent 有一笔隐形账，用户从来不知道：这轮花了 0.3 元 token、掉了 6% 电、用了 40MB 流量、耗时 2 分 10 秒。</p>
 <p>显示出来会带来一个副产品，比成本本身更值钱：<strong>两档报价</strong>。</p>
@@ -6969,7 +7006,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>208 个 runner 全跑到，PASS=208 / SKIP=0 / FAIL=0</strong>（<code>gate.sh</code> 六条全过；2026-12-15 复跑，传了 1.1022 APK 后原先跳过的静态反验也跑了）+ 文本断言 <strong>1985 条 / 84 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-15 复跑）+ JVM 单测 <strong>112 个文件 / 1444 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>209 个 runner 全跑到，PASS=209 / SKIP=0 / FAIL=0</strong>（<code>gate.sh</code> 六条全过；2026-12-15 复跑，传了 1.1023 APK 后原先跳过的静态反验也跑了）+ 文本断言 <strong>1985 条 / 84 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-15 复跑）+ JVM 单测 <strong>113 个文件 / 1454 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -7474,7 +7511,8 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 | 2026-12-14 | <strong>§11.17.7 第 3 条兑现：结果不明的动作不许换通道重放</strong>。写操作超时那一刻「成没成」不知道，原样重试或换工具/换通道都可能把同一件事做两遍。新增 <code>core/agent/UnknownReplay.kt</code>（零 Android）+ <code>UnknownReplayGuard</code>，挂在 <code>FailureGuard</code> 上共享回合作用域（W-8 同一个 reset）：三个超时类结果码（<code>tool_timeout_unknown</code> / <code>timeout</code> / <code>mcp_timeout</code>）只在写操作上算未知；未知在案时<strong>写调用一律拦</strong>（<code>unknown_needs_verify</code>，不看工具名与参数，换哪条路都绕不过去），<strong>只读放行</strong>（它就是核实手段），<strong>成功的只读才解除</strong>；拦截在熔断之后、审批之前（不白弹允许卡）；回合入口清空。边界：<code>exception</code> / <code>http_error</code> 未归入（分不出动作发没发出，硬算会把断网变成不能动）；<code>cancelled_unknown</code> 走既有停止与续跑拦阻。判据：15 条 <code>UnknownReplayTest</code> + 10 条 harness 行为 + 3 条 shell 接线断言 + 变异组 <code>unknownreplay</code> 9 条全捕获；文本断言 1979（未增）、单测 1385 → 1400（109 文件）、harness 基线 204 → 206（PASS=206 / SKIP=0 / FAIL=0，runner 206 个；本轮传了 APK，原先 SKIP 的静态反验也跑了） |<br />
 | 2026-12-14 | <strong>§11.21.5 未做项兑现：失败与被打断的回合也记账</strong>。成功回合的小票读 loop 返回的 history；失败与取消两条路径的 history 跟着异常一起丢（<code>loop.send</code> 要么返回、要么抛），于是「这轮花了多少」沉默——而用户点停止那一刻，前面几步的钱已经花出去。新增 <code>core/agent/TurnGauge.kt</code>（零 Android）接住 loop 本来就有的 <code>checkpoint</code> 快照：第一声快照的最后一条消息就是本轮用户消息的锚点，之后只统计锚点之后的消息。三条口径各对一种「不报错、数字却不对」：锚点只在第一声定（每声都挪会把上一回合算进来）/ 附截图回灌的合成 UserMessage 不重置锚点（否则一附截图前面的步数被切掉）/ 快照必须复制（loop 传的是可变列表）。<code>RunReceipt.ofInterrupted</code> 首句就说没跑完（「这轮没跑完（已停止/出错了）：…」）；<code>usageReported=false</code> 时不写「不到 1 分钱」而写「费用未知（用量未回传）」，且门槛改按 2 步 / 20 秒；<code>ReceiptFacade.interrupted</code> 共用流量过滤（重来旧卡不算、切走整段不算）并照报边界清单；打断回合不记判据库。接线：<code>ChatViewModel</code> 在 <code>onStarted</code> reset、loop 传 <code>checkpoint</code>，send 停止/失败与 regenerate 停止/失败三处调用。边界：被打断时正在生成的那次请求没有 Completed、拿不到 usage 不计入。判据：<code>RunReceiptTest</code> +7、<code>TurnGaugeTest</code> 9、<code>ReceiptFacadeInterruptTest</code> 8、<code>ReceiptVerification</code> R-17…R-24 + harness 6 条新静态、变异 <code>receipt</code> 组 RC9–RC11 + 新组 <code>turngauge</code> TG1–TG5 全捕获；文本断言 1979 → 1985、单测 1400 → 1424（111 文件）、harness 基线 206 不变 |<br />
 | 2026-12-14 | <strong>§11.21.4 未做项 ③ 兑现：命令的「读哪儿」与「丢什么」合成一次查询</strong>。修前 <code>ShellCommandRules.sensitiveReadRoot</code> 管读边界、<code>CommandEffects</code> 管后果，各说各的：读相册而弹窗的卡片正文只有「运行命令：cat …」不解释为什么问；读相册又删目录的混合命令只说「会删目录」，用户以为批准的是删除。新增 <code>core/effects/CommandReview.kt</code>（零 Android）：一次 <code>of(command, readOnly, cwd)</code> 给出 <code>needsDialog</code> / <code>readRoot</code> / <code>effects</code>，<code>note()</code> 合成一行（后果在前、读边界在后「另外会读取 /sdcard/DCIM 里的文件（不在应用的工作区里）」；只有读边界时不写「执行后会」；无读边界时与 <code>CommandEffects.note</code> 逐字相同）。顺手修 <code>sensitiveReadRoot</code> 把 <code>&gt;</code> 写目标当读路径的错（<code>echo hi &gt; /sdcard/notes.txt</code> 不再说「会读取」）。判定 <code>ShellTool.needsApprovalFor</code>、授权键 <code>ApprovalScope</code>、审批卡 <code>ApprovalPreview</code> 三处同源取这一份。边界：仍只报第一个受保护目录（与授权键同粒度）；<code>sh -c</code> 内联串抓不到；<code>2&gt;&amp;1</code> 令整段不算只读，读边界半句不出现但不影响弹窗。判据：9 条 <code>CommandReviewTest</code> + <code>ApprovalPreviewTest</code> +3 + <code>ShellReadBoundaryVerification</code> A5b2 + harness 13 条（10 行为 + 3 读源码） + 变异组 <code>cmdreview</code> RV1–RV7 全捕获；文本断言 1985（未增）、单测 1424 → 1436（112 文件）、harness 基线 206 → 207（PASS=207 / SKIP=0，runner 207 个） |<br />
-| 2026-12-15 | <strong>§11.21.4 未做项 ② 兑现：后果预演的规则键带上包名</strong>。修前规则只有 <code>id</code>：「卸载」这类按钮每个 App 都有，微信卸载会带走本机聊天记录、淘宝卸载不会，共用一条规则要么全报要么全不报（提示读着完全正常）。<code>Effects.Rule</code> 新增可选 <code>app</code>：同 id 的 App 专属规则顶掉通用那条（不并存），拿不到包名 / 脏包名 / 别的 App 一律回退通用表，两个 App 同名动作各用各的（可注入规则表直接钉住）；当前只登记两条能说清事实的：微信（<code>com.tencent.mm</code>）卸载多报「本机聊天记录一并删除」、清除数据多报「本机聊天记录一并清空」，不编造淘宝/美团的「退款差异」。接线三个落点：审批卡（<code>ChatViewModel</code> 算一次 <code>fgPkg</code>，授权绑定与 <code>ApprovalDangerStep.preview</code> 共用）、执行日志（<code>ToolExecutor</code> 已有 <code>foregroundPackage()</code>）、计划卡片（<code>PlanTool</code> 新增 <code>foregroundPackage</code>，<code>ToolAssembler</code> 注入同源包名）；自家界面由 <code>PitSite.withoutOwner</code> 先抹掉。边界：计划通常在自家对话页提交（前台是自己 → 空串 → 通用表），悬浮窗里停在目标 App 才拿得到包名；核心模块互不依赖，包名形状校验与 <code>PitSite.isPackage</code> 同一口径各自一份。判据：<code>EffectsTest</code> +7、<code>ApprovalPreviewTest</code> +1、harness <code>run-effectapp-verification.sh</code> 13 条（8 行为 + 5 读源码钉接线）、变异组 <code>effects</code> 新增 EF8–EF12 全捕获；文本断言 1985（未增）、单测 1436 → 1444（112 文件）、harness 基线 207 → 208（PASS=208 / SKIP=0）|</p>
+| 2026-12-15 | <strong>§11.21.4 未做项 ② 兑现：后果预演的规则键带上包名</strong>。修前规则只有 <code>id</code>：「卸载」这类按钮每个 App 都有，微信卸载会带走本机聊天记录、淘宝卸载不会，共用一条规则要么全报要么全不报（提示读着完全正常）。<code>Effects.Rule</code> 新增可选 <code>app</code>：同 id 的 App 专属规则顶掉通用那条（不并存），拿不到包名 / 脏包名 / 别的 App 一律回退通用表，两个 App 同名动作各用各的（可注入规则表直接钉住）；当前只登记两条能说清事实的：微信（<code>com.tencent.mm</code>）卸载多报「本机聊天记录一并删除」、清除数据多报「本机聊天记录一并清空」，不编造淘宝/美团的「退款差异」。接线三个落点：审批卡（<code>ChatViewModel</code> 算一次 <code>fgPkg</code>，授权绑定与 <code>ApprovalDangerStep.preview</code> 共用）、执行日志（<code>ToolExecutor</code> 已有 <code>foregroundPackage()</code>）、计划卡片（<code>PlanTool</code> 新增 <code>foregroundPackage</code>，<code>ToolAssembler</code> 注入同源包名）；自家界面由 <code>PitSite.withoutOwner</code> 先抹掉。边界：计划通常在自家对话页提交（前台是自己 → 空串 → 通用表），悬浮窗里停在目标 App 才拿得到包名；核心模块互不依赖，包名形状校验与 <code>PitSite.isPackage</code> 同一口径各自一份。判据：<code>EffectsTest</code> +7、<code>ApprovalPreviewTest</code> +1、harness <code>run-effectapp-verification.sh</code> 13 条（8 行为 + 5 读源码钉接线）、变异组 <code>effects</code> 新增 EF8–EF12 全捕获；文本断言 1985（未增）、单测 1436 → 1444（112 文件）、harness 基线 207 → 208（PASS=208 / SKIP=0）|<br />
+| 2026-12-15 | <strong>§11.21.4 未做项 ⑤ 兑现：同一权限的其他持有者——给「其他 App 也会失效」补上真实数量</strong>。修前对「关闭通知权限」只有一句泛泛的「其他依赖这项权限的 App 一起失效」，有后果但没有量。新增 <code>core/effects/PermissionHolders.kt</code>（枚举六类权限 + 撤销动词门槛 + 计数去重排除北辰 + 事实文案）与 <code>automation/PermissionHolderProbe.kt</code>（<code>PackageManager.getPackagesHoldingPermissions</code> 查询，800ms 封顶、失败退空串、通知/相册按 API 版本分权限名），在 <code>ChatViewModel.requestApproval</code> 仅对 <code>ui_tap</code>/<code>ui_click</code> 补一行「本机还有 N 个 App 拥有「通知」权限」。口径：查看页面/只说「关闭权限」不报数；北辰自己不计、同包去重、脏值不计数；0 个/失败/超时一律空串；只陈述持有者数量，不替系统判断是全局开关还是单 App。边界：数字含当前要改的 App；只认六类权限；<code>ui_batch</code> 与计划卡片不查。判据：10 条 <code>PermissionHoldersTest</code> + harness <code>run-permission-holders-verification.sh</code> 12 条（8 行为 + 4 读源码）+ 变异组 <code>permholders</code> PMH1–PMH6 全捕获；文本断言 1985（未增）、单测 1444 → 1454（113 文件）、harness 基线 208 → 209（PASS=209 / SKIP=0）|</p>
 <p class="foot">北辰 · Polaris · 这份文件由仓库内 markdown 生成，源文件：<code>北辰-产品决策总表.md</code></p>
 </div>
 </body>

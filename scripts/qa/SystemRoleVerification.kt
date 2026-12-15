@@ -118,7 +118,7 @@ fun main() {
         assertContains(
             "角色行必须进卡片正文（非空时才拼）",
             vm,
-            "listOf(roles, undoNote.orEmpty(), preview).filter { it.isNotEmpty() }.joinToString(\"\\n\")"
+            "listOf(roles, holders, undoNote.orEmpty(), preview).filter { it.isNotEmpty() }.joinToString(\"\\n\")"
         )
         assertContains("卡片正文必须真的用这份 body", vm, "argsPreview = body,")
         assertContains(

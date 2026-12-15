@@ -513,6 +513,17 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.effects.CommandEffectsTest"],
     },
+    # 同一权限的其他持有者（§11.21.4 未做项 ⑤，2026-12-15）：撤销权限前补一句真实数量。
+    # 坏法都是「说得像真的但数错了/不该说也说」：查看页面也报数、把北辰自己算进去、
+    # 同包重复计数、0 个也写一句、只说「关闭权限」却猜一项。
+    "permholders": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/effects/Effects.kt",
+            "core/src/main/java/com/beichen/polaris/core/effects/PermissionHolders.kt",
+            "core/src/test/java/com/beichen/polaris/core/effects/PermissionHoldersTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.effects.PermissionHoldersTest"],
+    },
     # 命令体检单（§11.21.4 未做项 ③，2026-12-14）：读哪儿与丢什么合成一次查询。
     # 这一组的坏法全是「只说一半」：读相册不解释为什么问、混合命令只说删目录、
     # 纯读被写上「执行后会」、写重定向目标被当成读。
@@ -3797,6 +3808,64 @@ MUTATIONS = [
         "old": r'''            else -> "$effectLine；另外$readLine"''',
         "new": r'''            else -> "$readLine；另外$effectLine"''',
         "expect": ["混合命令"],
+    },
+    # ---- 同一权限的其他持有者（§11.21.4 ⑤，2026-12-15）----
+    {
+        # 没有撤销动词也查：只是点「查看通知权限」页面就报「还有 7 个 App 拥有」，制造噪音。
+        "id": "PMH1 查看页面也报数字（不要求撤销动词）",
+        "group": "permholders",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/PermissionHolders.kt",
+        "old": """        if (REVOKE.none { it in text }) return null""",
+        "new": """        if (false) return null""",
+        "expect": ["没有撤销动词不算动作"],
+    },
+    {
+        # 权限词匹配失效：永远认不出是哪项权限，整条功能变成死代码。
+        "id": "PMH2 权限词永远认不出",
+        "group": "permholders",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/PermissionHolders.kt",
+        "old": """        return Permission.values().firstOrNull { p -> p.words.any { it in text } }""",
+        "new": """        return null""",
+        "expect": ["其余五类权限词都能认出"],
+    },
+    {
+        # 不排除北辰自己：它自己持有通知/录音权限，数字会让用户以为还有另一个 App。
+        "id": "PMH3 不排除北辰自己",
+        "group": "permholders",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/PermissionHolders.kt",
+        "old": """            .filter { it.isNotEmpty() && it != self }""",
+        "new": """            .filter { it.isNotEmpty() }""",
+        "expect": ["计数排除北辰自己"],
+    },
+    {
+        # 不去重：同包命中精确定位+模糊定位两个权限名，数字凭空翻倍。
+        "id": "PMH4 同包重复计数",
+        "group": "permholders",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/PermissionHolders.kt",
+        "old": """            .distinct()
+            .count()""",
+        "new": """            .count()""",
+        "expect": ["计数排除北辰自己"],
+    },
+    {
+        # 0 个也出文案：写成「本机还有 0 个 App 拥有」，像查过又像没查过。
+        "id": "PMH5 0 个也说",
+        "group": "permholders",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/PermissionHolders.kt",
+        "old": r'''        if (count <= 0) "" else "本机还有 $count 个 App 拥有「${permission.label}」权限"''',
+        "new": r'''        if (false) "" else "本机还有 $count 个 App 拥有「${permission.label}」权限"''',
+        "expect": ["0 个或负数时什么都不说"],
+    },
+    {
+        # 文案丢掉数字：只说「还有其他 App 拥有」，用户仍然不知道有几个。
+        "id": "PMH6 文案不带数量",
+        "group": "permholders",
+        "file": "core/src/main/java/com/beichen/polaris/core/effects/PermissionHolders.kt",
+        "old": r'''    fun note(permission: Permission, count: Int): String =
+        if (count <= 0) "" else "本机还有 $count 个 App 拥有「${permission.label}」权限"''',
+        "new": r'''    fun note(permission: Permission, count: Int): String =
+        if (count <= 0) "" else "本机还有别的 App 拥有「${permission.label}」权限"''',
+        "expect": ["有数字时文案带数量"],
     },
     {
         # 写重定向目标被当成读：`echo hi > /sdcard/notes.txt` 卡片说「会读取 /sdcard」。

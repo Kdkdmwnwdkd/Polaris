@@ -1631,6 +1631,29 @@ harness 基线 206 不变。
 
 **仍未做**：§11.21.4 ④ 语义依赖仍是人工表、⑤ 同一权限的其他持有者未查。真机验证看真机矩阵 AK 组。
 
+**2026-12-15 第三十八轮**：§11.21.4 未做项 ⑤——同一权限的其他持有者。
+
+修前对「关闭通知权限」只有一句泛泛的「其他依赖这项权限的 App 一起失效」：有后果但没有量。
+现在撤销权限前查一次 `PackageManager.getPackagesHoldingPermissions`，补一句
+「本机还有 N 个 App 拥有「通知」权限」。
+
+| 内容 | 判据 |
+|---|---|
+| `core/effects/PermissionHolders.kt` | 六类权限识别；必须撤销动词 + 具体权限词；计数排除北辰、同包去重、脏值不计数；0 个/失败空串 |
+| `automation/PermissionHolderProbe.kt` | 只读查询、800ms 封顶、失败吞掉；通知/相册按 API 版本分权限名；不跑 shell |
+| 接线 | `ChatViewModel.requestApproval` 只对 `ui_tap`/`ui_click` 调用，并拼进卡片正文（`roles, holders, undoNote, preview`） |
+
+边界：数字是除北辰外的全部持有者，**包含当前要改的 App**；只认六类常见权限；
+系统里没有「全局开关 vs 单个 App」的可靠区分信号，这一行只给数量，不判断它们会不会一起失效；
+`ui_batch` 与计划卡片不查。
+
+判据：10 条 `PermissionHoldersTest` + harness `run-permission-holders-verification.sh`
+12 条（8 行为 + 4 读源码钉接线与版本门槛）+ 变异组 `permholders` PMH1–PMH6 全捕获；
+文本断言 1985（未增）、单测 1444 → 1454（113 文件）、harness 基线 208 → 209（PASS=209 / SKIP=0）。
+
+**仍未做**：§11.21.4 ④ 语义依赖仍是人工表。真机验证看真机矩阵 AL 组。
+
+
 ## 1. 上手三条命令
 
 ```bash

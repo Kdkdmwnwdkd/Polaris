@@ -170,7 +170,7 @@ fun main() {
     }
 
     check("卡片与跨应用浮层必须同一份正文") {
-        val body = codeLines(vm).any { it.contains("val body = listOf(roles, undoNote.orEmpty(), preview)") }
+        val body = codeLines(vm).any { it.contains("val body = listOf(roles, holders, undoNote.orEmpty(), preview)") }
         val pub = codeLines(vm).any { it.contains("ApprovalBridge.publish(toolName, body,") }
         assertTrue("卡片正文没统一到 body", body)
         assertTrue("浮层没跟卡片同源：两处会出现两张不一样的卡", pub)
