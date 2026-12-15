@@ -52,11 +52,14 @@ private fun card(
     isError: Boolean = false,
     running: Boolean = false,
     code: String = "ok",
+    command: String = "",
 ): UiItem.Tool {
-    val args = if (path.isEmpty()) JsonObject(emptyMap())
-    else JsonObject(mapOf("path" to JsonPrimitive(path)))
+    val args = LinkedHashMap<String, JsonPrimitive>()
+    if (path.isNotEmpty()) args["path"] = JsonPrimitive(path)
+    if (command.isNotEmpty()) args["command"] = JsonPrimitive(command)
+    val argsObj = JsonObject(args)
     return UiItem.Tool(
-        call = ToolCall("id-$name-$code", name, args),
+        call = ToolCall("id-$name-$code", name, argsObj),
         result = if (running) "" else "[${if (isError) "error" else "ok"}] code=$code\nmessage: 完成",
         isError = isError,
         running = running,
@@ -145,6 +148,31 @@ fun main() {
         assertFalse("同一件事说了两遍：$text", "停在半截" in text)
     }
 
+    println("[2/3+] shell_run 写目标识别（§11.21.7 尚未做项）")
+
+    check("只读 shell 命令按查看算，不触发第二句") {
+        val text = StopNotice.of(listOf(card("shell_run", command = "ls -la")), readOnlyOf())
+        assertTrue("没按只读归类：$text", "1 步查看" in text)
+        assertFalse("只读 shell 触发了「没有回头路」：$text", "停得干净" in text)
+        assertFalse("只读 shell 被说成改动：$text", "改动已生效" in text)
+    }
+
+    check("带重定向的 shell 成功说出写到哪个文件") {
+        val text = StopNotice.of(listOf(card("shell_run", command = "echo hi > out.txt")), readOnlyOf())
+        assertTrue("没点名文件：$text", "out.txt" in text)
+        assertTrue("没说没有备份：$text", "没有备份" in text)
+        assertFalse("shell 没有备份，不该指向编辑器：$text", "自动备份" in text)
+    }
+
+    check("带重定向的 shell 报错点名可能半截的文件") {
+        val text = StopNotice.of(
+            listOf(card("shell_run", command = "echo hi > out.txt", isError = true)),
+            readOnlyOf()
+        )
+        assertTrue("没报半截：$text", "停在半截" in text)
+        assertTrue("没点名文件：$text", "out.txt" in text)
+    }
+
     println("[3/3] 读源码：两条只有「代码在、线不在」时才坏的事")
 
     check("StopNotice 必须把 SafePoint 拼进停止语") {
@@ -172,6 +200,16 @@ fun main() {
     check("取消分支仍走 StopNotice（接线不许被改掉）") {
         val vm = File("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt").readText()
         assertTrue("取消分支没有 StopNotice.of", "StopNotice.of(" in vm)
+    }
+
+    check("StopNotice 必须把 shell 命令原文传下去并判只读") {
+        val s = File("app/src/main/java/com/beichen/polaris/ui/StopNotice.kt").readText()
+        assertTrue("没取 command 参数", "arguments[\"command\"]" in s)
+        assertTrue("没调用只读判定", "ShellCommandRules.isReadOnlyCommand(command)" in s)
+        assertTrue("没把 command 传给 SafePoint.Act", "command = command" in s)
+        val safe = File("core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt").readText()
+        assertTrue("SafePoint 没接写目标解析", "ShellCommandRules.writeTargets(a.command)" in safe)
+        assertTrue("未知工具定义时看了命令（应维持按写算）", "readOnly == false" in safe)
     }
 
     println("\n=== 汇总: $pass 通过 / $fail 失败 ===")

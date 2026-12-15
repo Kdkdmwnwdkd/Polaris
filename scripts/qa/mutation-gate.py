@@ -677,10 +677,15 @@ GROUPS = {
     # stop 管「做过什么」，本组管「现在能不能直接接手」。
     "safepoint": {
         "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/SafePointTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/ShellWriteTargetTest.kt",
         ],
-        "classes": ["com.beichen.polaris.core.agent.SafePointTest"],
+        "classes": [
+            "com.beichen.polaris.core.agent.SafePointTest",
+            "com.beichen.polaris.core.agent.ShellWriteTargetTest",
+        ],
     },
     # 运行时并发原语（P1 第一轮）。零依赖组：只 import kotlinx.coroutines（classpath
     # 已有），不 import android.*——两级并发（(session,source) 互斥 + backend 许可）
@@ -3756,8 +3761,8 @@ MUTATIONS = [
         "id": "SP1 只读工具被当成碰屏",
         "group": "safepoint",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
-        "old": "        readOnly == true -> Kind.READ\n        tool in FILE_TOOLS -> Kind.FILE\n        tool.startsWith(SCREEN_PREFIX) -> Kind.SCREEN",
-        "new": "        tool.startsWith(SCREEN_PREFIX) -> Kind.SCREEN\n        tool in FILE_TOOLS -> Kind.FILE\n        readOnly == true -> Kind.READ",
+        "old": "        readOnly == true -> Kind.READ\n        tool in FILE_TOOLS -> Kind.FILE\n        tool == SHELL_TOOL && readOnly == false &&\n            ShellCommandRules.isReadOnlyCommand(command) -> Kind.READ\n        tool.startsWith(SCREEN_PREFIX) -> Kind.SCREEN",
+        "new": "        tool.startsWith(SCREEN_PREFIX) -> Kind.SCREEN\n        tool in FILE_TOOLS -> Kind.FILE\n        tool == SHELL_TOOL && readOnly == false &&\n            ShellCommandRules.isReadOnlyCommand(command) -> Kind.READ\n        readOnly == true -> Kind.READ",
         "expect": ["只读的 ui 工具不算碰屏", "只读不动什么都不说"],
     },
     {
@@ -3785,8 +3790,8 @@ MUTATIONS = [
         "id": "SP4 shell 成功不报没有回头路",
         "group": "safepoint",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
-        "old": "                    a.ok -> quiet++",
-        "new": "                    a.ok -> Unit",
+        "old": "                        a.ok -> if (targets.isNotEmpty()) written += targets else quiet++",
+        "new": "                        a.ok -> Unit",
         "expect": ["shell 成功"],
     },
     {
@@ -3806,6 +3811,62 @@ MUTATIONS = [
         "old": "        if (p.length <= MAX_PATH) return p",
         "new": "        return p",
         "expect": ["路径太长只留末两段"],
+    },
+    {
+        # 只读 shell 命令被当成写：`ls` 成功说成「没有回头路」、报错说成「停在半截」，
+        # 用户白紧张两次之后就不再信这句话。
+        "id": "SP7 只读 shell 命令仍按写算",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "        tool == SHELL_TOOL && readOnly == false &&\n            ShellCommandRules.isReadOnlyCommand(command) -> Kind.READ",
+        "new": "        tool == SHELL_TOOL && false -> Kind.READ",
+        "expect": ["只读 shell 成功与报错都不出声"],
+    },
+    {
+        # 引号里的 `>` 当成重定向：`echo "a > b"` 会点名一个根本没碰过的文件 b。
+        "id": "SP8 引号里的尖括号当成重定向",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
+        "old": "                c == '\\'' || c == '\"' -> {\n                    quote = c\n                    i++\n                }",
+        "new": "                c == '\\u0000' -> {\n                    quote = c\n                    i++\n                }",
+        "expect": ["引号与转义里的尖括号不是重定向"],
+    },
+    {
+        # `2>&1` 这种 fd 复制被当成写文件：每次带管道重定向都点名一个不存在的文件 1。
+        "id": "SP9 文件描述符复制当成写目标",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
+        "old": "                        if (word.first != \"-\" && !(word.first.isNotEmpty() && word.first.all { it.isDigit() })) {",
+        "new": "                        if (true) {",
+        "expect": ["文件描述符复制不算写文件"],
+    },
+    {
+        # 变量 / 通配符目标照字面收：提示里点名 `$OUT`、`*.log`——用户去找一个不存在的文件。
+        "id": "SP10 展开不了的目标也点名",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt",
+        "old": "        if (t.any { it == '$' || it == '`' || it == '*' || it == '?' || it == '[' || it == '{' || it == '~' }) return",
+        "new": "        if (false) return",
+        "expect": ["展开不了的目标不点名"],
+    },
+    {
+        # shell 报错不点名文件：`> out.txt` 失败时半截文件明明是 out.txt，只说「报了错」，
+        # 用户不知道去核对哪一个。
+        "id": "SP11 shell 报错不点名半截文件",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "                        targets.isNotEmpty() ->\n                            half += \"「${a.tool}」写 ${names(targets)} 可能停在半截\"",
+        "new": "                        targets.isNotEmpty() ->\n                            half += \"「${a.tool}」报错可能留下半截\"",
+        "expect": ["带重定向的 shell 报错点名哪个文件可能半截"],
+    },
+    {
+        # judge 不把命令交给 kindOf：注册表里 shell_run 恒为写，只读判定整层白写。
+        "id": "SP12 judge 不把命令交给判定",
+        "group": "safepoint",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt",
+        "old": "            when (kindOf(a.tool, a.readOnly, a.command)) {",
+        "new": "            when (kindOf(a.tool, a.readOnly)) {",
+        "expect": ["只读 shell 成功与报错都不出声"],
     },
     {
         # 引号内容当成命令：`git commit -m "fix rm -rf bug"` 每次提交都弹「会删目录」。

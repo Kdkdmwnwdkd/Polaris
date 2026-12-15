@@ -33,6 +33,7 @@ echo "[1/2] compiling safepoint harness ..."
   "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/UiItem.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/llm/JsonSafe.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/ShellCommandRules.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SafePoint.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/StopSummary.kt" \
   "$ROOT/app/src/main/java/com/beichen/polaris/ui/StopNotice.kt" \

@@ -159,4 +159,59 @@ class StopNoticeTest {
         val text = StopNotice.of(listOf(tool("ui_tree")), readOnlyOf("ui_tree"))
         assertFalse(text, text.contains("停得干净"))
     }
+
+    // —— shell_run 的写目标识别（§11.21.7 尚未做项） ——
+
+    private fun shellTool(
+        command: String,
+        result: String = "[ok] code=ok\nmessage: 完成",
+        isError: Boolean = false,
+        running: Boolean = false,
+    ) = UiItem.Tool(
+        call = ToolCall(
+            "id-shell-" + command.hashCode(),
+            "shell_run",
+            JsonObject(mapOf("command" to kotlinx.serialization.json.JsonPrimitive(command))),
+        ),
+        result = result,
+        isError = isError,
+        running = running,
+    )
+
+    @Test
+    fun `只读 shell 命令按查看算而不是改动`() {
+        // 注册表里 shell_run 恒为写（readOnlyOf 返回 false），但命令本身确定只读。
+        val text = StopNotice.of(listOf(shellTool("ls -la")), readOnlyOf())
+        assertTrue(text, text.contains("1 步查看"))
+        assertTrue(text, text.contains("没有改动"))
+        assertFalse(text, text.contains("改动已生效"))
+    }
+
+    @Test
+    fun `只读 shell 命令失败不报半截`() {
+        val text = StopNotice.of(
+            listOf(shellTool("ls /nope", result = "[error] code=exit_2\nmessage: 没有那个文件", isError = true)),
+            readOnlyOf(),
+        )
+        assertFalse("只读命令失败不该说停在半截：$text", text.contains("停在半截"))
+        assertFalse("只读命令失败不该算写失败：$text", text.contains("没成功"))
+    }
+
+    @Test
+    fun `带重定向的 shell 命令说出写到的文件`() {
+        val text = StopNotice.of(listOf(shellTool("echo hi > notes/a.txt")), readOnlyOf())
+        assertTrue(text, text.contains("改动已生效"))
+        assertTrue(text, text.contains("notes/a.txt"))
+        assertTrue(text, text.contains("没有备份"))
+        assertFalse(text, text.contains("自动备份"))
+    }
+
+    @Test
+    fun `运行中的只读 shell 不报不确定`() {
+        val text = StopNotice.of(
+            listOf(shellTool("ls -la", result = "", running = true)),
+            readOnlyOf(),
+        )
+        assertFalse("只读 shell 被中断无副作用：$text", text.contains("不确定"))
+    }
 }

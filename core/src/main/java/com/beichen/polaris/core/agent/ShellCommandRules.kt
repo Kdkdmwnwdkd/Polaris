@@ -404,4 +404,133 @@ object ShellCommandRules {
         }
         return false
     }
+
+    /* ------------------------------------------------------------------ */
+    /* 写目标识别：停止之后「这一条到底改了什么」                            */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * 这条命令是不是**确定只读**（总表 §11.21.7 尚未做的一项）。
+     *
+     * 判据就是审批层的同一把尺子：不弹窗 = 没有任何写（[needsApproval] 为 false）。
+     * 这不是为了省事，而是回归一致性——审批层已经告诉用户「这条不用确认」，
+     * 停止摘要就必须同样告诉用户「这条没改东西」。两处各写一套规则，
+     * 迟早出现「不用确认却算改动」或反过来，用户不知道该信哪句。
+     *
+     * 保守边界：
+     *  - 空命令返回 false（不知道要跑什么）；
+     *  - `git status` 这类需要审批的日常只读命令也返回 false——审批层要问，
+     *    停在这里就按写算，宁可多提示一次核对，也不把可能写了的命令说成只读；
+     *  - 含 `>` / 命令替换 / 后台 `&` / `find -delete` 等一律 false。
+     */
+    fun isReadOnlyCommand(command: String): Boolean {
+        if (command.isBlank()) return false
+        return !needsApproval(command)
+    }
+
+    /**
+     * 一条命令里能识别的**文件写目标**（`>` / `>>` / `>|` 重定向指向的文件）。
+     *
+     * ## 为什么只认重定向
+     *
+     * 停止后的提示要回答「哪个文件可能停在半截」。`cp` / `mv` / `rm` 的写目标由参数
+     * 语义决定，逐命令解析参数是另一张永远不全的表；而 `>` 重定向有统一语法，
+     * 解析错了会直接点名一个没被碰过的文件（比不点名更坏），所以这里只做
+     * **有把握的那一类**，其余命令回到笼统说法。
+     *
+     * 排除（不点名，不当成文件路径）：
+     *  - 引号里的 `>` 与反斜杠转义的 `>`（那是字符串，不是重定向）；
+     *  - `2>&1` / `>&2` 这类文件描述符复制（后面是纯数字或 `-`）；
+     *  - 含 `$` / 反引号 / `*` / `?` / `[` / `{` / `~` 的目标——变量、命令替换、
+     *    通配符都展开不了，照字面写进提示就是编一个不存在的文件名。
+     *
+     * 结果去重保序（同一条命令里 `> a` 出现两次只说一次）。空命令返回空表。
+     */
+    fun writeTargets(command: String): List<String> {
+        if (command.isBlank()) return emptyList()
+        val out = LinkedHashSet<String>()
+        val n = command.length
+        var i = 0
+        var quote: Char? = null
+        while (i < n) {
+            val c = command[i]
+            if (quote != null) {
+                if (c == quote) {
+                    quote = null
+                    i++
+                } else if (c == '\\' && quote == '"' && i + 1 < n) {
+                    i += 2
+                } else {
+                    i++
+                }
+                continue
+            }
+            when {
+                c == '\'' || c == '"' -> {
+                    quote = c
+                    i++
+                }
+                c == '\\' -> i += 2
+                c == '>' -> {
+                    var j = i + 1
+                    if (j < n && (command[j] == '>' || command[j] == '|')) j++
+                    while (j < n && command[j].isWhitespace()) j++
+                    if (j >= n) {
+                        i = j
+                        continue
+                    }
+                    if (command[j] == '&') {
+                        val word = readShellWord(command, j + 1)
+                        // `2>&1` / `>&-` 是复制/关闭 fd，不是文件。
+                        // `>&file` 在 bash 里等同 `&>file`，后面不是 fd 时按文件收。
+                        if (word.first != "-" && !(word.first.isNotEmpty() && word.first.all { it.isDigit() })) {
+                            addTarget(out, word.first)
+                        }
+                        i = word.second
+                        continue
+                    }
+                    val word = readShellWord(command, j)
+                    addTarget(out, word.first)
+                    i = word.second
+                }
+                else -> i++
+            }
+        }
+        return out.toList()
+    }
+
+    /** 读一枚 shell 词（支持引号与转义），返回去引号内容与下一位置。 */
+    private fun readShellWord(s: String, start: Int): Pair<String, Int> {
+        val sb = StringBuilder()
+        var i = start
+        val n = s.length
+        var quote: Char? = null
+        while (i < n) {
+            val c = s[i]
+            if (quote != null) {
+                when {
+                    c == quote -> { quote = null; i++ }
+                    c == '\\' && quote == '"' && i + 1 < n -> { sb.append(s[i + 1]); i += 2 }
+                    else -> { sb.append(c); i++ }
+                }
+                continue
+            }
+            when {
+                c == '\'' || c == '"' -> { quote = c; i++ }
+                c == '\\' && i + 1 < n -> { sb.append(s[i + 1]); i += 2 }
+                c.isWhitespace() || c == ';' || c == '|' || c == '&' ||
+                    c == '<' || c == '>' || c == '(' || c == ')' -> return sb.toString() to i
+                else -> { sb.append(c); i++ }
+            }
+        }
+        return sb.toString() to i
+    }
+
+    /** 把一枚目标加进结果；展开不了或明显不是文件路径的跳过。 */
+    private fun addTarget(out: MutableSet<String>, raw: String) {
+        val t = raw.trim()
+        if (t.isEmpty() || t.startsWith("&")) return
+        if (t.any { it == '$' || it == '`' || it == '*' || it == '?' || it == '[' || it == '{' || it == '~' }) return
+        out += t
+    }
 }

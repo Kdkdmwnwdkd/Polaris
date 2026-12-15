@@ -73,13 +73,15 @@ object SafePoint {
      * @param ok 是否有结论地成功（业务失败为 false）
      * @param halted 被中断 / 终态未到（与 [StopSummary] 的 halted 同一批）
      * @param target 文件写的相对路径（用于告诉用户具体是哪个文件）
+     * @param command `shell_run` 的命令原文（用来分清只读命令与带重定向的写）
      */
     data class Act(
         val tool: String,
         val readOnly: Boolean?,
         val ok: Boolean,
         val halted: Boolean = false,
-        val target: String = ""
+        val target: String = "",
+        val command: String = ""
     )
 
     /**
@@ -89,15 +91,17 @@ object SafePoint {
      * @param retreat 写完整、能退的文件（去重保序）
      * @param screen 屏幕上完成、撤不回来的步数
      * @param quiet 其他完成、没有回头路的步数
+     * @param written shell 重定向写到的文件（没有备份可退，但至少说得出名字）
      */
     data class Verdict(
         val half: List<String> = emptyList(),
         val retreat: List<String> = emptyList(),
         val screen: Int = 0,
-        val quiet: Int = 0
+        val quiet: Int = 0,
+        val written: List<String> = emptyList()
     ) {
         val empty: Boolean
-            get() = half.isEmpty() && retreat.isEmpty() && screen == 0 && quiet == 0
+            get() = half.isEmpty() && retreat.isEmpty() && screen == 0 && quiet == 0 && written.isEmpty()
     }
 
     /** 工作区里**有备份、能真退**的两个工具。其余写操作不在此列（见 [Kind.OTHER]）。 */
@@ -111,13 +115,25 @@ object SafePoint {
     /** 路径展示上限：超过就只留末两段（深层路径会把整句挤没）。 */
     private const val MAX_PATH = 28
 
-    /** 分类。只读 → 文件写 → 碰屏 → 其他写，前一档命中不再往后看。 */
-    fun kindOf(tool: String, readOnly: Boolean?): Kind = when {
+    /**
+     * 分类。只读 → 文件写 → 碰屏 → 其他写，前一档命中不再往后看。
+     *
+     * `shell_run` 在注册表里恒为 `readOnly = false`（命令内容决定风险），
+     * 真正只读的命令靠 [command] 交叉判定：审批层放行的只读命令，停止摘要也必须
+     * 按只读算——否则 `ls` 成功被说成「没有回头路」、`ls` 报错被说成「停在半截」，
+     * 用户白紧张两次之后就不再信这句话。拿不到定义（`readOnly == null`）时不看命令，
+     * 维持「未知按写算」。
+     */
+    fun kindOf(tool: String, readOnly: Boolean?, command: String = ""): Kind = when {
         readOnly == true -> Kind.READ
         tool in FILE_TOOLS -> Kind.FILE
+        tool == SHELL_TOOL && readOnly == false &&
+            ShellCommandRules.isReadOnlyCommand(command) -> Kind.READ
         tool.startsWith(SCREEN_PREFIX) -> Kind.SCREEN
         else -> Kind.OTHER
     }
+
+    private const val SHELL_TOOL = "shell_run"
 
     /**
      * 判定本回合停在哪儿。
@@ -142,8 +158,9 @@ object SafePoint {
         var screen = 0
         var quiet = 0
 
+        val written = ArrayList<String>()
         for (a in acts) {
-            when (kindOf(a.tool, a.readOnly)) {
+            when (kindOf(a.tool, a.readOnly, a.command)) {
                 Kind.READ -> Unit
 
                 Kind.FILE -> if (!a.halted && a.ok) {
@@ -152,15 +169,24 @@ object SafePoint {
 
                 Kind.SCREEN -> if (!a.halted && a.ok) screen++
 
-                Kind.OTHER -> when {
-                    a.halted -> Unit
-                    a.ok -> quiet++
-                    // 失败也算半截：shell 的重定向可能已经写了前半段。
-                    else -> half += "「${a.tool}」报错可能留下半截"
+                Kind.OTHER -> {
+                    val targets = if (a.tool == SHELL_TOOL) {
+                        ShellCommandRules.writeTargets(a.command).map { short(it) }
+                    } else {
+                        emptyList()
+                    }
+                    when {
+                        a.halted -> Unit
+                        a.ok -> if (targets.isNotEmpty()) written += targets else quiet++
+                        // 失败也算半截：shell 的重定向可能已经写了前半段。
+                        targets.isNotEmpty() ->
+                            half += "「${a.tool}」写 ${names(targets)} 可能停在半截"
+                        else -> half += "「${a.tool}」报错可能留下半截"
+                    }
                 }
             }
         }
-        return Verdict(half, retreat.distinct(), screen, quiet)
+        return Verdict(half, retreat.distinct(), screen, quiet, written.distinct())
     }
 
     /** 便捷入口：直接给一句（没有要说的话时返回 null，界面据此不追加）。 */
@@ -195,6 +221,11 @@ object SafePoint {
         if (v.screen > 0) {
             sb.append(if (first) "：" else "；")
             sb.append("屏幕上完成的 ").append(v.screen).append(" 步撤不回来")
+            first = false
+        }
+        if (v.written.isNotEmpty()) {
+            sb.append(if (first) "：" else "；")
+            sb.append("写到了 ").append(names(v.written)).append("（没有备份，退不回来）")
             first = false
         }
         if (v.quiet > 0) {

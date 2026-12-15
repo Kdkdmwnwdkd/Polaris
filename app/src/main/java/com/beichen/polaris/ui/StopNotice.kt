@@ -2,6 +2,7 @@ package com.beichen.polaris.ui
 
 import com.beichen.polaris.core.UiItem
 import com.beichen.polaris.core.agent.SafePoint
+import com.beichen.polaris.core.agent.ShellCommandRules
 import com.beichen.polaris.core.agent.StopSummary
 import com.beichen.polaris.core.llm.primOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -52,28 +53,34 @@ object StopNotice {
         for (item in tail) {
             if (item !is UiItem.Tool) continue
             val name = item.call.name
-            val readOnly = readOnlyOf(name)
+            val declared = readOnlyOf(name)
             val path = runCatching { item.call.arguments["path"]?.primOrNull()?.contentOrNull }.getOrNull().orEmpty()
+            val command = runCatching { item.call.arguments["command"]?.primOrNull()?.contentOrNull }.getOrNull().orEmpty()
+            // shell_run 注册表里恒为写；命令本身确定只读时，摘要与停止句都按只读算。
+            // 拿不到工具定义（declared == null）时不看命令，维持「未知按写」。
+            val readOnly = if (
+                name == "shell_run" && declared == false && ShellCommandRules.isReadOnlyCommand(command)
+            ) true else declared
             when {
                 // 还在转圈：终态事件没到。写操作按「可能已生效」报，只读提都不提。
                 item.running -> {
                     if (readOnly != true) halted += name
-                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path)
+                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path, command = command)
                 }
 
                 CODE.find(item.result)?.groupValues?.get(1) == "cancelled_unknown" -> {
                     halted += name
-                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path)
+                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path, command = command)
                 }
 
                 // cancelled / not_dispatched 都是「确定没发生」，既不算成功也不算失败，
                 // 塞进 steps 会被算成「写失败」——那会让人以为有个动作报错了。
                 CODE.containsMatchIn(item.result) ->
-                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path)
+                    acts += SafePoint.Act(name, readOnly, ok = false, halted = true, target = path, command = command)
 
                 else -> {
                     steps += StopSummary.stepOf(name, readOnly, ok = !item.isError)
-                    acts += SafePoint.Act(name, readOnly, ok = !item.isError, target = path)
+                    acts += SafePoint.Act(name, readOnly, ok = !item.isError, target = path, command = command)
                 }
             }
         }
