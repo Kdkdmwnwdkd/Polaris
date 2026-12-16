@@ -4440,6 +4440,66 @@ commit(action = &quot;退款&quot;)
 <p>交接边界有现成答案（Operit2）：<strong>工具结果已持久化 + 下一次模型请求还没开始</strong>，这个瞬间是唯一安全的交接点。</p>
 <p><strong>（3）标注入库（事后）</strong>：用户看着回放点某一步"这步不该这么点"，标注变负知识入库。这条解决"经验从哪来"——不用等模型起草，用户本来就在看。</p>
 <p>成本：低到中，全部复用账本，不需要新数据源。</p>
+<p><strong>（1）路口预警已做（2026-12-16）：同类任务在同一 App 同一步反复失败，到点提醒一句。</strong></p>
+<p>原条目：它要执行第 7 步，而历史上同类任务在第 7 步失败过三次 → 在第 7 步之前提醒或换路。<br />
+落地口径与坑图 / 否定性决策同一条：<strong>只提醒、不拦截</strong>。</p>
+<p><strong>一处改判</strong>：原文的任务指纹是「包名 + 目标动词 + 页面栈深度序列」。无障碍树拿不到可靠的<br />
+页面栈深度（系统只给当前 Activity，返回栈要自己拼，拼错会把两条路并成一条），改用<br />
+<strong>loop 的步号</strong>（第几轮模型调用）代替——同样确定性，也更贴近用户说的「第 7 步」；<br />
+页面只进 <code>RoadNote.site</code> 给人看、不进键（页面指纹算法与 App 改版都会让它变）。</p>
+<p><code>core/agent/Road.kt</code>（零 Android）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>只提醒、不拦截</strong>（不进入审批 / 免审 / 档位 / 判定）</td>
+<td>下次同一位置被自动拒掉——用户改主意也无路可走</td>
+</tr>
+<tr>
+<td><strong>闸门类结果码不算没走通</strong>（审批拒绝/超时、计划界外、同批重复/要求换参、预算耗尽、取消与未派发、守卫/出站拦截、环境未就绪）</td>
+<td>用户拒绝一次审批就被记成「这条路不通」，下次先被劝退</td>
+</tr>
+<tr>
+<td><strong>同回合按令牌去重</strong>（同一回合同一步重试只算一个回合）</td>
+<td>一次任务重试两次就凑满三个回合，第四次任务就收到「走过三次死路」</td>
+</tr>
+<tr>
+<td><strong>键为「任务类 / 包名 / 步号」三段；任务类复用 <code>DoneLibrary.tasks</code>（未知不编）、包名须合法、步号不为负</strong></td>
+<td>两个 App / 两步 / 两类事串账；或编一个不存在的任务类</td>
+</tr>
+<tr>
+<td><strong>预警只拼在该批第一条结果第一行，不改错误标记、不改判定</strong></td>
+<td>模型以为这一步成功了，或预警被埋在末尾</td>
+</tr>
+<tr>
+<td><strong>180 天过期、上限 100（淘汰回合少且最久）、坏文件当空表、时钟回拨不改旧、清空走单例</strong></td>
+<td>去年的死路一直劝退；清了被下一次记失败整表写回</td>
+</tr>
+</tbody>
+</table></div>
+<p>门槛 <code>WARN_TURNS = 3</code>（<strong>三个不同回合</strong>）——与坑图同一个数：错 1 次偶然、2 次可疑、3 次够得上<br />
+「这条路以前没走通」。<code>Road.advice</code> 必须写清哪类任务 / 哪个 App / 第几步 / 几个回合 /<br />
+最近一次卡在什么动作与结果码，并明说「只提醒，不拦你」。</p>
+<p>写点与落点：<code>core/agent/RoadHook.kt</code> 在主循环 <code>RealAgentLoop.executeOne</code> 收尾时记失败；<br />
+<code>executeBatch</code> 执行前按 <code>foregroundPackage() + 步号 + 本回合任务类</code> 查预警，挂在该批第一条<br />
+工具结果最前面（模型在决定下一步之前读到，用户展开过程流同看一份；一批多工具不重复挂）。<br />
+任务类优先取本轮用户输入，短句（「继续」）回看最近两条用户消息。读点：设置 → 数据 →<br />
+「没做的事」页新增「走不通的路」区块（按应用分组、可「清掉这些路线」，走 <code>RoadStore</code> 单例；<br />
+登记 <code>AppGraph</code> 43 → 44）。</p>
+<p>边界：<strong>不是执行前拦截</strong>——预警落在该步工具结果第一行，模型在决定下一步之前读到；<br />
+只覆盖 <code>DoneLibrary</code> 词表里的七类任务（退款 / 付款 / 删除 / 注销或解绑 / 外发 / 安装 / 卸载），<br />
+其他任务不记不报（不编任务类）；只按「App + 步号」认路，同一 App 里两条不同操作如果<br />
+恰好同一步都失败会并成一条（页面里写清）；审批卡不重复挂这行；不跨设备（不进备份）；<br />
+不改变任何审批与执行判定。</p>
+<p>判据：22 条 <code>RoadTest</code> + 6 条 <code>RoadHookTest</code> + 5 条 <code>RoadStoreTest</code> + harness<br />
+<code>run-road-verification.sh</code> 14 条（8 行为 + 6 读源码钉接线与边界）+ 变异组 <code>road</code><br />
+RM1–RM13 全捕获；文本断言 2024 未增、单测 1654 → 1687（129 → 132 文件）、<br />
+harness 基线 217 → 218。</p>
 <p><strong>（3）标注入库已做（2026-12-16）：过程流里点「这步不该这么点」，记成负知识。</strong></p>
 <p>原条目：用户看着回放点某一步「这步不该这么点」，标注变负知识入库，解决「经验从哪来」。<br />
 落地口径与坑图 / 否定性决策同一条：<strong>只提醒、不拦截</strong>。</p>
@@ -7596,7 +7656,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <tr>
 <td>沙箱内可证</td>
 <td><strong>≈ 90%</strong></td>
-<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>217 个 runner 全跑到，PASS=216 / SKIP=1 / FAIL=0</strong>（唯一 SKIP 是未传 APK 的静态反验，已对 1.1035 单独补跑通过；<code>gate.sh</code> 六条全过；2026-12-16 复跑）+ 文本断言 <strong>2024 条 / 87 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-16 复跑）+ JVM 单测 <strong>129 个文件 / 1654 个 <code>@Test</code></strong></td>
+<td>门禁实跑 <code>21 通过 / 0 失败 / 0 待收口</code>（<code>run-runtime-invariants-verification.sh</code>，2026-12-06 复跑）+ 架构守卫 <code>31 通过 / 0 失败</code>；主装配 <strong>55</strong> 处 <code>register</code>（守卫下限 52）、四入口收口都有守卫钉着；全量 harness <strong>218 个 runner 全跑到，PASS=217 / SKIP=1 / FAIL=0</strong>（唯一 SKIP 是未传 APK 的静态反验，已对 1.1036 单独补跑通过；<code>gate.sh</code> 六条全过；2026-12-16 复跑）+ 文本断言 <strong>2024 条 / 87 个文件</strong>只减不增（<code>run-assertion-census.sh</code>，2026-12-16 复跑）+ JVM 单测 <strong>132 个文件 / 1687 个 <code>@Test</code></strong></td>
 </tr>
 <tr>
 <td>云机/模拟器可证</td>
@@ -7762,7 +7822,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 </tr>
 <tr>
 <td><strong>想法池（§11.19）</strong></td>
-<td><strong>无外部来源，是前几节推出来的</strong>。六条：Action IR（动作语义化）、可回放三衍生（预警/接力/教学）、意图回声、权限人格化、时间资源化、否定性决策（2026-12-16 落第一版：审批拒绝 / 没人回应 / 反复失败三类，只提醒不拦截；同日落第三条 ③ 标注入库：过程流里标「这步不该这么点」→ 负知识记忆）。全部标注为设想非结论</td>
+<td><strong>无外部来源，是前几节推出来的</strong>。六条：Action IR（动作语义化）、可回放三衍生（预警/接力/教学；2026-12-16 落 ① 路口预警 与 ③ 标注入库）、意图回声、权限人格化、时间资源化、否定性决策（2026-12-16 落第一版：审批拒绝 / 没人回应 / 反复失败三类，只提醒不拦截；同日落第三条 ③ 标注入库：过程流里标「这步不该这么点」→ 负知识记忆）。全部标注为设想非结论</td>
 <td>筛选标准：别人没做 + 我们做得了 + 越用越值钱；依赖链：钩子→账本→IR→技能→前推</td>
 </tr>
 <tr>
@@ -8115,6 +8175,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 | 2026-12-15 | <strong>§11.20.5 最后一格兑现：自定义补偿路径——境外支付与订阅类让用户自己写</strong>。原条目写明「境外支付与订阅类仍未做（各家取消期限差异大，硬写就是编）」。新增 <code>core/compensate/CompensationCustom.kt</code>（零 Android：动作词 2–16 字、怎么撤 4–100 字、找谁 2–40 字且拒只写「客服」、期限留空=没有确定期限或 <code>N分钟/N小时/N天</code> 最多 30 天；解析 / 校验 / 净化 / 转 <code>Compensation.Rule</code>），<code>CompensationCustomBook.kt</code>（原子写 + <code>.bak</code> 回退，被拒不写盘）；<code>Compensation.of(text, custom)</code> 改为<strong>更具体的赢、平手内置优先</strong>（写「付款」被拒，写「境外支付」可接管宽泛的「支付」）；自定义规则带统一信息页排除词（含「取消」）；<code>CompensationLedger</code> 保留期对长于 48 小时的期限改为「到期后再留一天」，不再第 3 天删掉 7 天可退记录；<code>CompensationStore</code> 同一单例同时持有清单与自定义规则表并在 <code>note</code> 时把规则带进判定；新增 <code>ui/CompensationCustomSection.kt</code> 接进清单页（空清单时表单也在）。边界：只按按钮文案匹配、不按包名/条件、不改审批与执行判定；自定义规则与清单一样不进备份。判据：17 条 <code>CompensationCustomTest</code> + <code>CompensationStoreTest</code> +2 + harness <code>run-compensate-verification.sh</code> 新增 C-23…C-27 + 变异组 <code>compensate</code> 新增 CM25–CM32 全捕获；文本断言 2024 未增、单测 1593 → 1612（126 文件）、harness 基线 215 不变 |<br />
 | 2026-12-16 | <strong>§11.19.6 想法池第一条落地：记「为什么没做」——只记系统能确认的三类否定决策，只提醒、不拦截</strong>。<code>core/agent/NotDone.kt</code>（零 Android）：<code>NotDoneReason</code>（REFUSED / UNANSWERED / STUCK）、<code>NotDoneBook</code>（位置键与坑图同源 <code>PitSite</code>；原子写 + <code>.bak</code> 回退；30 天保留、上限 100；坏文件当空表；时钟回拨不改旧）、<code>hintOf</code>（三种原因各说各的，没人回应明说「不是拒绝」）、<code>actionOf/describe</code> 复用 <code>PitDigest</code>；<code>FailureGuard</code> 挂同一本（第 2 次失败＝熔断阈值那一刻记一次 STUCK，不回流判定）；<code>ToolExecutor</code> 的拒绝/超时分支分别记 REFUSED / UNANSWERED；<code>RealAgentLoop</code>/<code>AgentLoopFactory</code> 透传 <code>notDone</code>；<code>ChatViewModel.requestApproval</code> 在审批卡正文补一行「上次（…）」（位置键同一套前台三参数）；<code>NotDoneStore</code> 单例登记 <code>AppGraph</code>（41→42）；设置 → 数据新增「没做的事」只读页（按应用分组、可清空）。边界：不猜「要验证码 / 扣款记录」这类无信号原因；免审放行不经审批不记；出站确认卡不带；不进备份。判据：20 条 <code>NotDoneTest</code> + harness <code>run-notdone-verification.sh</code> 17 条（8 行为 + 9 读源码）+ 变异组 <code>notdone</code> ND1–ND9 全捕获；文本断言 2024 未增、单测 1612 → 1632（127 文件）、harness 基线 215 → 216 |<br />
 | 2026-12-16 | <strong>§11.19.2 想法池第三条③兑现：标注入库——过程流里标「这步不该这么点」，记成负知识记忆</strong>。<code>core/agent/StepMark.kt</code>（零 Android）：<code>keyOf</code> 复用坑图位置键口径（抹数字变量、坐标按网格；无锚点工具用 path/command 补锚点；坏 JSON 返回 null）；<code>hintOf</code> 必须写「这次仍由你决定」；<code>memoryContent</code> 一句可直接进提示词的负知识；<code>StepMarkBook</code> 原子写 + <code>.bak</code> 回退、90 天保留、上限 200、坏文件当空表、时钟回拨不改旧；<code>TraceFlow</code> 给工具步骤算 <code>markKey</code>，<code>ChatToolTrace</code> 展开详情下加「这步不该这么点」入口（已标显示「已记下」），<code>ChatScreen</code> → <code>ChatViewModel.markStep</code> → <code>StepMarkActions.mark</code>（写 <code>StepMarkStore</code> 单例 + 第一次写记忆库 kind=preference/pinned）；审批卡经 <code>ApprovalHints</code> 合成没做提醒与标注提醒；「没做的事」页新增标注区块可看可清；<code>StepMarkStore</code> 登记 <code>AppGraph</code>（42→43）。边界：键不带应用/页面（别的 App 同名按钮也会提示，页面写明）；只提醒不拦截；清掉标注不删记忆库那条。判据：17 条 <code>StepMarkTest</code> + 5 条 <code>StepMarkStoreTest</code> + harness <code>run-stepmark-verification.sh</code> 13 条 + 变异组 <code>stepmark</code> SM1–SM10 全捕获；文本断言 2024 未增、单测 1632 → 1654（129 文件）、harness 基线 216 → 217 |</p>
+<p>| 2026-12-16 | <strong>§11.19.2 想法池第一条①兑现：路口预警——同类任务在同一 App 同一步反复失败（三个不同回合），该步结果第一行提醒，只提醒不拦截</strong>。原条目写任务指纹 = 包名 + 目标动词 + 页面栈深度序列；无障碍树拿不到可靠栈深，改判用 loop 步号代替（同样确定性、更贴近「第 7 步」），页面只给人看、不进键。新增 <code>core/agent/Road.kt</code>（零 Android：键 <code>任务类|包名|步号</code>，任务类复用 <code>DoneLibrary.tasks</code>、未知不编；<code>counts</code> 只认工具真失败，审批/计划/防打转/预算/取消/守卫/环境未就绪不算；同回合按令牌去重；<code>WARN_TURNS=3</code>；180 天、100 条、<code>.bak</code>、坏文件空表、时钟回拨不改旧；<code>advice</code> 明说「只提醒，不拦你」）+ <code>RoadHook.kt</code>（主循环记失败、按步查预警并拼在该批第一条工具结果最前，不改错误标记）；<code>RealAgentLoop</code> 传任务类与回合令牌、<code>AgentLoopFactory</code> / 对话页接 <code>RoadStore</code> 单例、<code>AppGraph</code> 43 → 44；「没做的事」页新增「走不通的路」区块可看可清。边界：不是执行前拦截（模型在下一步决策前读到）、只覆盖词表七类任务、同一 App 两条操作同步失败会并一条、不跨设备、不改审批判定。判据：22 <code>RoadTest</code> + 6 <code>RoadHookTest</code> + 5 <code>RoadStoreTest</code> + harness <code>run-road-verification.sh</code> 14 条 + 变异组 <code>road</code> RM1–RM13 全捕获；文本断言 2024 未增、单测 1654 → 1687（129 → 132 文件）、harness 217 → 218 |</p>
 <p class="foot">北辰 · Polaris · 这份文件由仓库内 markdown 生成，源文件：<code>北辰-产品决策总表.md</code></p>
 </div>
 </body>

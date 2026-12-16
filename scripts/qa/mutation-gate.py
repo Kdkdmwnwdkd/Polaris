@@ -984,6 +984,32 @@ GROUPS = {
             "com.beichen.polaris.stepmark.StepMarkStoreTest",
         ],
     },
+    # 「路口预警」（§11.19.2 ①，2026-12-16）。闭包带坑图位置键族（键口径同源）与
+    # DoneLibrary（任务类词表）；RoadHook 只认 ToolMessage / ToolCall，不拖 ToolExecutor。
+    # 坏法全是安静的：审批拒绝被当成路不通、同回合重试算成三个回合、过期不删、
+    # 上限形同虚设、坏文件条目进表、预警读起来像禁令、失败没记、预警没挂上。
+    "road": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/RoadHook.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/RoadTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/RoadHookTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.RoadTest",
+            "com.beichen.polaris.core.agent.RoadHookTest",
+        ],
+    },
     "attachment": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
@@ -5654,6 +5680,125 @@ MUTATIONS = [
         "old": '''        }.getOrNull() ?: return null''',
         "new": '''        }.getOrNull() ?: return ""''',
         "expect": ["坏 JSON 或空工具名返回 null，不记"],
+    },
+
+    # ---------------- 「路口预警」（§11.19.2 ①，2026-12-16） ----------------
+    {
+        # 闸门类后缀不拦：权限拒绝 / 出站拦截被当成路不通，用户只是拒绝了一次。
+        "id": "RM1 闸门类后缀也算路不通",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "        if (c.endsWith(\"_denied\") || c.endsWith(\"_blocked\")) return false",
+        "new": "        if (false && (c.endsWith(\"_denied\") || c.endsWith(\"_blocked\"))) return false",
+        "expect": ["结果码分类：只把真的失败算没走通"],
+    },
+    {
+        # 不校验包名：脏包名把两件事并成一个路口。
+        "id": "RM2 脏包名也进键",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "        if (!PitSite.isPackage(p)) return null",
+        "new": "        if (false && !PitSite.isPackage(p)) return null",
+        "expect": ["路线键：任务类、包名、步号都要合法"],
+    },
+    {
+        # 短句不回看用户消息：「继续」这一轮路线断了，预警永不响。
+        "id": "RM3 短句不回看任务类",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "        for (text in priorUserTexts.asReversed().take(2)) {",
+        "new": "        for (text in priorUserTexts.asReversed().take(0)) {",
+        "expect": ["任务类：本轮优先，短句回看最近两条用户消息，判不出返回空串"],
+    },
+    {
+        # 同回合重试重复计回合：一次任务重试两次就凑满三个回合，门槛形同虚设。
+        "id": "RM4 同回合重试重复计回合",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "                val sameTurn = turn.isNotEmpty() && old.lastTurn == turn",
+        "new": "                val sameTurn = false",
+        "expect": ["同一个回合同一步失败多次只算一个回合"],
+    },
+    {
+        # 时钟回拨把记录改旧：刚记的三次失败瞬间「过期」。
+        "id": "RM5 时钟回拨把记录改旧",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "                    lastAt = maxOf(old.lastAt, at),",
+        "new": "                    lastAt = at,",
+        "expect": ["时钟回拨不把记录改旧"],
+    },
+    {
+        # 门槛多算一个回合：错三次还说不够，第四次才提醒就晚了。
+        "id": "RM6 提醒门槛多算一个回合",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "        if (note.turns < Road.WARN_TURNS) return null",
+        "new": "        if (note.turns <= Road.WARN_TURNS) return null",
+        "expect": ["两个回合不提醒，三个回合才提醒"],
+    },
+    {
+        # 过期判断反了：过期的一直提醒，没过期的反而查不到。
+        "id": "RM7 过期判断反了",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "    private fun expired(n: RoadNote, at: Long): Boolean = at - n.lastAt > Road.KEEP_MS",
+        "new": "    private fun expired(n: RoadNote, at: Long): Boolean = at - n.lastAt < Road.KEEP_MS",
+        "expect": ["过期不再提醒但保留在盘上，时钟回拨不算过期"],
+    },
+    {
+        # 上限形同虚设：表无限长，读写越来越慢。
+        "id": "RM8 上限形同虚设",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "        while (notes.size > Road.MAX_ROADS) {",
+        "new": "        while (false && notes.size > Road.MAX_ROADS) {",
+        "expect": ["超过上限淘汰回合少且最久的"],
+    },
+    {
+        # 净化不校验坏条目：磁盘里的坏任务类 / 脏包名留下来，永远匹配不上。
+        "id": "RM9 净化放进坏条目",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "            val key = keyOf(n.task, n.pkg, n.step) ?: return@forEach",
+        "new": "            val key = n.task + \"|\" + n.pkg + \"|\" + n.step",
+        "expect": ["净化：坏条目丢掉、同键合并取回合多、零回合补成 1"],
+    },
+    {
+        # 记录不筛结果码：审批拒绝 / 环境未就绪也记成路不通。
+        "id": "RM10 记录不筛闸门结果码",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "        if (!Road.counts(code)) return null",
+        "new": "        if (false) return null",
+        "expect": ["闸门类结果码不写账本"],
+    },
+    {
+        # 提醒抹掉「只提醒，不拦你」：读起来像平台已永久禁了这一步。
+        "id": "RM11 提醒抹掉只提醒不拦",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Road.kt",
+        "old": "            \"这条路走过不止一次走不通——先换一条路或先核对当前页面，不要照着原样重试。只提醒，不拦你。\"",
+        "new": "            \"这条路走过不止一次走不通——先换一条路或先核对当前页面，不要照着原样重试。\"",
+        "expect": ["预警文案：说清哪个路口、几个回合、最近一次，且明说只提醒"],
+    },
+    {
+        # 接缝不记失败：预警永远凑不够门槛，功能齐全、一条不响。
+        "id": "RM12 接缝不记失败",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RoadHook.kt",
+        "old": "        if (message.isError) {",
+        "new": "        if (false && message.isError) {",
+        "expect": ["失败记进账簿，成功不记"],
+    },
+    {
+        # 预警拼在结果末尾：模型与用户先读到结论，提醒被淹没。
+        "id": "RM13 预警拼在结果末尾",
+        "group": "road",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RoadHook.kt",
+        "old": "        return message.copy(content = advice + \"\\n\" + message.content)",
+        "new": "        return message.copy(content = message.content + \"\\n\" + advice)",
+        "expect": ["预警挂在结果最前，原文与错误标记不变"],
     },
 
 ]

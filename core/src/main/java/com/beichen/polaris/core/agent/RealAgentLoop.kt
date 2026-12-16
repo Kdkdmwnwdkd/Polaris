@@ -273,7 +273,7 @@ class RealAgentLoop(
     private val foregroundPackage: () -> String = { "" },
     /** 坑图页面段（§11.21.2）：Activity 类名；空串 = 不拼。与包名同源同新鲜度。见 `PitPage`。 */
     private val foregroundPage: () -> String = { "" },
-    /** 坑图指纹段（§11.21.8）：这一屏的结构指纹；空串 = 不拼。见 `PageStamp`。 */ private val foregroundStamp: () -> String = { "" }, private val extraEffects: () -> List<com.beichen.polaris.core.effects.Effects.Rule> = { emptyList() }, private val notDone: NotDoneBook? = null // §11.21.4 ④：执行日志后果预演，不参与判定；notDone = §11.19.6「没做，为什么」
+    /** 坑图指纹段（§11.21.8）：这一屏的结构指纹；空串 = 不拼。见 `PageStamp`。 */ private val foregroundStamp: () -> String = { "" }, private val extraEffects: () -> List<com.beichen.polaris.core.effects.Effects.Rule> = { emptyList() }, private val notDone: NotDoneBook? = null, private val road: RoadBook? = null // §11.21.4 ④：执行日志后果预演，不参与判定；notDone = §11.19.6「没做，为什么」；road = §11.19.2 ① 路口预警（只提醒，不拦截）
 ) : AgentLoop {
     /**
      * T04：失败熔断 + 调用指纹去重。
@@ -429,6 +429,8 @@ class RealAgentLoop(
         status: TurnEndStatus
     ): List<ChatMessage> {
         val loopStart = Monotonic.nowMs() // 单调时钟：回合预算不能受校时/改时间影响（4.2 同类）
+        // §11.19.2 ① 路口预警：这一回合的任务类与回合令牌（同回合重试不重复计「一个回合」）。
+        val roadTurn = java.util.UUID.randomUUID().toString(); val roadTask = road?.let { Road.taskOf(userInput, priorMessages.filterIsInstance<UserMessage>().map { m -> m.content }) }.orEmpty()
         seams.toolGuards.forEach { it.onTurnStart() } // 有状态守卫的回合账本（见 ToolGuard.onTurnStart）
         // 内核暴露（core/KernelExposure）：按能力档位选工具面——W-102 起云端与端侧都只默认
         // 激活 file 组（+ 常驻 misc），其余靠 `__use_tools` 开。开过的组由元工具就地写回
@@ -608,7 +610,7 @@ class RealAgentLoop(
             val settled = ConcurrentHashMap<String, ToolMessage>()
             val results = try {
                 // A-2：末位参数是回合截止——单个工具的等待不得超过「回合还剩多少」
-                executeBatch(resp.toolCalls, stepImages, turnRegistry, turn, step, clock, settled, loopStart + turnBudgetMs)
+                executeBatch(resp.toolCalls, stepImages, turnRegistry, turn, step, clock, settled, loopStart + turnBudgetMs, roadTask, roadTurn)
             } catch (cancel: CancellationException) {
                 // T05 树尾闭合：不信任取消时 execute() 的返回值——工具被 kill 后可能返回假成功。
                 // 在 NonCancellable 内给本 Assistant 里所有**未配对**的 ToolCall 补错误 ToolResult，
@@ -631,7 +633,6 @@ class RealAgentLoop(
             // W-10：压缩不再就地改 messages（旧实现 maybeCompact 会删掉 UI 已展示的工具卡片，
             // 且在「刚丢完又新增」之间来回抖动）——改为下一次请求时按预算构建只读视图，
             // 见 buildRequestMessages。此处保留 checkpoint，UI/落盘仍拿到完整历史。
-
             // R1：本步所有调用都已应答，关闭该步。修复器据此不再往这个步里补结果。
             turn?.stepClosed(step)
             // R5：本步收口事件。工具事件已成对发出（每个 tool.start 都有 tool.end），
@@ -649,7 +650,6 @@ class RealAgentLoop(
                 return turnResult()
             }
         }
-
         AgentLogger.w("AgentLoop", "达到最大步数 $maxSteps，任务可能未完成")
         hooks.beforeStop()
         status.set(TurnExit.MaxSteps)
@@ -665,7 +665,6 @@ class RealAgentLoop(
         )
         return turnResult()
     }
-
     /** [AgentLoop.update]：按非 null 项更新配置，null = 保持现值。 */
     override fun update(
         systemPrompt: String?,
@@ -682,7 +681,6 @@ class RealAgentLoop(
             "运行时配置已更新（systemPrompt/memoryProvider/registry/maxSteps 按非 null 项生效）"
         )
     }
-
     /**
      * 执行一批工具调用（T03 并发判据 + T04 同批重复判定 + T01 三段式执行/commit）。
      *
@@ -706,6 +704,7 @@ class RealAgentLoop(
         // 每有一个调用产出终态 message 就登记，供取消路径取回（见 send() 中的说明）。
         settled: MutableMap<String, ToolMessage>,
         turnDeadlineMs: Long? = null, // A-2：回合截止（单调毫秒）；null = 不裁剪
+        roadTask: String = "", roadTurn: String = "", // §11.19.2 ①：任务类与回合令牌（空 = 不记不报）
     ): List<ToolMessage> {
         val seenFingerprints = HashSet<String>()
         val duplicateFlags = calls.map { call ->
@@ -729,13 +728,13 @@ class RealAgentLoop(
         AgentLogger.i("AgentLoop", dispatchLine(step, calls.map { it.id }, hasMutation))
         // R1：带上 turn/step——执行器要在审批之后、真正动手之前记「越过执行边界」
         // A-2：同时带上回合截止，让每个工具调用的等待被裁剪到「回合还剩多少」以内
-        val executor = toolExecutor(turnRegistry, turn, step, turnDeadlineMs)
+        val executor = toolExecutor(turnRegistry, turn, step, turnDeadlineMs); val roadAdvice = RoadHook.advice(road, roadTask, foregroundPackage(), step) // §11.19.2 ①：只挂第一条结果
         return if (hasMutation) {
             // 含写整批串行：单协程顺序执行，直接写 images 无并发问题；顺序确定，
             // 便于日志审计与用户预期
             calls.mapIndexed { i, call ->
                 executeOne(
-                    executor, call, descriptors[i], duplicateFlags[i], images, turn, step, clock, settled
+                    executor, call, descriptors[i], duplicateFlags[i], images, turn, step, clock, settled, if (i == 0) roadAdvice else "", roadTask, roadTurn
                 ).message
             }
         } else {
@@ -754,7 +753,7 @@ class RealAgentLoop(
                                 val localImages = mutableListOf<String>()
                                 executeOne(
                                     executor, call, descriptors[i], duplicateFlags[i], localImages,
-                                    turn, step, clock, settled
+                                    turn, step, clock, settled, if (i == 0) roadAdvice else "", roadTask, roadTurn
                                 ) to localImages
                             }
                         }.awaitAll()
@@ -764,7 +763,6 @@ class RealAgentLoop(
                 }
         }
     }
-
     /**
      * 单步执行 + 过程事件上报（Hotfix2/T01）。
      *
@@ -786,7 +784,8 @@ class RealAgentLoop(
         turn: TurnJournal.Turn?,
         step: Int,
         clock: TurnClock,
-        settled: MutableMap<String, ToolMessage>
+        settled: MutableMap<String, ToolMessage>,
+        roadAdvice: String = "", roadTask: String = "", roadTurn: String = "" // §11.19.2 ①：空 = 不记不报
     ): ToolCallOutcome.Completed {
         onEvent?.invoke(AgentEvent.ToolStarted(call))
         // R5：tool.start —— 排在**执行之前**。
@@ -796,7 +795,7 @@ class RealAgentLoop(
         // 定位到的会是**上一次成功的调用**——指向错误的现场。
         // callId（P5-1）：不带的话，同一步并行两个同名工具时配对只能靠猜
         clock.toolStarted(step, call.name, call.arguments.toString().take(120), call.id)
-        val toolStart = System.currentTimeMillis()
+        val toolStart = System.currentTimeMillis(); val roadPkg = foregroundPackage() // §11.19.2 ①：调用发起时的前台包名（与坑图同源同新鲜度）
         // 接缝③：守卫链（bail，首个 Deny 即终止；null = 全链弃权放行）。
         // 拒绝走**同一条**收尾路径（tool.end / settled / ToolFinished），UI 才能把卡片翻成终态；
         // 单独 return 会让那张卡永远停在「执行中」。
@@ -816,12 +815,13 @@ class RealAgentLoop(
             AgentLogger.e("AgentLoop", "executor 违约（${call.name}），回合失败", e)
             throw ToolExecutionFailedException(call.name, e)
         }
-        if (outcome is ToolCallOutcome.Completed) {
-            images.addAll(outcome.images)
-            onEvent?.invoke(AgentEvent.ToolFinished(outcome.message))
+        if (outcome is ToolCallOutcome.Completed) { // §11.19.2 ①：先记这一步失败、再把预警挂在该批第一条结果上（只提醒，不拦）
+            val applied = outcome.copy(message = RoadHook.after(road, outcome.message, roadAdvice, outcome.code, roadTask, roadPkg, step, roadTurn, call))
+            images.addAll(applied.images)
+            onEvent?.invoke(AgentEvent.ToolFinished(applied.message))
             // R5：tool.end —— 与上面的 tool.start 配对。
             clock.toolEnded(
-                step, call.name, outcome.code, outcome.message.isError,
+                step, call.name, applied.code, applied.message.isError,
                 System.currentTimeMillis() - toolStart, call.id
             )
             // R1：有结局就落盘。业务失败也算「有结局」——日志层只关心「这条调用还会不会被补」，
@@ -829,12 +829,12 @@ class RealAgentLoop(
             turn?.toolSettled(
                 step,
                 call.id,
-                if (outcome.message.isError) ToolSettleStatus.FAILED else ToolSettleStatus.SUCCEEDED
+                if (applied.message.isError) ToolSettleStatus.FAILED else ToolSettleStatus.SUCCEEDED
             )
             // 登记「已定案」：同批后续调用若被取消，send() 里能把这条成功结果原样取回，
             // 不必让闭合逻辑重新判定它（重判只会得到 cancelled_unknown）。
-            settled[call.id] = outcome.message
-            return outcome
+            settled[call.id] = applied.message
+            return applied
         }
         // 防御：execute() 契约规定只返回 Completed（业务失败也在内）。若实现违规
         // 返回中断态，按取消闭合补齐一条错误 ToolResult 后继续回合——不变量

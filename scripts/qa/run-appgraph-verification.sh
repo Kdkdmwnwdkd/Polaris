@@ -99,12 +99,14 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 #   旧表整份写回（删了没用，且不报错）。
 # 2026-12-16：41 → 42。新增 NotDoneStore（「没做，为什么」账簿单例）——审批拒绝 / 超时 / 熔断
 #   三处写，审批卡与「没做的事」页读，与 PitStore 同一条：两个实例时清了会被旧表写回。
+# 2026-12-16：43 → 44。新增 RoadStore（「路口预警」单例）——主循环记同类任务在同一步的失败、
+# 读预警；「没做的事」页看与清空。两个实例时清掉会被下一次记失败整表写回。
 # 2026-12-16：42 → 43。新增 StepMarkStore（「标注入库」单例）——过程流里标一步写，
 #   审批卡与「没做的事」页读，同一条：两个实例时清了会被旧表写回。
 # 2026-12-14：37 → 38。新增 AutoBackupStore（自动备份策略与结果）——
 # 它按 filesDir 缓存一份状态，与 PitStore / DoneLibraryStore 同一条：
 # 「上次成功时间」若有两个实例各持一份，界面与写入方各说各话。
-check("A1 清单条数为 43", len(entries) == 43, f"实际 {len(entries)}")
+check("A1 清单条数为 44", len(entries) == 44, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

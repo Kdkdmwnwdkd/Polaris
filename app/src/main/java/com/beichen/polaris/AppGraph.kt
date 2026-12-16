@@ -21,6 +21,7 @@ import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.effects.DependencyStore
 import com.beichen.polaris.notdone.NotDoneStore
 import com.beichen.polaris.pit.DoneLibraryStore
+import com.beichen.polaris.road.RoadStore
 import com.beichen.polaris.stepmark.StepMarkStore
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
@@ -392,6 +393,16 @@ object AppGraph {
                     "与 PitStore 同一条：整表读入 + 整表写回，两个实例时用户点了「清空」，" +
                     "下一笔记一条就把旧表整份写回——清了没用，且不报错",
                 reset = { CompensationStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "RoadStore",
+                packageName = "com.beichen.polaris.road",
+                link = "「路口预警」（§11.19.2 ①）：同类任务在同一 App 同一步反复失败的路线表，" +
+                    "主循环一处写一处查、「没做的事」页读与清空。与 PitStore 同一条：整表读入 + 整表写回，" +
+                    "两个实例时用户点了「清掉这些路线」，下一次记失败就把旧表整份写回——清了没用，且不报错",
+                reset = { RoadStore.reset() }
             )
         )
         add(

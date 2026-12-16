@@ -129,6 +129,8 @@ object AgentLoopFactory {
         pits: com.beichen.polaris.core.pit.PitBook? = null,
         /** §11.19.6「没做，为什么」：拒绝 / 无人回应 / 反复失败的位置表；null = 不记。 */
         notDone: com.beichen.polaris.core.agent.NotDoneBook? = null,
+        /** §11.19.2 ① 路口预警：同类任务在同一 App 同一步反复失败的路线表；null = 不记不报。 */
+        road: com.beichen.polaris.core.agent.RoadBook? = null,
         /**
          * 坑图位置键里的前台包名（§11.21.2）。默认空串 = 不拼包名。
          *
@@ -195,6 +197,7 @@ object AgentLoopFactory {
             turnBudgetMs = limits.deadlineMs,
             pits = pits,
             notDone = notDone,
+            road = road,
             foregroundPackage = foregroundPackage,
             foregroundPage = foregroundPage,
             foregroundStamp = foregroundStamp,

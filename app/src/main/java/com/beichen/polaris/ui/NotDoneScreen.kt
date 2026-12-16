@@ -26,10 +26,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.beichen.polaris.core.agent.NotDone
 import com.beichen.polaris.core.agent.NotDoneNote
+import com.beichen.polaris.core.agent.Road
+import com.beichen.polaris.core.agent.RoadBook
+import com.beichen.polaris.core.agent.RoadNote
 import com.beichen.polaris.core.agent.StepMark
 import com.beichen.polaris.core.agent.StepMarkNote
 import com.beichen.polaris.core.pit.PitDigest
 import com.beichen.polaris.notdone.NotDoneStore
+import com.beichen.polaris.road.RoadStore
 import com.beichen.polaris.stepmark.StepMarkStore
 
 /**
@@ -56,12 +60,15 @@ fun NotDoneScreen() {
     // 必须走单例：自己 new 一个账本，「清空」会被下一次记账整表覆盖写回。
     val book = remember { NotDoneStore.of(ctx.filesDir) }
     val marksBook = remember { StepMarkStore.of(ctx.filesDir) }
+    val roadsBook = remember { RoadStore.of(ctx.filesDir) }
     var notes by remember { mutableStateOf(loadNotes(book)) }
     var marks by remember { mutableStateOf(loadMarks(marksBook)) }
+    var roads by remember { mutableStateOf(loadRoads(roadsBook)) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmClearMarks by remember { mutableStateOf(false) }
+    var confirmClearRoads by remember { mutableStateOf(false) }
 
-    if (notes.isEmpty() && marks.isEmpty()) {
+    if (notes.isEmpty() && marks.isEmpty() && roads.isEmpty()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             AkEmptyState(
                 icon = Icons.Outlined.History,
@@ -160,6 +167,42 @@ fun NotDoneScreen() {
                 AkOutlinedButton(text = "清掉这些标注", onClick = { confirmClearMarks = true })
             }
         }
+        if (roads.isNotEmpty()) {
+            Spacer(Modifier.height(26.dp))
+            Text(
+                text = "走不通的路（同类任务在同一个 App 的同一个步号上，有 3 个以上回合失败过）。" +
+                    "下次走到这一步时，该步的工具结果第一行会补一句提醒，模型也会读到——" +
+                    "历史上没走通，不代表这次一定不行，只提醒，不拦。",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 21.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            roads.groupBy { it.pkg }.forEach { (pkg, list) ->
+                AkSectionCard(
+                    title = appLabel(ctx, pkg),
+                    description = "${list.size} 条 · 共 ${list.sumOf { it.turns }} 个回合"
+                ) {
+                    list.forEach { note ->
+                        AkListItem(
+                            icon = Icons.Outlined.History,
+                            title = Road.actionOf(note),
+                            description = Road.describe(note, now)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(22.dp))
+            Text(
+                text = "只保留最近 ${Road.KEEP_MS / (24L * 60 * 60 * 1000)} 天、最多 ${Road.MAX_ROADS} 条。" +
+                    "清掉只删这份路线记录，不影响坑图、标注与对话。",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                AkOutlinedButton(text = "清掉这些路线", onClick = { confirmClearRoads = true })
+            }
+        }
         Spacer(Modifier.height(32.dp))
     }
 
@@ -175,6 +218,20 @@ fun NotDoneScreen() {
             confirmClear = false
         },
         onDismiss = { confirmClear = false }
+    )
+
+    AkConfirmDialog(
+        title = "清掉这些路线？",
+        message = "会删掉全部 ${roads.size} 条路线记录。之后同样的任务要重新在每个回合里失败满 ${Road.WARN_TURNS} 次才会再提醒。",
+        confirmText = "清掉",
+        danger = true,
+        visible = confirmClearRoads,
+        onConfirm = {
+            roadsBook.clear()
+            roads = loadRoads(roadsBook)
+            confirmClearRoads = false
+        },
+        onDismiss = { confirmClearRoads = false }
     )
 
     AkConfirmDialog(
@@ -197,6 +254,9 @@ private fun loadNotes(book: com.beichen.polaris.core.agent.NotDoneBook): List<No
     book.snapshot(System.currentTimeMillis())
 
 private fun loadMarks(book: com.beichen.polaris.core.agent.StepMarkBook): List<StepMarkNote> =
+    book.snapshot(System.currentTimeMillis())
+
+private fun loadRoads(book: RoadBook): List<RoadNote> =
     book.snapshot(System.currentTimeMillis())
 
 /** 包名 → 应用名；查不到就显示包名本身（与坑图页同一条：不编「未知应用」）。 */

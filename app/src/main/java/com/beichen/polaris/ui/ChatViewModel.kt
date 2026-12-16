@@ -1571,7 +1571,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         seams = productionSeams(toolGuards = listOf(egressGuard)),
         checkpoint = { turnGauge.observe(it) },
         // R1：回合日志是崩溃恢复的唯一依据；进程在「工具已执行、结果未落盘」时被杀，重进会重放写操作。
-        journal = turnJournal, pits = PitStore.of(app.filesDir), notDone = NotDoneStore.of(app.filesDir),
+        journal = turnJournal, pits = PitStore.of(app.filesDir), notDone = NotDoneStore.of(app.filesDir), road = com.beichen.polaris.road.RoadStore.of(app.filesDir),
         // §11.21.2/§11.21.8：位置键用「新鲜」前台包名、页面与结构指纹，自家界面不算坑。
         foregroundPackage = { PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName) },
         foregroundPage = { DeviceContextStore.foregroundClassFresh() },
