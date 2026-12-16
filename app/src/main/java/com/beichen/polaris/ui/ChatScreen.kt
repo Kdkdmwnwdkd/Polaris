@@ -420,7 +420,8 @@ fun ChatScreen(
                             thinkingInFlow = slot.run != null || slot.ownership == TraceOwnership.TAIL,
                             traceLive = running && slot.run != null && slot.run.lastIndex == traceSource.lastIndex,
                             showBody = slot.drawBody, // 段首若是「途中说明」，正文已进流，别再画一遍
-                            onOpenFileBackup = onOpenFileBackup
+                            onOpenFileBackup = onOpenFileBackup,
+                            onMarkStep = { vm.markStep(it) }
                         )
                         translations[index]?.let { tr ->
                             TranslationBlock(
@@ -2181,7 +2182,7 @@ private fun ChatSendButton(enabled: Boolean, interrupting: Boolean = false, onCl
  * 身份不需要两个记号：用户靠右对齐 + 淡色底，助手靠「没有底色」。
  */
 @Composable
-private fun MessageRow(item: UiItem, streaming: Boolean, trace: TraceRun? = null, thinkingInFlow: Boolean = false, traceLive: Boolean = false, showBody: Boolean = true, onOpenFileBackup: () -> Unit = {}) {
+private fun MessageRow(item: UiItem, streaming: Boolean, trace: TraceRun? = null, thinkingInFlow: Boolean = false, traceLive: Boolean = false, showBody: Boolean = true, onOpenFileBackup: () -> Unit = {}, onMarkStep: (String) -> Unit = {}) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val rowMaxWidth = this.maxWidth // DslMarker：进到 Row / Column 的 scope 后看不见它
         when (item) {
@@ -2201,7 +2202,7 @@ private fun MessageRow(item: UiItem, streaming: Boolean, trace: TraceRun? = null
             }
 
             is UiItem.Assistant -> Column(Modifier.fillMaxWidth()) {
-                trace?.let { ToolTraceRow(it, traceLive) }
+                trace?.let { ToolTraceRow(it, traceLive, onMarkStep) }
                 // 没进流的思考才在这里单起一行（普通问答）。orEmpty 只为收窄跨模块属性。
                 if (!thinkingInFlow && !item.reasoning.isNullOrBlank()) {
                     ThinkingTraceRow(reasoning = item.reasoning.orEmpty(), streaming = streaming)
@@ -2228,7 +2229,7 @@ private fun MessageRow(item: UiItem, streaming: Boolean, trace: TraceRun? = null
             }
 
             // 段内非首条由调用方跳过，走不到这里。
-            is UiItem.Tool -> trace?.let { ToolTraceRow(it, traceLive) }
+            is UiItem.Tool -> trace?.let { ToolTraceRow(it, traceLive, onMarkStep) }
         }
     }
 }

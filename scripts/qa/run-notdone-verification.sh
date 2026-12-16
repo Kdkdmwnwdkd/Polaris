@@ -95,8 +95,8 @@ else
   fail "FailureGuard 的接口写口或 STUCK 时点没接上"
 fi
 
-if g "$VM" "notDone = NotDoneStore.of(app.filesDir)" && g "$VM" "NotDoneCard.lineFor(app.filesDir, toolName, args, fgPkg)"; then
-  pass "对话页：把同一个单例交给循环；审批卡那一行走 NotDoneCard"
+if g "$VM" "notDone = NotDoneStore.of(app.filesDir)" && g "$VM" "ApprovalHints.lineFor(app.filesDir, toolName, args, fgPkg)" && g "app/src/main/java/com/beichen/polaris/ui/ApprovalHints.kt" "NotDoneCard.lineFor(filesDir, toolName, args, fgPkg)"; then
+  pass "对话页：把同一个单例交给循环；审批卡那一行走 NotDoneCard（经 ApprovalHints 合成）"
 else
   fail "ChatViewModel 的 notDone 透传或卡片那一行没接上"
 fi

@@ -956,6 +956,34 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.NotDoneTest"],
     },
+    # 「标注入库」（§11.19.2 ③，2026-12-16）。闭包带坑图位置键族（键口径同源）与
+    # MemoryStore（第一次标注要写一条负知识）；app 测试只碰 StepMarkStore/Card/Actions
+    # 这三个不引 Android 的类（ApprovalHints 走源码断言，不进 JVM 闭包）。
+    # 坏法全是安静的：提醒读起来像禁令、次数不涨、过期不删、上限形同虚设、
+    # 重复标同一步在记忆库里堆一串、坏文件把整表弄没。
+    "stepmark": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+            "app/src/main/java/com/beichen/polaris/stepmark/StepMarkStore.kt",
+            "app/src/main/java/com/beichen/polaris/ui/StepMarkCard.kt",
+            "app/src/main/java/com/beichen/polaris/ui/StepMarkActions.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/StepMarkTest.kt",
+            "app/src/test/java/com/beichen/polaris/stepmark/StepMarkStoreTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.StepMarkTest",
+            "com.beichen.polaris.stepmark.StepMarkStoreTest",
+        ],
+    },
     "attachment": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/UiItem.kt",
@@ -5535,6 +5563,99 @@ MUTATIONS = [
         "new": "            if (key.isEmpty()) return@forEach",
         "expect": ["净化掉坏条目"],
     },
+
+    # ---------------- 「标注入库」（§11.19.2 ③，2026-12-16） ----------------
+    {
+        # 提醒里抹掉「这次仍由你决定」：读起来像平台已经永久禁了这一步。
+        "id": "SM1 标注提醒抹掉用户决定权",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": '''        return "上次（$age）你在这步标过「$NOTE」$more。这次仍由你决定。"''',
+        "new": '''        return "上次（$age）你在这步标过「$NOTE」$more。"''',
+        "expect": ["提醒说明上次标过并声明这次仍由用户决定"],
+    },
+    {
+        # 记忆里那句不带动作：记忆库成了「用户说过不该这么点」却是哪一步？模型用不上。
+        "id": "SM2 负知识不带动作",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": '''        return "用户标注过不该这么做：${actionOf(note)}$suffix"''',
+        "new": '''        return "用户标注过不该这么做$suffix"''',
+        "expect": ["记忆里的负知识是人话，带动作与工具"],
+    },
+    {
+        # 同一步再标不累加次数：标三次也只显示一次，用户看不到这是老毛病。
+        "id": "SM3 标注不累加次数",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": "                    hits = old.hits + 1,",
+        "new": "                    hits = old.hits,",
+        "expect": ["同一步累加次数且保留第一次时间，时钟回拨不改旧"],
+    },
+    {
+        # 时钟回拨把记录改旧：调早系统时间一天，上次标注变成「一天前」还可能被误删。
+        "id": "SM4 时钟回拨把标注改旧",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": "                    lastAt = maxOf(old.lastAt, at)",
+        "new": "                    lastAt = at",
+        "expect": ["同一步累加次数且保留第一次时间，时钟回拨不改旧"],
+    },
+    {
+        # 过期判定方向反了：新的标注全被当过期的清掉，提醒永远不出现。
+        "id": "SM5 过期判定方向反了",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": "    private fun expired(n: StepMarkNote, at: Long): Boolean = at - n.lastAt > StepMark.KEEP_MS",
+        "new": "    private fun expired(n: StepMarkNote, at: Long): Boolean = at - n.lastAt < StepMark.KEEP_MS",
+        "expect": ["超过 90 天没再标就过期，时钟回拨不误判"],
+    },
+    {
+        # 上限形同虚设：账本无限增长，写盘越来越慢。
+        "id": "SM6 标注上限不淘汰",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": "        while (notes.size > StepMark.MAX_MARKS) {",
+        "new": "        while (false && notes.size > StepMark.MAX_MARKS) {",
+        "expect": ["上限 200 淘汰次数少且最久没出现的"],
+    },
+    {
+        # 非法键也报「记下了」：页面会把按钮切成「已记下」，其实账本里什么都没有。
+        "id": "SM7 非法键也报记下",
+        "group": "stepmark",
+        "file": "app/src/main/java/com/beichen/polaris/ui/StepMarkActions.kt",
+        "old": "        val note = StepMarkStore.of(filesDir).record(key) ?: return false",
+        "new": "        val note = StepMarkStore.of(filesDir).record(key) ?: return true",
+        "expect": ["非法键不写账本也不写记忆"],
+    },
+    {
+        # 空键 / 无锚点的键也记：整张表会出现一条谁也匹配不上的空记录。
+        "id": "SM8 非法键也记账",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": "        if (k.isEmpty() || '#' !in k) return null",
+        "new": "        if (false) return null",
+        "expect": ["空键或没有锚点符号的键不记"],
+    },
+    {
+        # 无锚点工具不补锚点：所有 write_file / shell_run 并成同一步，标一个文件所有文件都提醒。
+        "id": "SM9 无锚点工具不补锚点",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": '''        if (bare.isNotEmpty() && !bare.endsWith("#")) return bare''',
+        "new": '''        if (bare.isNotEmpty()) return bare''',
+        "expect": ["无锚点工具用路径或命令补锚点，不同文件不并成一步"],
+    },
+    {
+        # 坏参数也返回一个键：把模型给的半个 JSON 记成一步，之后永远匹配不上也对不上。
+        "id": "SM10 坏参数也返回键",
+        "group": "stepmark",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
+        "old": '''        }.getOrNull() ?: return null''',
+        "new": '''        }.getOrNull() ?: return ""''',
+        "expect": ["坏 JSON 或空工具名返回 null，不记"],
+    },
+
 ]
 
 

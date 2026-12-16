@@ -21,6 +21,7 @@ import com.beichen.polaris.compensate.CompensationStore
 import com.beichen.polaris.effects.DependencyStore
 import com.beichen.polaris.notdone.NotDoneStore
 import com.beichen.polaris.pit.DoneLibraryStore
+import com.beichen.polaris.stepmark.StepMarkStore
 import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.CompletionNotifier
@@ -391,6 +392,16 @@ object AppGraph {
                     "与 PitStore 同一条：整表读入 + 整表写回，两个实例时用户点了「清空」，" +
                     "下一笔记一条就把旧表整份写回——清了没用，且不报错",
                 reset = { CompensationStore.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "StepMarkStore",
+                packageName = "com.beichen.polaris.stepmark",
+                link = "「标注入库」（§11.19.2 ③）：用户在过程流里标「这步不该这么点」写入，" +
+                    "审批卡与「没做的事」页读、可清空。与 PitStore 同一条：整表读入 + 整表写回，" +
+                    "两个实例时清了会被旧表写回——清了没用，且不报错",
+                reset = { StepMarkStore.reset() }
             )
         )
         add(

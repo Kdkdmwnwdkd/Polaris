@@ -42,10 +42,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.Canvas
+import com.beichen.polaris.stepmark.StepMarkStore
 
 /**
  * 一次 run 的「过程轨迹」：把相邻的工具调用、以及被吸收进来的纯思考，
@@ -85,7 +87,7 @@ import androidx.compose.foundation.Canvas
  * 用户手动展开过就不再自动折：他正在看的东西不该被程序合上。
  */
 @Composable
-internal fun ToolTraceRow(run: TraceRun, live: Boolean = false) {
+internal fun ToolTraceRow(run: TraceRun, live: Boolean = false, onMarkStep: (String) -> Unit = {}) {
     // active：这一段正长到消息列表末尾。模型思考时还没有新工具进来（tools.running 全 false），
     // 光看 run.running 会在「思考刚出现」那一刻就折回去，用户看不到它在想什么。
     val active = run.running || live
@@ -154,7 +156,8 @@ internal fun ToolTraceRow(run: TraceRun, live: Boolean = false) {
                     StepRow(
                         step = step,
                         open = openStep == i,
-                        onClick = { openStep = if (openStep == i) -1 else i }
+                        onClick = { openStep = if (openStep == i) -1 else i },
+                        onMark = onMarkStep
                     )
                 }
             }
@@ -318,7 +321,8 @@ private fun Chevron(expanded: Boolean) {
 }
 
 @Composable
-private fun StepRow(step: TraceStep, open: Boolean, onClick: () -> Unit) {
+private fun StepRow(step: TraceStep, open: Boolean, onClick: () -> Unit, onMark: (String) -> Unit = {}) {
+    val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -378,6 +382,30 @@ private fun StepRow(step: TraceStep, open: Boolean, onClick: () -> Unit) {
                 text = step.detail,
                 modifier = Modifier.padding(start = 18.dp, top = 2.dp, bottom = AgentSpacing.space2)
             )
+            // §11.19.2 ③：展开后给这一步一个「这步不该这么点」——记成负知识，只提醒不拦截。
+            val key = step.markKey
+            if (!step.isThinking && key != null) {
+                var marked by remember(key) {
+                    mutableStateOf(StepMarkStore.of(ctx.filesDir).latestAt(key) != null)
+                }
+                if (marked) {
+                    Text(
+                        text = "已记下：不该这么点",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 18.dp, bottom = AgentSpacing.space2)
+                    )
+                } else {
+                    AkTextButton(
+                        text = "这步不该这么点",
+                        onClick = {
+                            marked = true
+                            onMark(key)
+                        },
+                        modifier = Modifier.padding(start = 18.dp, bottom = AgentSpacing.space2)
+                    )
+                }
+            }
         }
     }
 }

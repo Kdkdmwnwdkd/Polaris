@@ -1408,8 +1408,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // §11.21.4 ⑤：撤销权限前补一句「本机还有 N 个 App 拥有同一权限」（只对界面点击查）。
         val holders = if (toolName == "ui_tap" || toolName == "ui_click") PermissionHolderProbe.noteFor(app, args) else ""
         // 卡片与跨应用浮层必须同一份正文：只改一处会让用户看到两张不一样的卡（P0-2 的教训）。
-        // §11.19.6：同位置上次「没做」过（拒绝 / 无人回应 / 放弃）补一行；只提醒，不改判定。
-        val lastTime = NotDoneCard.lineFor(app.filesDir, toolName, args, fgPkg)
+        // §11.19.6 / §11.19.2 ③：同位置上次「没做」过或用户标过不该这么点——补一行；只提醒，不改判定。
+        val lastTime = ApprovalHints.lineFor(app.filesDir, toolName, args, fgPkg)
         val body = listOf(roles, holders, undoNote.orEmpty(), lastTime, preview).filter { it.isNotEmpty() }.joinToString("\n")
         _pendingApproval.value = ApprovalRequest(
             toolName = toolName,
@@ -2631,6 +2631,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      *  2. 走**任务模型**（便宜），失败把原因写进状态而不是静默——用户点了就该有反馈；
      *  3. 结果按消息下标缓存在内存，不落盘（译文是临时视图，不是会话内容）。
      */
+    override fun markStep(key: String) { StepMarkActions.mark(app.filesDir, key, memoryStore) }
+
     override fun translateMessage(index: Int, text: String, target: String) {
         if (text.isBlank()) return
         if (_translations.value.containsKey(index)) return

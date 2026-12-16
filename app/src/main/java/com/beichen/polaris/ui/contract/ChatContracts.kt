@@ -144,6 +144,9 @@ interface ChatMessageTools {
     fun clearTranslation(index: Int)
     fun toggleBookmark(role: String, text: String, timeMs: Long): Boolean
     fun isBookmarked(role: String, text: String): Boolean
+
+    /** §11.19.2 ③：过程流里标一步「这步不该这么点」——记进标注表与记忆库（只提醒不拦截）。 */
+    fun markStep(key: String)
 }
 
 /** 顶栏与「这条消息属于哪个会话」：模型档案、上下文窗口、提示词入口。 */

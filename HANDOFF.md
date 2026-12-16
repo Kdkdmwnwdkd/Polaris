@@ -1866,6 +1866,26 @@ harness 基线 215 不变。真机验证看真机矩阵 AV 组。
 变异组 `notdone` ND1–ND9 全捕获；文本断言 2024 未增、单测 1612 → 1632（127 文件）、
 harness 基线 215 → 216。真机验证看真机矩阵 AW 组。
 
+**2026-12-16 第五十轮**：§11.19.2 想法池第三条 ③——标注入库（过程流里标「这步不该这么点」）。
+
+原条目：用户看着回放点某一步「这步不该这么点」，标注变负知识入库，解决「经验从哪来」。
+本轮按坑图 / 否定性决策同一条纪律落地：**只提醒、不拦截**。
+
+| 内容 | 判据 |
+|---|---|
+| `core/agent/StepMark.kt`（零 Android） | `keyOf` 复用坑图位置键（抹数字变量、坐标按网格；无锚点工具用 path/command 补锚点；坏 JSON / 空工具名返回 null）；`hintOf` 必须写「这次仍由你决定」；`memoryContent` 一句可直接进提示词；`StepMarkBook` 原子写 + `.bak` 回退、90 天保留、上限 200、坏文件当空表、时钟回拨不改旧 |
+| 写点 | `TraceFlow` 给工具步骤算 `markKey`；`ChatToolTrace` 展开详情下加「这步不该这么点」（已标显示「已记下：不该这么点」）；`ChatScreen` → `ChatViewModel.markStep` → `StepMarkActions.mark`：写 `StepMarkStore` 单例，**只在第一次标注**写记忆库一条（kind=preference, pinned, salience 8） |
+| 读点 | 审批卡经 `ApprovalHints.lineFor` 合成「没做提醒 + 标注提醒」（标注用同一把键 `PitSite.of(tool, args)`）；「没做的事」页新增标注区块（列出 +「清掉这些标注」走单例清空）；`StepMarkStore` 登记 `AppGraph`（42 → 43） |
+
+边界：回放里拿不到当时前台包名/页面/指纹，键只按「工具 + 动作锚点」——同一 App 之外
+同名按钮也会看到这一行（页面里写明）；只对过程流里的工具步骤可标（思考步骤没有）；
+不改变任何审批与执行判定；清掉标注不删记忆库里那条负知识（在记忆页删）。
+
+判据：17 条 `StepMarkTest` + 5 条 `StepMarkStoreTest` + harness
+`run-stepmark-verification.sh` 13 条（7 行为 + 6 读源码钉接线与边界）+
+变异组 `stepmark` SM1–SM10 全捕获；文本断言 2024 未增、单测 1632 → 1654（129 文件）、
+harness 基线 216 → 217。真机验证看真机矩阵 AX 组。
+
 
 ## 1. 上手三条命令
 

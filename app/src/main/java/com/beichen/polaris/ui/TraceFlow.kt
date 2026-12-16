@@ -3,6 +3,7 @@ package com.beichen.polaris.ui
 import com.beichen.polaris.core.ToolCall
 import com.beichen.polaris.core.UiItem
 import com.beichen.polaris.core.agent.IntentEcho
+import com.beichen.polaris.core.agent.StepMark
 
 /**
  * 「过程流」的聚合：把一串 UiItem 压成按发生顺序排好的步骤。
@@ -57,7 +58,12 @@ internal data class TraceStep(
      */
     val note: String? = null,
     /** 工具返回的图片（data URL）。它是产物不是过程，收起时也照常显示。 */
-    val images: List<String> = emptyList()
+    val images: List<String> = emptyList(),
+    /**
+     * §11.19.2 ③ 标注入库：这一步的位置键（`StepMark.keyOf`）；思考步骤恒为 null。
+     * 展开时据此显示「这步不该这么点」入口与「已记下」状态。
+     */
+    val markKey: String? = null
 )
 
 /**
@@ -345,7 +351,9 @@ private fun toolStep(t: UiItem.Tool): TraceStep = TraceStep(
         t.isError && t.result.contains("用户拒绝了") -> "已拒绝"
         else -> null
     },
-    images = t.images
+    images = t.images,
+    // §11.19.2 ③：键在聚合时算好（工具名 + 动作锚点），渲染层不碰判定逻辑。
+    markKey = StepMark.keyOf(t.call.name, t.call.arguments.toString())
 )
 
 /**

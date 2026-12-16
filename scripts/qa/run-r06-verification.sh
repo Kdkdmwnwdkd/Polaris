@@ -76,6 +76,15 @@ SOURCES=(
   # 2026-12-03：TraceFlow 的摘要先过意图回声。它是纯 Kotlin（只用 kotlinx-serialization，
   # 上面的 RUNTIME 已带），不列进来会以 `unresolved reference: IntentEcho` 红在这里。
   "$SRC_CORE/core/agent/IntentEcho.kt"
+  # 2026-12-16：TraceFlow 聚合时给工具步骤算标注键（§11.19.2 ③），要带 StepMark 与它依赖的
+  # 坑图位置键族（PitSite / PitPage / PitStamp / PitBook / PitPortability / PitDigest）。
+  "$SRC_CORE/core/pit/PitPage.kt"
+  "$SRC_CORE/core/pit/PitStamp.kt"
+  "$SRC_CORE/core/pit/PitSite.kt"
+  "$SRC_CORE/core/pit/PitBook.kt"
+  "$SRC_CORE/core/pit/PitPortability.kt"
+  "$SRC_CORE/core/pit/PitDigest.kt"
+  "$SRC_CORE/core/agent/StepMark.kt"
 )
 for f in "${SOURCES[@]}" "$HARNESS"; do
   [ -f "$f" ] || { echo "FAIL 缺少源文件 $f（无法判定，视为失败）"; exit 1; }
