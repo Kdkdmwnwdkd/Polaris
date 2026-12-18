@@ -28,6 +28,7 @@ import com.beichen.polaris.core.voice.MicClaim
 import com.beichen.polaris.core.voice.RequestSource
 import com.beichen.polaris.core.voice.StopScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.Collections
