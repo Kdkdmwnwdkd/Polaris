@@ -227,6 +227,8 @@ object ToolAssembler {
         register(WebEvalTool())
         // W-14：结构化追问 + 任务清单
         register(AskUserTool())
+        // §11.19.2 ②：人机接力——只有人能做的步骤（验证码/密码/生物识别）挂起等用户交回
+        register(HandOffTool())
         // W-25：先计划后执行——提交多步计划并等待用户批准
         register(
             PlanTool(

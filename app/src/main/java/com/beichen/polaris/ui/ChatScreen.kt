@@ -606,6 +606,10 @@ fun ChatScreen(
         vm.askUserPending.collectAsStateWithLifecycle().value?.let { q ->
             AskUserCard(question = q, onAnswer = { vm.answerAskUser(q.id, it) })
         }
+        // §11.19.2 ②：模型把只有人能做的步骤交回用户时，输入栏上方出现接力卡（交回后消失）
+        vm.relayPending.collectAsStateWithLifecycle().value?.let { card ->
+            RelayCard(card = card, onHandBack = { vm.handBackRelay(card.id) })
+        }
         // W-28：输入框打 @ 时，上方出现工作区文件建议（选中即替换为 @路径）
         val mentionQuery = com.beichen.polaris.core.text.MentionLogic.activeQueryAtEnd(input)
         if (mentionQuery != null) {

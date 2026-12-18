@@ -69,6 +69,7 @@ enum class McpTier(val wire: String, val label: String) {
             "container_toolchain",
             "ask_user",
             "plan_propose",
+            "hand_off",
         )
 
         /** 线名 → 档位。未知/缺失一律降到最保守的 [READONLY]，不抛异常。 */

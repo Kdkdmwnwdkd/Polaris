@@ -30,6 +30,7 @@ import com.beichen.polaris.core.CrashLogger
 import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
+import com.beichen.polaris.core.agent.RelayBroker
 import com.beichen.polaris.core.build.BuildEngine
 import com.beichen.polaris.core.llm.local.AndroidDeviceProbe
 import com.beichen.polaris.core.llm.local.LlamaJni
@@ -280,6 +281,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "计划审批挂起 ↔ 对话页计划卡片",
                 reset = { PlanBroker.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "RelayBroker",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "人机接力挂起 ↔ 对话页接力卡片",
+                reset = { RelayBroker.reset() }
             )
         )
         add(

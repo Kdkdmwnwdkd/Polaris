@@ -8,6 +8,7 @@ import com.beichen.polaris.core.TokenUsage
 import com.beichen.polaris.core.UiItem
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
+import com.beichen.polaris.core.agent.RelayBroker
 import com.beichen.polaris.core.PromptItem
 import com.beichen.polaris.skill.ModelConfig
 import com.beichen.polaris.ui.ApprovalRequest
@@ -69,6 +70,9 @@ interface ChatTurnState {
     val pendingApproval: StateFlow<ApprovalRequest?>
     val planPending: StateFlow<PlanBroker.Plan?>
     val askUserPending: StateFlow<AskUserBroker.Question?>
+
+    /** §11.19.2 ②：人机接力的待交接卡片（交回/超时/取消后归 null）。 */
+    val relayPending: StateFlow<RelayBroker.Card?>
     fun dismissInterruptedNotice()
     fun dismissTruncationNotice()
     fun dismissReceiptNotice()
@@ -99,6 +103,9 @@ interface ChatApprovalActions {
     fun approveAlways()
     fun approvePlan(planId: String)
     fun rejectPlan(planId: String, reason: String)
+
+    /** §11.19.2 ②：用户做完接手的事，点「我处理好了，交回」。 */
+    fun handBackRelay(cardId: String)
     fun denyApproval()
     fun answerAskUser(questionId: String, choice: String)
 }

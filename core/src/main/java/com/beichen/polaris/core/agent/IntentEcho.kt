@@ -61,6 +61,7 @@ object IntentEcho {
         "github_log",
         "github_diff",
         "ask_user",
+        "hand_off",
     )
 
     /**

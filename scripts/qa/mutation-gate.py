@@ -1032,6 +1032,20 @@ GROUPS = {
             "com.beichen.polaris.core.UiActionPersistenceTest",
         ],
     },
+    # 「人机接力」（§11.19.2 ②，2026-12-18）。闭包只有 Relay（校验与文案）+ RelayBroker
+    # （挂起与裁决）+ RelayTest，零 Android，依赖 kotlinx-coroutines。
+    # 坏法全是安静的：空 need 放行、超时被写成「按假设继续」、交回不提醒看屏、
+    # 旧卡 id 能误交回、两张卡互相顶掉、交回后卡片不消失、cancel 变 Back。
+    "relay": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/Relay.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/RelayBroker.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/RelayTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.RelayTest",
+        ],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -5799,6 +5813,89 @@ MUTATIONS = [
         "old": "        return message.copy(content = advice + \"\\n\" + message.content)",
         "new": "        return message.copy(content = message.content + \"\\n\" + advice)",
         "expect": ["预警挂在结果最前，原文与错误标记不变"],
+    },
+
+    # ---------------- 「人机接力」（§11.19.2 ②，2026-12-18） ----------------
+    {
+        # 校验放过空 need：交出一张没有主句子的卡，用户不知道要做什么。
+        "id": "RLM1 空 need 也放行",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Relay.kt",
+        "old": "        need.isBlank() -> \"缺少 need：要写清楚请用户做什么\"",
+        "new": "        need.length > 999_999 -> \"缺少 need：要写清楚请用户做什么\"",
+        "expect": ["校验：need 必填"],
+    },
+    {
+        # 超时文案写成 ask_user 那套「按假设继续」：模型对着一张没填的验证码页往下点。
+        "id": "RLM2 超时写成按假设继续",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Relay.kt",
+        "old": "        \"用户 $sec 秒内没有交回——这一步只有人能做，不要自己继续。\" +",
+        "new": "        \"用户 $sec 秒内没有交回——按最合理的默认假设继续。\" +",
+        "expect": ["文案：超时与 ask_user 相反"],
+    },
+    {
+        # 交回不提醒看屏、不提醒别重做：模型拿着用户操作前的旧画面继续推理。
+        "id": "RLM3 交回不提醒看屏与别重做",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/Relay.kt",
+        "old": "        \"用户已接手并交回执行权。先看一眼当前屏幕再继续；已经做完的步骤不要重做。\"",
+        "new": "        \"用户已接手并交回执行权。可以继续了。\"",
+        "expect": ["文案：交回后先说看屏"],
+    },
+    {
+        # 旧卡 id 不匹配也能交回：残留卡片误触把新的交接关掉。
+        "id": "RLM4 旧卡 id 也能交回",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RelayBroker.kt",
+        "old": "            if (cur.id != cardId) return false",
+        "new": "            if (false && cur.id != cardId) return false",
+        "expect": ["旧卡 id 不匹配"],
+    },
+    {
+        # 并发提交不返回 Busy：第二张卡被当成成功，两张交接互相覆盖。
+        "id": "RLM5 并发提交返回 Back",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RelayBroker.kt",
+        "old": "            if (current != null) return Outcome.Busy",
+        "new": "            if (current != null) return Outcome.Back",
+        "expect": ["并发提交返回 Busy"],
+    },
+    {
+        # 交回后卡片不消失：输入栏上方挂着一张已经交回的卡，用户会重复点。
+        "id": "RLM6 交回后卡片不消失",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RelayBroker.kt",
+        "old": "            current = null\n            waiter = null\n            _pending.value = null\n        }\n        return target.complete(outcome)",
+        "new": "            current = null\n            waiter = null\n        }\n        return target.complete(outcome)",
+        "expect": ["挂起后交回"],
+    },
+    {
+        # cancel 返回 Back：停止被当成交回，模型以为用户做完了那一步。
+        "id": "RLM7 cancel 结局变 Back",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RelayBroker.kt",
+        "old": "        return finish(id, Outcome.Cancelled)",
+        "new": "        return finish(id, Outcome.Back)",
+        "expect": ["旧卡 id 不匹配"],
+    },
+    {
+        # 超时返回 Back：用户没回来却告诉模型「用户已接手并交回」。
+        "id": "RLM8 超时结局变 Back",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RelayBroker.kt",
+        "old": "        } catch (_: TimeoutCancellationException) {\n            Outcome.Timeout\n        } finally {",
+        "new": "        } catch (_: TimeoutCancellationException) {\n            Outcome.Back\n        } finally {",
+        "expect": ["超时：用户没回来"],
+    },
+    {
+        # reset 不清 pending：resetAll 之后卡片还挂着，旧 id 还能被点。
+        "id": "RLM9 reset 不清 pending",
+        "group": "relay",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RelayBroker.kt",
+        "old": "            runCatching { waiter?.cancel() }\n            waiter = null\n            current = null\n            _pending.value = null",
+        "new": "            runCatching { waiter?.cancel() }\n            waiter = null\n            current = null",
+        "expect": ["reset 清掉待交接卡片"],
     },
 
 ]

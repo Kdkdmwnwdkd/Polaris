@@ -1907,6 +1907,31 @@ harness 基线 216 → 217。真机验证看真机矩阵 AX 组。
 全捕获；文本断言 2024 未增、单测 1654 → 1687（129 → 132 文件）、harness 基线 217 → 218。
 真机验证看真机矩阵 AY 组。
 
+**2026-12-18 第五十二轮**：§11.19.2 想法池第二条 ②——人机接力（只有人能做的步骤交回用户，挂起等交回）。
+
+原条目：长任务真正需要的是换执行者——它把「做到哪、什么是已完成、下一步、哪些不可逆」交给你，
+你做完再交回来。落成第三个「等用户」的挂起点（前两个是 `ask_user` / `plan_propose`）：
+它发生在「工具结果已持久化、下一次模型请求还没发」这个安全点上（原文引 Operit2 的交接边界）。
+
+| 内容 | 判据 |
+|---|---|
+| `core/agent/RelayBroker.kt`（零 Android） | 单卡片模型（同 ask_user / plan）。`handOff(doing, need, then, timeoutSec)` 挂起；`handBack` 交回；`cancel` 停止；`reset` 复位。四结局 Back / Timeout / Busy / Cancelled；旧 id 不匹配返回 false 防误触；交回/超时/取消后 `pending` 归 null |
+| `core/agent/Relay.kt`（零 Android） | 校验：`need` 必填、≤200 字，`doing` / `then` 可空、≤120 字。文案：交回后「先看一眼当前屏幕再继续；已经做完的步骤不要重做」；超时「这一步只有人能做，不要自己继续。请停下来说明任务停在哪…」 |
+| `app/tools/HandOffTool.kt` | 工具 `hand_off`：`readOnly = true`、`awaitsUser = true`（等用户不算卡死）；校验 → broker → 四结局；只用于四类真人步骤（验证码 / 密码 / 生物识别 / 支付确认），不用于能自己做的动作 |
+| 接线 | `ToolAssembler` 注册 `HandOffTool()`；`ToolCatalog` 增 `CatalogTool("hand_off","agent",SAFE)`；`IntentEcho` 静音名单与 `McpTier.NEVER_EXPOSED` 加 `hand_off`；`ChatContracts` 增 `relayPending` / `handBackRelay`，`ChatViewModel` 两个 override（净增 0 行：+3 新增、−5 压缩两处旧 KDoc，仍在冻结上限 2785 内）；`stop()` 与 `onCleared` 合并调 `RelayBroker.cancel()`；`ChatScreen` 挂 `RelayCard`；`AppGraph` 登记 `RelayBroker`（44 → 45）；`ToolCatalog` 多一条 → 能力清单断言 60 → 61 |
+
+**超时语义与 ask_user 相反**：`ask_user` 超时可按默认假设继续（猜个值总能用）；
+`hand_off` 超时**不能继续**——那一步只有人能确认，用户没回来就是没做；让模型「按假设继续」
+等于对着一张没填的验证码页往下点。`Relay.timeout` 因而明说「不要自己继续」。
+
+边界：卡片上的「做到哪 / 交回后」是模型自述（系统不核对——读屏只能确认现在、不能确认刚才），
+系统保证的是「交回前主循环一步不走」；同一时刻只有一张卡；不落盘、不跨设备；
+不改变任何审批与执行判定；`hand_off` 不进 MCP。
+
+判据：8 条 `RelayTest` + harness `run-relay-verification.sh` 14 条（7 行为 + 7 读源码钉接线）
++ 变异组 `relay` RLM1–RLM9 全捕获；单测 1687 → 1695（132 → 133 文件）；harness 基线 218 → 219。
+真机验证：要一台真手机 + 真验证码类步骤（如短信登录）才触发得出。
+
 
 ## 1. 上手三条命令
 

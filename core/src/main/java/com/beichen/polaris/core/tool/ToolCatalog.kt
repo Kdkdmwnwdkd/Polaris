@@ -192,6 +192,9 @@ object ToolCatalog {
         CatalogTool("media_generate", "media", Capability.PRIVILEGED),
         // ── agent：计划、待办、子代理
         CatalogTool("plan_propose", "agent", Capability.SAFE),
+        // §11.19.2 ②：人机接力——把只有人能做的步骤交给用户，挂起等交回。
+        // 与 ask_user / plan_propose 同属「等用户」类，本身无副作用 → SAFE。
+        CatalogTool("hand_off", "agent", Capability.SAFE),
         CatalogTool("spawn_agents", "agent", Capability.PRIVILEGED),
         CatalogTool("todo_write", "agent", Capability.PRIVILEGED),
         CatalogTool("todo_read", "agent", Capability.SAFE),

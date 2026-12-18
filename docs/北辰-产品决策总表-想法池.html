@@ -239,6 +239,48 @@ harness 基线 217 → 218。</p>
 <p>判据：17 条 <code>StepMarkTest</code> + 5 条 <code>StepMarkStoreTest</code> + harness <code>run-stepmark-verification.sh</code><br />
 13 条（7 行为 + 6 读源码钉接线与边界）+ 变异组 <code>stepmark</code> SM1–SM10 全捕获；文本断言 2024 未增、<br />
 单测 1632 → 1654（129 文件）、harness 基线 216 → 217。</p>
+<p><strong>（2）人机接力已做（2026-12-18）：只有人能做的步骤交回用户，挂起等交回。</strong></p>
+<p>原条目：长任务真正需要的是<strong>换执行者</strong>——它把「做到哪、什么是已完成、下一步、哪些不可逆」交给你，你做完再交回来。<br />
+落成第三个「等用户」的挂起点（前两个是 <code>ask_user</code> / <code>plan_propose</code>），挂在「工具结果已持久化 + 下一次模型请求还没开始」这个安全点上。</p>
+<p><code>core/agent/RelayBroker.kt</code> + <code>core/agent/Relay.kt</code>（零 Android）+ <code>app/tools/HandOffTool.kt</code>：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>超时与 ask_user 相反</strong>：<code>hand_off</code> 超时明说「不要自己继续」</td>
+<td>用户没回来就按假设继续——对着一张没填的验证码页往下点</td>
+</tr>
+<tr>
+<td><strong>交回后先说「看一眼当前屏幕」再说「不要重做已完成步骤」</strong></td>
+<td>模型拿着用户操作前的旧画面推理下一步，或把做过的步骤再做一遍</td>
+</tr>
+<tr>
+<td><strong><code>need</code> 必填、≤200 字；<code>doing</code> / <code>then</code> 可空、≤120 字</strong></td>
+<td>交出一张没有主句子的卡，用户不知道要做什么</td>
+</tr>
+<tr>
+<td><strong>单卡片模型</strong>（同 ask_user / plan_propose）：并发返回 Busy，不顶掉前一张；旧 id 不匹配返回 false</td>
+<td>两张交接互相覆盖 / 残留卡片误触把新交接关掉</td>
+</tr>
+<tr>
+<td><strong><code>readOnly = true</code>、<code>awaitsUser = true</code>、<code>IntentEcho</code> 静音、<code>McpTier</code> 永不暴露</strong></td>
+<td>等用户被当成工具卡死 / 过程流刷一行没意义的回声 / 经 MCP 暴露给外部</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>ToolAssembler</code> 注册 <code>HandOffTool()</code>；<code>ToolCatalog</code> 增 <code>CatalogTool("hand_off","agent",SAFE)</code>；<br />
+<code>ChatContracts</code> 增 <code>relayPending</code> + <code>handBackRelay</code>，<code>ChatViewModel</code> 两个 override（净增 0 行：+3 新增、−5 压缩两处旧 KDoc）；<code>ChatViewModel</code> 的 <code>stop()</code> 与 <code>onCleared</code> 调 <code>RelayBroker.cancel()</code>；<br />
+<code>ChatScreen</code> 挂 <code>RelayCard</code>；<code>AppGraph</code> 登记 <code>RelayBroker</code>（44 → 45，resetAll 复位）。</p>
+<p>边界：卡片上的「做到哪 / 交回后」是模型自述（系统不核对——读屏只能确认现在，不能确认刚才）；<br />
+系统保证的是「交回前主循环一步不走」；同一时刻只有一张卡；不落盘、不跨设备；<br />
+不改变任何审批与执行判定；不进 MCP。</p>
+<p>判据：8 条 <code>RelayTest</code> + harness <code>run-relay-verification.sh</code> 14 条（7 行为 + 7 读源码钉接线）<br />
++ 变异组 <code>relay</code> RLM1–RLM9 全捕获；单测 1687 → 1695（132 → 133 文件）；harness 基线 218 → 219。</p>
 <h4>11.19.3 意图回声：最便宜的一道，拦一整类失败</h4>
 <p>有一类失败，不确定度预算抓不到：<strong>一路顺风，但目标理解错了。</strong> 用户说"退掉那个"，它退了另一个；每步界面都变了，谓词也在翻真，但对象错了。</p>
 <p>解法极轻：动手前让它用一句话复述——</p>

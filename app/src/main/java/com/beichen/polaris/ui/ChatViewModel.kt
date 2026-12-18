@@ -133,6 +133,7 @@ import com.beichen.polaris.core.agent.EgressGuard
 import com.beichen.polaris.core.agent.productionSeams
 import com.beichen.polaris.core.agent.awaitApprovalDecision
 import com.beichen.polaris.core.agent.PlanBroker
+import com.beichen.polaris.core.agent.RelayBroker
 import com.beichen.polaris.core.agent.TitleLogic
 import com.beichen.polaris.core.agent.journal.RunJournal
 import com.beichen.polaris.core.agent.journal.TurnJournal
@@ -204,19 +205,14 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     private val workspace = File(app.filesDir, "agent_workspace")
 
-    /**
-     * B 批：Agent 写文件的自动备份仓。每次 write_file / edit_file 之前自动留一份旧内容，
-     * 用户可在编辑器里一键回滚到上一步。与 [com.beichen.polaris.core.workspace.CheckpointStore]
-     * （整目录手动快照）互补：那是人工拍点，这个是自动逐次留底。
-     */
+    /** B 批：Agent 写文件的自动备份仓——每次 write_file / edit_file 前留旧内容，编辑器一键回滚；
+     * 与 [com.beichen.polaris.core.workspace.CheckpointStore]（整目录手动快照）互补（它是人工拍点，这个自动留底）。 */
     private val fileBackupStore = FileBackupStoreFactory.default(app)
 
     /** §11.21.3：对话页撤销气泡；③ 起窗口带磁盘存根，进程被杀/切会话后仍能按，会话归属由存根判。 */
     override val chatUndo = ChatUndoFacade({ fileBackupStore.restoreDetailed(it).ok }, book = PendingUndoBooks.file(File(app.filesDir, "undo/pending.tab"), { fileBackupStore.has(it) }) { _activeConversationId.value })
 
-    /**
-     * B 批：Agent 长任务的运行态存储（用于进程被杀后的恢复提示）。
-     */
+    /** B 批：Agent 长任务的运行态存储（用于进程被杀后的恢复提示）。 */
     private val agentRunStateStore = AgentRunStateStore(File(app.filesDir, "agent_run_state.json"))
 
     /**
@@ -853,7 +849,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         runCatching { voiceArbiter.stopSpeech() }
         // W-25：唤醒挂起中的提问/计划，避免 deferred 悬着（协程随 ViewModel 取消）
         runCatching { AskUserBroker.cancel() }
-        runCatching { PlanBroker.cancel() }
+        runCatching { PlanBroker.cancel(); RelayBroker.cancel() } // §11.19.2 ②：接力卡一并唤醒
         // 审批浮层是进程级的，比本 ViewModel 活得久：不解绑的话，浮层点下去会调到一个
         // 已销毁的 ViewModel；同时它也把整个 ViewModel 钉在内存里。
         runCatching { ApprovalBridge.bind(null) }
@@ -1103,6 +1099,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** UI 观察：有可批准的计划时显示计划卡片。 */
     override val planPending: StateFlow<PlanBroker.Plan?> = PlanBroker.pending
 
+    override val relayPending: StateFlow<RelayBroker.Card?> = RelayBroker.pending
+
     override fun setPlanMode(enabled: Boolean) = settingsFacade.setPlanMode(enabled)
 
     override val approvalTier: StateFlow<String> get() = settingsFacade.approvalTier
@@ -1150,6 +1148,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // 审计 F12：理由与回答都是用户手打的，可能含账号、地址；只记长度。
         AgentLogger.i("Chat", "用户拒绝了计划 $planId（理由 ${reason.length} 字）")
     }
+
+    override fun handBackRelay(cardId: String) { RelayBroker.handBack(cardId) }
 
     // —— W-26：任务模型（标题生成等轻量任务用便宜模型，省钱降延迟）——
     // §11.21.3 ②：设置改动的撤销窗口（页面读 offer / notice 两个流）
@@ -1210,7 +1210,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // W-14：挂起中的 ask_user 一并唤醒（否则协程被取消后 deferred 悬着，卡片不消失）
         AskUserBroker.cancel()
         // W-25：待批计划同样唤醒（视为拒绝），否则计划卡片会一直挂在输入栏上方
-        PlanBroker.cancel()
+        PlanBroker.cancel(); RelayBroker.cancel() // §11.19.2 ②：接力卡同理
         // Phase 2 DoD③/T05：取消立即清「正在恢复」——不等协程收到取消再清，UI 即刻复原
         _retryState.value = null
         // 停止回合时把播报一起停掉：回答都被取消了，它的朗读没有归属。
