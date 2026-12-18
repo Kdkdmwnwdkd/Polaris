@@ -8,6 +8,7 @@ import com.beichen.polaris.automation.DeviceContextStore
 import com.beichen.polaris.automation.DeviceForegroundAppTool
 import com.beichen.polaris.automation.DeviceNotificationsTool
 import com.beichen.polaris.automation.OcrTool
+import com.beichen.polaris.automation.UiActTool
 import com.beichen.polaris.automation.UiBatchTool
 import com.beichen.polaris.automation.UiClickTool
 import com.beichen.polaris.automation.UiInputTool
@@ -165,6 +166,8 @@ object ToolAssembler {
         register(UiInputTool())
         register(UiKeyTool())
         register(UiClickTool())
+        // §11.19.1 Action IR：语义动作（select / fill / commit）——不写坐标，执行后读回验证
+        register(UiActTool())
         // 批处理（2026-11-21）：一个屏幕上的连续动作合成一次调用，省掉 N-1 次模型往返。
         // 必须放在全部 ui_* 之后——它靠 registry.get(name) 找目标工具，注册顺序即依赖顺序。
         register(UiBatchTool(this))

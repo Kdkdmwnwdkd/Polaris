@@ -113,8 +113,10 @@ TRIM_TO_GROUPS = 1         # KernelExposure.TRIM_TO_GROUPS
 # 预算门（--gate）的天花板，单位 token。与架构方案「度量」表同一口径：
 # 默认面 ≤525（不退化）。满载按当前实测取整到 3500，留出的余量只够描述微调，
 # 不够新塞一个工具——想涨必须显式改这里。
+# 2026-12-18：新增 ui_act（§11.19.1 Action IR：select/fill/commit），描述已压到 486 字
+# （其中固定 JSON 开销约一半），满载 3500 → 3659，显式抬到 3700。代价：满载每轮多 ~326 token。
 DEFAULT_TOKENS_BUDGET = 525
-PEAK_TOKENS_BUDGET = 3500
+PEAK_TOKENS_BUDGET = 3700
 
 
 def group_of(name: str) -> str:

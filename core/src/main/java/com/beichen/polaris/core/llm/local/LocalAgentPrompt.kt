@@ -62,6 +62,7 @@ object LocalAgentPrompt {
         "ui_swipe" to "swipe between two points",
         "ui_key" to "press a system key (back/home)",
         "ui_click" to "click a widget by its text or id",
+        "ui_act" to "do one semantic UI act: select / fill / commit by visible text",
         "spawn_agents" to "run sub-tasks in parallel",
     )
 

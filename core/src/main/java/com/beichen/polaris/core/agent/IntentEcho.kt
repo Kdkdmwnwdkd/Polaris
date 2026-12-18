@@ -116,6 +116,16 @@ object IntentEcho {
         "ui_click" -> (a.str("text") ?: a.str("resource_id"))
             ?.takeIf { it.isNotBlank() }
             ?.let { "点击「${it.oneLine(18)}」" } ?: "点击界面元素"
+        // §11.19.1 Action IR：语义动作的回放就是「对什么做什么」，不含坐标。
+        "ui_act" -> {
+            val target = a.str("target").orEmpty().oneLine(18)
+            when (a.str("act")) {
+                "select" -> "选中【$target】"
+                "fill" -> "在【$target】填【${a.str("value").orEmpty().oneLine(18)}】"
+                "commit" -> "提交【$target】"
+                else -> if (target.isNotEmpty()) "界面动作【$target】" else "界面语义动作"
+            }
+        }
         "ui_batch" -> "按顺序执行一批界面操作"
         "ui_screenshot" -> "截屏"
         "ocr_image" -> "识别图片里的文字"

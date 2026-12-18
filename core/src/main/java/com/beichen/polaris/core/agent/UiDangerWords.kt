@@ -45,7 +45,9 @@ object UiDangerWords {
 
     /** 界面写操作：只有这些工具的调用会被判高危。 */
     private val UI_WRITE_TOOLS: Set<String> = setOf(
-        "ui_tap", "ui_long_press", "ui_click", "ui_batch"
+        // §11.19.1 Action IR：ui_act 的 target 就是这次要作用的文案（「确认退款」），
+        // 与 ui_click 的 text 同源——高危判定不能因为换了工具名就绕过去。
+        "ui_tap", "ui_long_press", "ui_click", "ui_act", "ui_batch"
     )
 
     /**

@@ -1046,6 +1046,19 @@ GROUPS = {
             "com.beichen.polaris.core.agent.RelayTest",
         ],
     },
+    # 「Action IR」（§11.19.1，2026-12-18）。闭包只有 ActionIr（语义动作 + 一屏解析 +
+    # 三层解析器 + 四态验证）+ ActionIrTest，零 Android，依赖 kotlinx-serialization-json。
+    # 坏法全是安静的：坏 JSON 被吞成空屏、归一化失效、未命中硬选、多命中取最长、
+    # 不看可编辑标记、把「页面变了」说成「点对了」。
+    "ir": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/ir/ActionIr.kt",
+            "core/src/test/java/com/beichen/polaris/core/ir/ActionIrTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.ir.ActionIrTest",
+        ],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -5896,6 +5909,62 @@ MUTATIONS = [
         "old": "            runCatching { waiter?.cancel() }\n            waiter = null\n            current = null\n            _pending.value = null",
         "new": "            runCatching { waiter?.cancel() }\n            waiter = null\n            current = null",
         "expect": ["reset 清掉待交接卡片"],
+    },
+
+    # ---------------- 「Action IR」（§11.19.1，2026-12-18） ----------------
+    {
+        # 坏 JSON 被吞成空屏：把「不知道屏幕上是什么」说成「这一屏什么都没有」。
+        "id": "IRM1 坏 JSON 吞成空屏",
+        "group": "ir",
+        "file": "core/src/main/java/com/beichen/polaris/core/ir/ActionIr.kt",
+        "old": "            val arr = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return null",
+        "new": "            val arr = runCatching { json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return IrScreen(emptyList())",
+        "expect": ["解析：合法数组给出节点"],
+    },
+    {
+        # 归一化失效（不去空白、不转小写）：带换行的真实文案永远对不上。
+        "id": "IRM2 归一化失效",
+        "group": "ir",
+        "file": "core/src/main/java/com/beichen/polaris/core/ir/ActionIr.kt",
+        "old": "        if (!ch.isWhitespace()) sb.append(ch.lowercaseChar())",
+        "new": "        sb.append(ch)",
+        "expect": ["select 匹配：归一化精确优先"],
+    },
+    {
+        # 未命中硬选第一个节点：不硬选改成「随便点一个」。
+        "id": "IRM3 未命中硬选第一个",
+        "group": "ir",
+        "file": "core/src/main/java/com/beichen/polaris/core/ir/ActionIr.kt",
+        "old": "        return if (best == null) IrOutcome.Miss(candidates(screen, q))\n        else IrOutcome.Hit(best, bestVia)",
+        "new": "        return if (best == null) IrOutcome.Hit(screen.nodes.first(), \"guess\")\n        else IrOutcome.Hit(best, bestVia)",
+        "expect": ["select 未命中"],
+    },
+    {
+        # 多命中取最长标签：长句抢在短标签前面，点错对象。
+        "id": "IRM4 多命中取最长",
+        "group": "ir",
+        "file": "core/src/main/java/com/beichen/polaris/core/ir/ActionIr.kt",
+        "old": "        if (a != b) return a < b",
+        "new": "        if (a != b) return a > b",
+        "expect": ["多命中取更短标签"],
+    },
+    {
+        # fill 不看可编辑标记：label 文案节点会被当成输入框。
+        "id": "IRM5 fill 不看可编辑标记",
+        "group": "ir",
+        "file": "core/src/main/java/com/beichen/polaris/core/ir/ActionIr.kt",
+        "old": "        val editable = screen.nodes.filter { it.editable }",
+        "new": "        val editable = screen.nodes.filter { true }",
+        "expect": ["fill 匹配：可编辑节点优先"],
+    },
+    {
+        # 把「界面变了但没有直接证据」说成「有直接证据」。
+        "id": "IRM6 CHANGED 说成 VERIFIED",
+        "group": "ir",
+        "file": "core/src/main/java/com/beichen/polaris/core/ir/ActionIr.kt",
+        "old": "                if (hit) IrVerdict.VERIFIED else IrVerdict.CHANGED",
+        "new": "                IrVerdict.VERIFIED",
+        "expect": ["验证：四态各说各知道多少"],
     },
 
 ]

@@ -840,4 +840,9 @@
 #   14 条：7 条行为（校验 need 必填与上限 / 挂起→交回 / 超时 / Busy 不顶卡 / 旧 id 与 cancel /
 #   reset / 文案看屏与不要自己继续）+ 7 条读源码钉接线（工具属性与四结局 / 装配器与目录 /
 #   契约与 ViewModel 停止即取消 / ChatScreen 挂载与按钮 / AppGraph 登记 / 名单 / core 零 Android）。
-219
+# 2026-12-18：219 → 220（新增 run-ir-verification.sh，§11.19.1 Action IR）。
+#   11 条：7 条行为（解析合法/坏 JSON 与空屏 / select 归一化精确·包含·前缀·id / 未命中给候选且不合并同义词 /
+#   多命中取短标签 / fill 可编辑优先·唯一输入框·未命中 / 验证四态 / 回放文本不含坐标）+
+#   4 条读源码钉接线（装配器与目录 / UiActTool 走 core 三件套且调试通道拒 fill / 回声·高危词·审批正文·出站名单 /
+#   core/ir 零 Android）。
+220

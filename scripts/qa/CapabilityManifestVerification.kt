@@ -99,7 +99,8 @@ fun main(args: Array<String>) {
     // 2026-11-21：ui_batch 进 ui 组，57 → 58。
     // 2026-11-26：media_generate 进 media、build_run 进 github，58 → 60。
     // 2026-12-18：hand_off 进 agent 组（§11.19.2 ② 人机接力），60 → 61。
-    eq("清单收录全部静态工具", CapabilityManifest.toolNames.size, 61)
+    // 2026-12-18：ui_act 进 ui 组（§11.19.1 Action IR），61 → 62。
+    eq("清单收录全部静态工具", CapabilityManifest.toolNames.size, 62)
     eq("mcp_demo_create_issue → mcp（前缀归组，不进 misc）",
         CapabilityManifest.groupOf("mcp_demo_create_issue"), "mcp")
     eq("weather 推不出来 → misc", CapabilityManifest.groupOf("weather"), "misc")

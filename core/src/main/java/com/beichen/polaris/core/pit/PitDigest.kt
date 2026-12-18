@@ -165,7 +165,7 @@ object PitDigest {
         val named = anchor.isNotEmpty() && !anchor.startsWith("@")
         val label = if (named) "「$anchor」" else ""
         return when (tool) {
-            "ui_tap", "ui_click", "web_click" ->
+            "ui_tap", "ui_click", "ui_act", "web_click" ->
                 if (named) "点了$label" else "点了" + spot(anchor)
             "ui_long_press" ->
                 if (named) "长按了$label" else "长按了" + spot(anchor)

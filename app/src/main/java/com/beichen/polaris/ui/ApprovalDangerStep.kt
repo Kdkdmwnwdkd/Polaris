@@ -56,6 +56,7 @@ object ApprovalDangerStep {
     suspend fun detect(tier: String, toolName: String, args: JsonObject): String? {
         if (tier == ApprovalTier.AUTO) return null
         val textArg = (args["text"] as? JsonPrimitive)?.contentOrNull
+            ?: (args["target"] as? JsonPrimitive)?.contentOrNull
         val snap = UiScreenText.snapshot()
         val word = UiDangerWords.hit(toolName, textArg, snap.text)
         val uiWrite = UiDangerWords.isUiWrite(toolName)

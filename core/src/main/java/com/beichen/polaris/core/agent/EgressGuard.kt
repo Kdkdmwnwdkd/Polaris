@@ -145,6 +145,7 @@ class EgressGuard(
             "ui_input",
             "ui_key",
             "ui_click",
+            "ui_act",
         )
 
         /**

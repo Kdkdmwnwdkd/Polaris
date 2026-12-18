@@ -161,6 +161,19 @@ object ApprovalPreview {
                 else -> null
             }
         }
+        // §11.19.1 Action IR：语义动作的审批正文——「选中【订单 20261127001】」。
+        // 与 ui_click 同口径：编不出准确摘要（target 为空）时回退原始 JSON。
+        "ui_act" -> {
+            val target = Playbook.actionOf(args).take(30)
+            if (target.isEmpty()) null else when ((args["act"] as? JsonPrimitive)?.contentOrNull?.trim()) {
+                "select" -> "选中【$target】"
+                "fill" -> "在【$target】填入文本（${
+                    ((args["value"] as? JsonPrimitive)?.contentOrNull ?: "").length
+                } 字）"
+                "commit" -> "提交【$target】"
+                else -> "界面动作【$target】"
+            }
+        }
         // 命令正文原来走 JSON：`{"command":"rm -rf /sdcard/DCIM"}`。看清它要读一串引号和
         // 转义，而这一行恰恰是用户决定按不按「允许」的依据。换成原样引用，保留命令本身
         // （不改写、不概括——改了就不等于要执行的东西了），只在过长时截尾。

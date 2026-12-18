@@ -116,6 +116,64 @@ commit(action = &quot;退款&quot;)
 </table></div>
 <p>最后一条最重要：<strong>它能把 <code>Unknown</code> 态砍掉一大半</strong>——"选没选中"可查，"点没点对"不可查。</p>
 <p>成本：中（要做一层语义 → 元素的映射，靠文案/资源 id/结构三者匹配，正好是 GKD 那套三层匹配）。</p>
+<p><strong>已做（2026-12-18）：Action IR 第一格——语义动作 + 三层解析 + 四态读回验证。</strong></p>
+<p>原条目：动作不是坐标，是语义。落成 <code>core/ir/ActionIr.kt</code>（零 Android）+ <code>app/automation/UiActTool.kt</code>（工具 <code>ui_act</code>）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><code>IrScreen.parse</code> 坏 JSON 返回 null，不吞成空列表</strong></td>
+<td>「这一屏没有节点」与「不知道屏幕上是什么」混成一件事，验证只能瞎判</td>
+</tr>
+<tr>
+<td><strong>三层匹配与 <code>UiNodeMatcher</code> 同口径</strong>（归一化精确 → 包含 → 前缀 → resource-id）</td>
+<td>不去空白、不转大小写：<code>订单 20261127001\n未发货</code> 这类脏文案永远对不上</td>
+</tr>
+<tr>
+<td><strong>不做同义词合并</strong>（付款≠支付）</td>
+<td>把「查看付款记录」当成「确认支付」——误放行的代价是钱</td>
+</tr>
+<tr>
+<td><strong>多命中取标签更短者，再取序号小者</strong></td>
+<td>三个「确认」里点错对象</td>
+</tr>
+<tr>
+<td><strong><code>fill</code> 先看 <code>editable</code> 节点</strong>（空框靠 desc/id）；整屏只有一个可编辑节点时直接用它；再退回 label 文案节点（<code>via</code> 写明来路）</td>
+<td>把 label 文本当输入框，或对着看不到的输入框盲填</td>
+</tr>
+<tr>
+<td><strong>验证四态</strong>：VERIFIED（字真在框里 / 目标 checked 变 true）/ CHANGED（界面变了但没直接证据）/ UNCHANGED（前后一样）/ UNKNOWN（读不到）</td>
+<td>把「页面变了」说成「点对了」——<code>Unknown</code> 态没被砍掉，反而被伪装成成功</td>
+</tr>
+<tr>
+<td><strong>回放文本不含坐标</strong>：<code>describe()</code> → <code>选中【订单 20261127001】</code>，进 <code>IntentEcho</code></td>
+<td>回放还是「它点了 (540,1200)」</td>
+</tr>
+<tr>
+<td><strong>调试通道 fill 如实拒绝</strong>（<code>input text</code> 只送 ASCII）；select/commit 可走调试通道但读不回验证，明说</td>
+<td>中文被静默丢弃后判「界面没变化」，把「送不进去」指成「你点错了」</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>UiActTool</code>（<code>needsApproval = true</code>、<code>readOnly = false</code>）注册进 <code>ToolAssembler</code>；<code>ToolCatalog</code> 增<br />
+<code>CatalogTool("ui_act","ui",Capability.DANGEROUS,Approval.UI_ACTION)</code>（61 → 62）；<code>IntentEcho</code> 增 <code>ui_act</code> 分支；<br />
+<code>UiDangerWords.UI_WRITE_TOOLS</code> 加 <code>ui_act</code>、<code>ApprovalDangerStep</code> 的 textArg 兼容 <code>target</code>（<code>确认退款</code> 照样命中「确认订单」表）；<br />
+<code>ApprovalPreview.simpleSummary</code> 增 <code>ui_act</code> 摘要；<code>EgressGuard.DEFAULT_SENSITIVE_TOOLS</code> 加 <code>ui_act</code>；<code>LocalAgentPrompt.HINTS</code> 补一行。<br />
+执行后读回：<code>UiScreenText.remember</code> / <code>PageStamp.remember</code> 与 <code>CompensationStore.note</code>（同 <code>ui_click</code>）；<br />
+<code>PermissionHolderProbe</code>（审批卡「同权限持有者」那一句）与 <code>PitDigest.action</code> 认 <code>ui_act</code>。</p>
+<p>工具面代价：新工具进 <code>ui</code> 组后工具表 61 → 62，满载（file+ui+github）<strong>3500 → 3659 token</strong>——<br />
+<code>ui_act</code> 描述已压到 486 字（其中约一半是固定 JSON 开销）；显式把 <code>PEAK_TOKENS_BUDGET</code> 3500 → 3700<br />
+（<code>tool-surface-audit.py</code> 注释写明理由）。这是「想涨必须显式改」那道门的第一次涨价。</p>
+<p>边界：只覆盖 <code>select</code> / <code>fill</code> / <code>commit</code> 三种语义动作——<strong>技能/负知识里存的坐标还没切成语义</strong>（那是下一格）；<br />
+<code>fill</code> 的焦点仍靠点文案（<code>ui_tree</code> 是扁平 JSON、没有父子关系，label 与输入框同行的结构得不到保证）；<br />
+验证只是读回一屏，页面延迟超过 600ms 会给 <code>UNCHANGED</code>——提示模型先 <code>ui_tree</code> 再决定，不自动重试。</p>
+<p>判据：8 条 <code>ActionIrTest</code> + harness <code>run-ir-verification.sh</code> 11 条（7 行为 + 4 读源码钉接线）<br />
++ 变异组 <code>ir</code> IRM1–IRM6 全捕获；单测 1695 → 1703（133 → 134 文件）；harness 基线 219 → 220。</p>
 <h4>11.19.2 可回放的三个衍生：预警、接力、教学</h4>
 <p>三账本现在只被当成"事后能查"。其实能长出三样：</p>
 <p><strong>（1）路口预警（事前）</strong>：它要执行第 7 步，而历史上同类任务在第 7 步失败过三次 → 在第 7 步之前提醒或换路。不是重试，是"这条路我走过，是死路"。</p>

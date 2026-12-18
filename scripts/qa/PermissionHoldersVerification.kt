@@ -102,8 +102,8 @@ fun main() {
     val probe = File("app/src/main/java/com/beichen/polaris/automation/PermissionHolderProbe.kt").readText()
     val manifest = File("app/src/main/AndroidManifest.xml").readText()
 
-    check("PH-09 审批入口只在 ui_tap / ui_click 时查并拼进卡片正文") {
-        has("收窄", vm, "if (toolName == \"ui_tap\" || toolName == \"ui_click\") PermissionHolderProbe.noteFor(app, args)")
+    check("PH-09 审批入口只在 ui_tap / ui_click / ui_act 时查并拼进卡片正文") {
+        has("收窄", vm, "if (toolName == \"ui_tap\" || toolName == \"ui_click\" || toolName == \"ui_act\") PermissionHolderProbe.noteFor(app, args)")
         has("进正文", vm, "listOf(roles, holders, undoNote.orEmpty(), lastTime, preview)")
     }
 

@@ -1932,6 +1932,33 @@ harness 基线 216 → 217。真机验证看真机矩阵 AX 组。
 + 变异组 `relay` RLM1–RLM9 全捕获；单测 1687 → 1695（132 → 133 文件）；harness 基线 218 → 219。
 真机验证：要一台真手机 + 真验证码类步骤（如短信登录）才触发得出。
 
+**2026-12-18 第五十三轮**：§11.19.1 Action IR 第一格——语义动作（select / fill / commit）+ 三层解析 + 四态读回验证。
+
+原条目：动作不是坐标，是语义。`tap(540,1200)` 换分辨率就废、回放是「它点了 (540,1200)」；
+`select(订单 20261127001)` / `fill(收件人, 张三)` / `commit(确认退款)` 换成「对什么做什么」，
+并能**读回来确认成没成**（把 `Unknown` 态砍掉一大半）。
+
+| 内容 | 判据 |
+|---|---|
+| `core/ir/ActionIr.kt`（零 Android） | `IrAction`（Select / Fill / Commit，`describe()` 回放不含坐标）；`IrScreen.parse(ui_tree JSON)`（坏 JSON → null，**不吞成空屏**）；`IrResolver` 三层匹配（归一化精确 → 包含 → 前缀 → id，不做同义词合并，多命中取标签短者）；`IrVerify.verdict` 四态：VERIFIED / CHANGED / UNCHANGED / UNKNOWN |
+| `app/automation/UiActTool.kt` | 工具 `ui_act`（`needsApproval = true`、`readOnly = false`）：act=select/fill/commit，target=可见文案，fill 带 value。读当前屏 → resolve → 执行（select/commit 用 `clickByText`；fill 先聚焦再 `inputText`）→ 读回一屏 → 给验证结论。调试通道：select/commit 可走，fill 如实拒（`input text` 只送 ASCII） |
+| 接线 | `ToolAssembler` 注册 `UiActTool()`；`ToolCatalog` 增 `CatalogTool("ui_act","ui",Capability.DANGEROUS,Approval.UI_ACTION)`（61 → 62）；`IntentEcho` 增 `ui_act` 分支（`选中【…】` 等）；`UiDangerWords.UI_WRITE_TOOLS` 加 `ui_act`、`ApprovalDangerStep` 的 textArg 兼容 `target`；`ApprovalPreview.simpleSummary` 增 `ui_act` 摘要；`EgressGuard.DEFAULT_SENSITIVE_TOOLS` 加 `ui_act`；`LocalAgentPrompt.HINTS` 补一行；`PermissionHolderProbe` 与 `PitDigest.action` 认 `ui_act`。**工具面代价**：满载 token 3500 → 3659，`PEAK_TOKENS_BUDGET` 显式 3500 → 3700（描述已压到 486 字） |
+
+**验证四态不是两态**：
+- VERIFIED：`fill` 的字真在可编辑节点里 / 目标节点 checked 变 true；
+- CHANGED：界面变了，但没有直接证据——**不说成「点对了」**；
+- UNCHANGED：前后一模一样（提示先 `ui_tree` 确认，不自动重试）；
+- UNKNOWN：快照读不到/解析不了（不知道的事不说知道）。
+
+边界：只覆盖 select / fill / commit 三种语义动作——**技能/负知识里存的坐标还没切成语义**（下一格）；
+`ui_tree` 是扁平 JSON，没有父子关系，label 与输入框同行的结构得不到保证（fill 退回 label 时 `via` 写明来路）；
+验证只读回一屏，页面延迟超过 600ms 会给 UNCHANGED；不改变任何审批与执行判定。
+
+判据：8 条 `ActionIrTest` + harness `run-ir-verification.sh` 11 条（7 行为 + 4 读源码钉接线）
++ 变异组 `ir` IRM1–IRM6 全捕获；单测 1695 → 1703（133 → 134 文件）；harness 基线 219 → 220。
+真机验证：真手机上调一次 `ui_act` 的 select/fill/commit 并在 600ms 内读回（无障碍在线）。
+
+
 
 ## 1. 上手三条命令
 
