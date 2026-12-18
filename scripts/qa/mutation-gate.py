@@ -1059,6 +1059,23 @@ GROUPS = {
             "com.beichen.polaris.core.ir.ActionIrTest",
         ],
     },
+    # 「坐标点击的语义锚点」（§11.19.1 第二格，2026-12-18）。闭包 PitSite（+ PitPage / PitStamp）
+    # 与 IntentEcho 加两个单测类，零 Android。坏法全是安静的：label 被忽略、退回坐标网格；
+    # 空白 label 说成「点击「」」；回声仍打印坐标。
+    "tapanchor": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt",
+            "core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/IntentEcho.kt",
+            "core/src/test/java/com/beichen/polaris/core/pit/PitSiteTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/IntentEchoTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.pit.PitSiteTest",
+            "com.beichen.polaris.core.agent.IntentEchoTest",
+        ],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -5965,6 +5982,34 @@ MUTATIONS = [
         "old": "                if (hit) IrVerdict.VERIFIED else IrVerdict.CHANGED",
         "new": "                IrVerdict.VERIFIED",
         "expect": ["验证：四态各说各知道多少"],
+    },
+    # ---------------- 坐标点击的语义锚点（§11.19.1 第二格，2026-12-18） ----------------
+    {
+        # label 不算锚点：带文案的坐标点击仍落进坐标网格，换分辨率就认不出来。
+        "id": "TA1 label 不算锚点（退回坐标网格）",
+        "group": "tapanchor",
+        "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
+        "old": '    private val ANCHORS = listOf("text", "label", "target", "title", "name", "query", "keyword", "desc")',
+        "new": '    private val ANCHORS = listOf("text", "target", "title", "name", "query", "keyword", "desc")',
+        "expect": ["坐标点击带 label：位置键按文案算"],
+    },
+    {
+        # 回声先看坐标：带了 label 也说「点击 (540, 1200)」——那行字白带了。
+        "id": "TA2 回声不看 label（仍打印坐标）",
+        "group": "tapanchor",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentEcho.kt",
+        "old": '        "ui_tap" -> a.anchorLabel()?.let { "点击「$it」" }\n            ?: a.xy()?.let { (x, y) -> "点击 ($x, $y)" } ?: "点击屏幕"',
+        "new": '        "ui_tap" -> a.xy()?.let { (x, y) -> "点击 ($x, $y)" } ?: a.anchorLabel()?.let { "点击「$it」" } ?: "点击屏幕"',
+        "expect": ["坐标点击带 label 时说"],
+    },
+    {
+        # 空白 label 不过滤：回声变成「点击「」」——一对空引号比坐标还让人看不懂。
+        "id": "TA3 空白 label 也被当成锚点",
+        "group": "tapanchor",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentEcho.kt",
+        "old": '        str("label")?.takeIf { it.isNotBlank() }?.oneLine(18)',
+        "new": '        str("label")?.oneLine(18)',
+        "expect": ["label 是空白时退回坐标回声"],
     },
 
 ]

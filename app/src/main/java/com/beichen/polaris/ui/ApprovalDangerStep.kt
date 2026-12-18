@@ -57,6 +57,7 @@ object ApprovalDangerStep {
         if (tier == ApprovalTier.AUTO) return null
         val textArg = (args["text"] as? JsonPrimitive)?.contentOrNull
             ?: (args["target"] as? JsonPrimitive)?.contentOrNull
+            ?: (args["label"] as? JsonPrimitive)?.contentOrNull
         val snap = UiScreenText.snapshot()
         val word = UiDangerWords.hit(toolName, textArg, snap.text)
         val uiWrite = UiDangerWords.isUiWrite(toolName)

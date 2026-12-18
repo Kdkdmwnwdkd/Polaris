@@ -100,8 +100,12 @@ object IntentEcho {
         "shell_close" -> "结束后台命令"
 
         // 界面
-        "ui_tap" -> a.xy()?.let { (x, y) -> "点击 ($x, $y)" } ?: "点击屏幕"
-        "ui_long_press" -> a.xy()?.let { (x, y) -> "长按 ($x, $y)" } ?: "长按屏幕"
+        // §11.19.1 第二格：坐标点击带 label 时，回声按文案说——「点击「确认」」比
+        // 「点击 (540, 1200)」有用一万倍，且这个 label 同时就是坑图/标注/审批的锚点。
+        "ui_tap" -> a.anchorLabel()?.let { "点击「$it」" }
+            ?: a.xy()?.let { (x, y) -> "点击 ($x, $y)" } ?: "点击屏幕"
+        "ui_long_press" -> a.anchorLabel()?.let { "长按「$it」" }
+            ?: a.xy()?.let { (x, y) -> "长按 ($x, $y)" } ?: "长按屏幕"
         "ui_swipe" -> {
             val x1 = a.int("start_x"); val y1 = a.int("start_y")
             val x2 = a.int("end_x"); val y2 = a.int("end_y")
@@ -187,6 +191,10 @@ object IntentEcho {
 
     private fun JsonObject.int(key: String): Int? =
         (this[key] as? JsonPrimitive)?.intOrNull
+
+    /** 语义锚点：坐标点击顺手带的 `label`（空串 / 空白当没有，不留一对空引号）。 */
+    private fun JsonObject.anchorLabel(): String? =
+        str("label")?.takeIf { it.isNotBlank() }?.oneLine(18)
 
     /** 坐标：兼容 `x`/`y` 与 `left`/`top` 两种写法（界面工具两套都用过）。 */
     private fun JsonObject.xy(): Pair<Int, Int>? {

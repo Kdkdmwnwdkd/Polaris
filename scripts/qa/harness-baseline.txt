@@ -845,4 +845,9 @@
 #   多命中取短标签 / fill 可编辑优先·唯一输入框·未命中 / 验证四态 / 回放文本不含坐标）+
 #   4 条读源码钉接线（装配器与目录 / UiActTool 走 core 三件套且调试通道拒 fill / 回声·高危词·审批正文·出站名单 /
 #   core/ir 零 Android）。
-220
+# 2026-12-18：220 → 221（新增 run-tapanchor-verification.sh，§11.19.1 Action IR 第二格：坐标点击的语义锚点）。
+#   11 条：5 条行为（带 label 按文案算键且换坐标同位置 / 空白或缺省退坐标网格 / label 里订单号照样抹 /
+#   label 也享受包名·页面·指纹前缀 / 回声按文案说且长按同理）
+#   6 条读源码钉接线（两个工具的 label 参数与描述 / 高危判定读 label / 小模型提示提 label /
+#   回声分支走 anchorLabel / 计划守门 actionOf 认 label / core 不引 Android）。
+221

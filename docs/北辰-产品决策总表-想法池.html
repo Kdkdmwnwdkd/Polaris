@@ -169,11 +169,69 @@ commit(action = &quot;退款&quot;)
 <p>工具面代价：新工具进 <code>ui</code> 组后工具表 61 → 62，满载（file+ui+github）<strong>3500 → 3659 token</strong>——<br />
 <code>ui_act</code> 描述已压到 486 字（其中约一半是固定 JSON 开销）；显式把 <code>PEAK_TOKENS_BUDGET</code> 3500 → 3700<br />
 （<code>tool-surface-audit.py</code> 注释写明理由）。这是「想涨必须显式改」那道门的第一次涨价。</p>
-<p>边界：只覆盖 <code>select</code> / <code>fill</code> / <code>commit</code> 三种语义动作——<strong>技能/负知识里存的坐标还没切成语义</strong>（那是下一格）；<br />
+<p>边界：只覆盖 <code>select</code> / <code>fill</code> / <code>commit</code> 三种语义动作——<strong>技能/负知识里存的坐标还没切成语义</strong>（那是下一格；同日第二格已切负知识那一半，见下）；<br />
 <code>fill</code> 的焦点仍靠点文案（<code>ui_tree</code> 是扁平 JSON、没有父子关系，label 与输入框同行的结构得不到保证）；<br />
 验证只是读回一屏，页面延迟超过 600ms 会给 <code>UNCHANGED</code>——提示模型先 <code>ui_tree</code> 再决定，不自动重试。</p>
 <p>判据：8 条 <code>ActionIrTest</code> + harness <code>run-ir-verification.sh</code> 11 条（7 行为 + 4 读源码钉接线）<br />
 + 变异组 <code>ir</code> IRM1–IRM6 全捕获；单测 1695 → 1703（133 → 134 文件）；harness 基线 219 → 220。</p>
+<p><strong>已做（2026-12-18）：Action IR 第二格——坐标点击的语义锚点 <code>label</code>。</strong></p>
+<p>第一格留下的话头是「技能/负知识里存的坐标还没切成语义」。这一格先把<strong>负知识</strong>那一半切了：<br />
+<code>ui_tap</code> / <code>ui_long_press</code> 只有一对坐标，坑图 / 标注 / 没做的事的锚点就只能是「100px 网格」<br />
+（<code>ui_tap#@500,1200</code>）——换手机、换分辨率、页面一改版就认不出来。现在两个工具加一个<strong>可选</strong><br />
+<code>label</code> 参数（该处控件的文案，从 <code>ui_tree</code> 抄）；带上之后：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><code>label</code> 一进来就是文案锚点</strong>（<code>PitSite</code> 的 <code>ANCHORS</code> 早就有 <code>label</code>，<code>ui_tap#确认</code> 直接顶掉网格）</td>
+<td>坐标点击的负知识永远跨不了设备；同一个按钮换几个像素就成新坑</td>
+</tr>
+<tr>
+<td><strong>空白 / 缺省 <code>label</code> 照旧退坐标网格</strong>（老行为一字不改）</td>
+<td>老记录与不带文案的调用对不上键——等于把存量坑全废掉</td>
+</tr>
+<tr>
+<td><strong><code>label</code> 里的变量照样抹</strong>（订单号 → <code>#</code>、长度截到 <code>MAX_ANCHOR</code>）</td>
+<td>「订单 20261127001」与「订单 20261127002」把同一个位置拆成两条，攒不到第 3 次</td>
+</tr>
+<tr>
+<td><strong><code>label</code> 也享受包名·页面·指纹前缀</strong>（和 <code>text</code> 同一条链）</td>
+<td>微信与淘宝的「确认」并成一个坑，预警指错地方</td>
+</tr>
+<tr>
+<td><strong>回声按文案说</strong>：带 <code>label</code> → <code>点击「确认」</code> / <code>长按「确认」</code>；空白 → 退回 <code>点击 (540, 1200)</code></td>
+<td>回放还是「它点了 (540, 1200)」，用户看不出点的是哪个按钮</td>
+</tr>
+<tr>
+<td><strong>高危判定读 <code>label</code></strong>（<code>ApprovalDangerStep</code> 的 textArg 第三顺位：<code>text</code> → <code>target</code> → <code>label</code>）</td>
+<td>坐标点「确认支付」不读屏也判得出；读屏失败时只剩坐标，等于盲放行</td>
+</tr>
+<tr>
+<td><strong>计划守门 / 后果预演自动认 <code>label</code></strong>（<code>Playbook.actionOf</code> 的 <code>ACTION_KEYS</code> 本就含 <code>label</code>）</td>
+<td>带文案的越界点击照样拦得住、照样预告「还会顺带…」</td>
+</tr>
+<tr>
+<td><strong>描述长度压回预算内</strong>（ui 组满载 3694 ≤ 3700，<strong>没再涨价</strong>）</td>
+<td>加个参数就把工具面预算顶破</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>UiAutomationTools.kt</code> 的 <code>UiTapTool</code> / <code>UiLongPressTool</code> 增 <code>JsonSchema.prop("label", "string", "该处控件文案（可省）")</code><br />
+（描述各压缩一行腾出 token 空间）；<code>IntentEcho</code> 增 <code>anchorLabel()</code> 分支（<code>ui_tap</code> / <code>ui_long_press</code>）；<br />
+<code>ApprovalDangerStep</code> 的 <code>textArg</code> 加 <code>label</code> 兜底；<code>LocalAgentPrompt.HINTS</code> 的 <code>ui_tap</code> 行补 <code>label = widget text</code>。<br />
+<strong>系统不替模型编 label</strong>：拿不到文案就退回坐标网格（拿不到对象就不假装有）。</p>
+<p>边界：<strong>技能包那一半还没动</strong>——<code>skill/</code> 是脚本包（<code>SKILL.md</code> + 入口），本来就不存动作序列，没有坐标可切；<br />
+这一格切的是负知识（坑图 / 标注 / 没做的事）的锚点。<code>label</code> 是<strong>可选</strong>：模型不填就还是坐标网格，<br />
+所以「语义锚键」的覆盖率等于模型照提示带文案的比例——本轮钉死的是「带了就一定按文案记」，<br />
+不是「不带也猜得出」。不回改旧账（老记录留在网格键上，新的自然落文案键）。</p>
+<p>判据：5 条新单测（<code>PitSiteTest</code> 3 条 + <code>IntentEchoTest</code> 2 条）+ harness <code>run-tapanchor-verification.sh</code> 11 条<br />
+（5 行为 + 6 读源码钉接线）+ 变异组 <code>tapanchor</code> TA1–TA3 全捕获；单测 1703 → 1708（134 文件不变）；<br />
+harness 基线 220 → 221；工具面满载 3694 ≤ 3700（不涨价）；文本断言 2024（未增）。</p>
 <h4>11.19.2 可回放的三个衍生：预警、接力、教学</h4>
 <p>三账本现在只被当成"事后能查"。其实能长出三样：</p>
 <p><strong>（1）路口预警（事前）</strong>：它要执行第 7 步，而历史上同类任务在第 7 步失败过三次 → 在第 7 步之前提醒或换路。不是重试，是"这条路我走过，是死路"。</p>

@@ -1958,6 +1958,35 @@ harness 基线 216 → 217。真机验证看真机矩阵 AX 组。
 + 变异组 `ir` IRM1–IRM6 全捕获；单测 1695 → 1703（133 → 134 文件）；harness 基线 219 → 220。
 真机验证：真手机上调一次 `ui_act` 的 select/fill/commit 并在 600ms 内读回（无障碍在线）。
 
+**2026-12-18 第五十四轮**：§11.19.1 Action IR 第二格——坐标点击的语义锚点 `label`（负知识的坐标锚点切成语义）。
+
+上一格留的话头是「技能/负知识里存的坐标还没切成语义」。这一格把负知识那一半切了：
+`ui_tap` / `ui_long_press` 只有一对坐标，坑图 / 标注 / 没做的事的锚点只能是 100px 网格
+（`ui_tap#@500,1200`），换手机、换分辨率、改版就认不出来。现在两个工具加一个**可选**
+`label`（该处控件的文案，从 `ui_tree` 抄）：
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| `label` 一进来就是文案锚点（`PitSite.ANCHORS` 早含 `label`，`ui_tap#确认` 顶掉网格） | 负知识永远跨不了设备 |
+| 空白 / 缺省 `label` 照旧退坐标网格（老行为一字不改） | 老记录与不带文案的调用对不上键，存量坑全废 |
+| `label` 里的变量照样抹（订单号 → `#`、截到 `MAX_ANCHOR`） | 同一位置按单号拆成两条，攒不到第 3 次 |
+| `label` 也享受包名·页面·指纹前缀 | 两个 App 的「确认」并成一个坑 |
+| 回声按文案说：`点击「确认」` / `长按「确认」`；空白退 `点击 (540, 1200)` | 回放还是「它点了 (540, 1200)」 |
+| 高危判定读 `label`（`ApprovalDangerStep` 的 textArg 第三顺位） | 坐标点「确认支付」读屏失败时盲放行 |
+| 计划守门 / 后果预演自动认 `label`（`Playbook.actionOf` 的 `ACTION_KEYS` 本就有） | 带文案的越界点击拦不住 |
+| 描述压回预算内（ui 满载 3694 ≤ 3700，未再涨价） | 加个参数就顶破工具面预算 |
+
+写点：`UiAutomationTools.kt` 的 `UiTapTool` / `UiLongPressTool` 增 `label` 参数（描述各压缩一行腾 token）；
+`IntentEcho` 增 `anchorLabel()` 分支；`ApprovalDangerStep` 的 `textArg` 加 `label` 兜底；
+`LocalAgentPrompt.HINTS` 的 `ui_tap` 行补 `label = widget text`。
+
+边界：**技能包那一半还没动**——`skill/` 是脚本包（`SKILL.md` + 入口），不存动作序列，没有坐标可切；
+这一格切的是负知识（坑图 / 标注 / 没做的事）的锚点。`label` 是可选：不填就还是坐标网格，
+所以语义锚键的覆盖率 = 模型照提示带文案的比例；不回改旧账（老记录留网格键）。
+
+判据：5 条新单测（`PitSiteTest` 3 + `IntentEchoTest` 2）+ harness `run-tapanchor-verification.sh` 11 条（5 行为 + 6 读源码）+ 变异组 `tapanchor` TA1–TA3 全捕获；单测 1703 → 1708（134 文件）、harness 基线 220 → 221、工具面满载 3694 ≤ 3700、文本断言 2024 未增。
+真机验证：真手机用 `ui_tap(x,y,label="确认")` 点一次，看过程流回声与「踩过的坑」分组是否落到「确认」文案上。
+
 
 
 ## 1. 上手三条命令

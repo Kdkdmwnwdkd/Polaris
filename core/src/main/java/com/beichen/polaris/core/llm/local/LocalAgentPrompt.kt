@@ -48,7 +48,7 @@ object LocalAgentPrompt {
         "edit_file" to "replace exact text inside a file",
         "http_request" to "fetch a URL and return the body",
         "ui_tree" to "read the current screen: text and bounds",
-        "ui_tap" to "tap a point on screen (x,y from ui_tree)",
+        "ui_tap" to "tap a point on screen (x,y from ui_tree; label = widget text)",
         "clipboard" to "read or write the phone clipboard",
         "use_skill" to "load an installed skill's instructions",
         "shell_run" to "run a shell command and get its output",

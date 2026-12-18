@@ -408,10 +408,12 @@ class UiTapTool : AgentTool {
     /** 危险操作：真实点击屏幕，执行前必须弹窗经用户审批（L10）。 */
     override val needsApproval = true
     override val description =
-        "在屏幕坐标 (x, y) 处点击一次。坐标必须取自 ui_tree 返回元素的 bounds 中心点：(left+right)/2, (top+bottom)/2。当 ui_click 按文本/ID 找不到元素时，用它按 ui_tree 的 bounds 坐标兜底点击。"
+        "在 (x, y) 点击一次。坐标取 ui_tree 的 bounds 中心：(left+right)/2,(top+bottom)/2。" +
+            "ui_click / ui_act 找不到时才用；带 label＝该处文案，坑图与审批才认得出按钮。"
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("x", "integer", "点击的 X 坐标（像素）"),
-        JsonSchema.prop("y", "integer", "点击的 Y 坐标（像素）")
+        JsonSchema.prop("y", "integer", "点击的 Y 坐标（像素）"),
+        JsonSchema.prop("label", "string", "该处控件文案（可省）")
     )
 
     /** 写操作：真实点击屏幕，改变设备状态。 */
@@ -445,10 +447,11 @@ class UiLongPressTool : AgentTool {
     override val name = "ui_long_press"
     /** 危险操作：真实长按屏幕，执行前必须弹窗经用户审批（L10）。 */
     override val needsApproval = true
-    override val description = "在屏幕坐标 (x, y) 处长按约 0.6 秒。坐标来自 ui_tree 的 bounds。"
+    override val description = "在 (x, y) 长按约 0.6 秒（ui_tree 的 bounds）。带 label＝该处文案。"
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("x", "integer", "长按的 X 坐标（像素）"),
-        JsonSchema.prop("y", "integer", "长按的 Y 坐标（像素）")
+        JsonSchema.prop("y", "integer", "长按的 Y 坐标（像素）"),
+        JsonSchema.prop("label", "string", "该处控件文案（可省）")
     )
 
     /** 写操作：真实长按屏幕，改变设备状态。 */

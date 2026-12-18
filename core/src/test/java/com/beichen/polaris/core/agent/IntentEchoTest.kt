@@ -25,6 +25,30 @@ class IntentEchoTest {
     }
 
     @Test
+    fun `坐标点击带 label 时说「对什么做什么」`() {
+        assertEquals(
+            "点击「确认」",
+            IntentEcho.lineOf("ui_tap", """{"x":540,"y":1200,"label":"确认"}""")
+        )
+        assertEquals(
+            "长按「删除会话」",
+            IntentEcho.lineOf("ui_long_press", """{"x":10,"y":20,"label":"删除会话"}""")
+        )
+    }
+
+    @Test
+    fun `label 是空白时退回坐标回声（不留一对空引号）`() {
+        assertEquals(
+            "点击 (540, 1200)",
+            IntentEcho.lineOf("ui_tap", """{"x":540,"y":1200,"label":"   "}""")
+        )
+        assertEquals(
+            "点击 (540, 1200)",
+            IntentEcho.lineOf("ui_tap", """{"x":540,"y":1200,"label":""}""")
+        )
+    }
+
+    @Test
     fun `滑动用起止点`() {
         assertEquals(
             "从 (100, 800) 滑到 (100, 200)",

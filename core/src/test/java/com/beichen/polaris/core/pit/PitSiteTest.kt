@@ -34,6 +34,28 @@ class PitSiteTest {
     }
 
     @Test
+    fun `坐标点击带 label：位置键按文案算，不再落进坐标网格`() {
+        val a = PitSite.of("ui_tap", args("x" to 540, "y" to 1200, "label" to "确认"))
+        val b = PitSite.of("ui_tap", args("x" to 547, "y" to 1209, "label" to "确认"))
+        assertEquals("ui_tap#确认", a)
+        assertEquals("同一个按钮换几个像素仍是同一个位置", a, b)
+    }
+
+    @Test
+    fun `label 是空白或不给时退回坐标网格`() {
+        assertEquals("ui_tap#@500,1200", PitSite.of("ui_tap", args("x" to 540, "y" to 1200, "label" to "  ")))
+        assertEquals("ui_tap#@500,1200", PitSite.of("ui_tap", args("x" to 540, "y" to 1200)))
+    }
+
+    @Test
+    fun `label 里的订单号照样抹成变量`() {
+        assertEquals(
+            "ui_tap#订单 #",
+            PitSite.of("ui_tap", args("x" to 540, "y" to 1200, "label" to "订单 20261127001"))
+        )
+    }
+
+    @Test
     fun `订单号是变量：换了单号仍是同一个位置`() {
         val a = PitSite.of("ui_tap", args("text" to "订单 20261127001"))
         val b = PitSite.of("ui_tap", args("text" to "订单 20261127002"))
