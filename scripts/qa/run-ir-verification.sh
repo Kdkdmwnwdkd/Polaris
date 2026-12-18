@@ -10,10 +10,19 @@ cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
 OUT=/tmp/qa-verify-ir
 
+source "$ROOT/scripts/qa/lib/deps.sh"
+
 KC_HOME=${KOTLINC_HOME:-/tmp/kotlinc}
-STDLIB=$KC_HOME/lib/kotlin-stdlib.jar
-SER_JSON=$KC_HOME/lib/kotlinx-serialization-json-jvm.jar
-SER_CORE=$KC_HOME/lib/kotlinx-serialization-core-jvm.jar
+CACHE="$QA_GRADLE_CACHE"
+STDLIB=$(qa_find_jar "$CACHE/org.jetbrains.kotlin/kotlin-stdlib" "kotlin-stdlib-*.jar")
+SER_JSON=$(qa_find_jar "$CACHE/org.jetbrains.kotlinx/kotlinx-serialization-json-jvm" "kotlinx-serialization-json-jvm-*.jar")
+SER_CORE=$(qa_find_jar "$CACHE/org.jetbrains.kotlinx/kotlinx-serialization-core-jvm" "kotlinx-serialization-core-jvm-*.jar")
+# 回落：本机 kotlinc 发行版 lib / CI shim 复原的 /tmp/w7-jars（CI runner 的 /tmp/kotlinc/lib 只有 stdlib）
+[ -n "${STDLIB:-}" ] || STDLIB="$KC_HOME/lib/kotlin-stdlib.jar"
+[ -n "${SER_JSON:-}" ] || SER_JSON=$(ls /tmp/w7-jars/kotlinx-serialization-json-jvm-*.jar 2>/dev/null | head -1 || true)
+[ -n "${SER_CORE:-}" ] || SER_CORE=$(ls /tmp/w7-jars/kotlinx-serialization-core-jvm-*.jar 2>/dev/null | head -1 || true)
+[ -n "${SER_JSON:-}" ] || SER_JSON="$KC_HOME/lib/kotlinx-serialization-json-jvm.jar"
+[ -n "${SER_CORE:-}" ] || SER_CORE="$KC_HOME/lib/kotlinx-serialization-core-jvm.jar"
 
 if [ ! -x "$KC_HOME/bin/kotlinc" ]; then
   echo "FATAL: 找不到 kotlinc（$KC_HOME/bin/kotlinc）" >&2

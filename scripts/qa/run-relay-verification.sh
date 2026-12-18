@@ -10,9 +10,15 @@ cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
 OUT=/tmp/qa-verify-relay
 
+source "$ROOT/scripts/qa/lib/deps.sh"
+
 KC_HOME=${KOTLINC_HOME:-/tmp/kotlinc}
-STDLIB=$KC_HOME/lib/kotlin-stdlib.jar
-COROUTINES=$KC_HOME/lib/kotlinx-coroutines-core-jvm.jar
+CACHE="$QA_GRADLE_CACHE"
+STDLIB=$(qa_find_jar "$CACHE/org.jetbrains.kotlin/kotlin-stdlib" "kotlin-stdlib-*.jar")
+COROUTINES=$(qa_find_jar "$CACHE/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm" "kotlinx-coroutines-core-jvm-*.jar")
+# 回落：本机 kotlinc 发行版 lib / CI shim 复原的 /tmp/w7-jars（CI runner 的 /tmp/kotlinc/lib 只有 stdlib）
+[ -n "${STDLIB:-}" ] || STDLIB="$KC_HOME/lib/kotlin-stdlib.jar"
+[ -n "${COROUTINES:-}" ] || COROUTINES="$KC_HOME/lib/kotlinx-coroutines-core-jvm.jar"
 
 if [ ! -x "$KC_HOME/bin/kotlinc" ]; then
   echo "FATAL: 找不到 kotlinc（$KC_HOME/bin/kotlinc）" >&2

@@ -198,6 +198,8 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+            # FailureGuard.unknownReplay 持有 UnknownReplayGuard（§11.17.7），不带会编不过
+            "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/test/java/com/beichen/polaris/core/pit/PitSiteTest.kt",
             "core/src/test/java/com/beichen/polaris/core/pit/PitBookSiteTest.kt",
@@ -379,6 +381,8 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/pit/PitBook.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/FailureGuard.kt",
+            # FailureGuard.unknownReplay 持有 UnknownReplayGuard（§11.17.7），不带会编不过
+            "core/src/main/java/com/beichen/polaris/core/agent/UnknownReplay.kt",
             "core/src/test/java/com/beichen/polaris/core/pit/PitStampTest.kt",
             "core/src/test/java/com/beichen/polaris/core/pit/PitSiteTest.kt",
             "core/src/test/java/com/beichen/polaris/core/pit/PitDigestTest.kt",
@@ -834,6 +838,8 @@ GROUPS = {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/PromptSegments.kt",
             "core/src/main/java/com/beichen/polaris/core/DefaultPrompt.kt",
+            # DefaultPrompt 引 ExternalDataRule（外联数据规则）；它是零依赖纯函数文件
+            "core/src/main/java/com/beichen/polaris/core/agent/ExternalDataRule.kt",
             "core/src/main/java/com/beichen/polaris/core/SystemPromptPlan.kt",
             "core/src/test/java/com/beichen/polaris/core/SystemPromptPlanTest.kt",
         ],
@@ -2414,8 +2420,8 @@ MUTATIONS = [
         "id": "PK1 包名算出来不拼进键",
         "group": "pit",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
-        "old": "        packagePrefix(tool, pkg) + pagePrefix(tool, pkg, activity) + bareSite(tool, args)",
-        "new": "        \"\" + pagePrefix(tool, pkg, activity) + bareSite(tool, args)",
+        "old": "        packagePrefix(tool, pkg) + pagePrefix(tool, pkg, activity) +\n            stampPrefix(tool, pkg, stamp) + bareSite(tool, args)",
+        "new": "        \"\" + pagePrefix(tool, pkg, activity) +\n            stampPrefix(tool, pkg, stamp) + bareSite(tool, args)",
         "expect": ["碰屏工具带上包名"],
     },
     {
@@ -2702,8 +2708,8 @@ MUTATIONS = [
         "id": "PG1 页面段不依附包名",
         "group": "pit",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
-        "old": "        if (packagePrefix(tool, pkg).isEmpty()) return \"\"",
-        "new": "        if (!usesScreen(tool)) return \"\"",
+        "old": "    fun pagePrefix(tool: String, pkg: String, activity: String): String {\n        if (packagePrefix(tool, pkg).isEmpty()) return \"\"",
+        "new": "    fun pagePrefix(tool: String, pkg: String, activity: String): String {\n        if (!usesScreen(tool)) return \"\"",
         "expect": ["没有包名就不拼页面"],
     },
     {
@@ -2751,8 +2757,8 @@ MUTATIONS = [
         "id": "PG6 回退链插入不存在的中间态",
         "group": "pit",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt",
-        "old": "        if (page != null) out.add(if (pkg != null) \"$pkg/$rest\" else rest)",
-        "new": "        if (page != null) out.add(\"$page/$rest\")",
+        "old": "        val out = LinkedHashSet<String>(5)\n        out.add(key)",
+        "new": "        val out = LinkedHashSet<String>(5)\n        out.add(key)\n        if (p.page.isNotEmpty()) out.add(buildParts(\"\", p.page, \"\", p.rest))",
         "expect": ["查询回退链"],
     },
     # ---------------- 坑图人话层（§11.21.2 后半，2026-12-11） ----------------
@@ -2807,8 +2813,8 @@ MUTATIONS = [
         "id": "PD6 徽章门槛比预警多一次",
         "group": "pitdig",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
-        "old": "                        warns = p.hits >= PitBook.WARN_HITS",
-        "new": "                        warns = p.hits > PitBook.WARN_HITS",
+        "old": "                    age = age(now, p.lastAt),\n                    warns = p.hits >= PitBook.WARN_HITS",
+        "new": "                    age = age(now, p.lastAt),\n                    warns = p.hits > PitBook.WARN_HITS",
         "expect": ["到 3 次才标"],
     },
     # ---------------- 跨设备可携带（§11.21.8，2026-12-11） ----------------
@@ -3279,8 +3285,8 @@ MUTATIONS = [
         "id": "DL3 过期了还提示",
         "group": "donelib",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/DoneLibrary.kt",
-        "old": "        if (now - last > KEEP_DAYS * DAY_MS) return null",
-        "new": "        if (false) return null",
+        "old": "        if (last <= 0L) return false\n        return now - last <= KEEP_DAYS * DAY_MS",
+        "new": "        if (last <= 0L) return false\n        return true",
         "expect": ["太久以前的记录不再提示"],
     },
     {
@@ -4522,8 +4528,8 @@ MUTATIONS = [
         "id": "PDP3 纯动作也带页面前缀",
         "group": "pitdig",
         "file": "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
-        "old": """                        action = act,""",
-        "new": """                        action = if (s.page.isEmpty()) act else "「${s.page}」页 · $act",""",
+        "old": """                    action = act,""",
+        "new": """                    action = if (s.page.isEmpty()) act else "「${s.page}」页 · $act",""",
         "expect": ["group 填的纯动作不带页面前缀"],
     },
     {
