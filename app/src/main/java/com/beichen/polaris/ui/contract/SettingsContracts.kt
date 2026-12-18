@@ -2,6 +2,7 @@ package com.beichen.polaris.ui.contract
 
 import android.net.Uri
 import androidx.compose.runtime.Stable
+import com.beichen.polaris.core.agent.PermissionConfig
 import com.beichen.polaris.ui.BackupKeyUi
 import com.beichen.polaris.ui.BackupUiState
 import com.beichen.polaris.ui.SettingUndoFacade
@@ -57,6 +58,21 @@ interface AppSettingsContract {
 
     /** 切换审批档位；传非法值按 `STANDARD` 处理（归一化在规则层）。 */
     fun setApprovalTier(mode: String)
+
+    /**
+     * §11.19.4 权限角色（看客 / 跑腿 / 守门）与跑腿的「不碰支付」。
+     *
+     * 角色是「哪一类事归谁管」的硬边界（`PermissionRole.block`），档位是「这一步问多细」；
+     * 判定全在规则层，接口只搬运——与 [approvalTier] 同一条纪律。
+     */
+    val permission: StateFlow<PermissionConfig>
+
+    /** 切角色：同时把档位同步到该角色的默认档（看客→全放行、跑腿→智能审核、守门→逐步确认）。 */
+    fun setPermissionRole(role: String)
+
+    /** 跑腿的「不碰支付」开关。 */
+    fun setRunnerNoPay(on: Boolean)
+
     fun setTaskProfile(id: String)
 }
 

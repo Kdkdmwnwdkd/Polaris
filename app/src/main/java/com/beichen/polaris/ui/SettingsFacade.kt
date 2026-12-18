@@ -6,6 +6,8 @@ import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.ConfigStore
 import com.beichen.polaris.core.agent.ApprovalRelax
 import com.beichen.polaris.core.agent.ApprovalTier
+import com.beichen.polaris.core.agent.PermissionConfig
+import com.beichen.polaris.core.agent.PermissionRole
 import com.beichen.polaris.core.settings.SettingId
 import com.beichen.polaris.core.settings.SettingKind
 import com.beichen.polaris.core.settings.SettingUndo
@@ -147,6 +149,20 @@ internal class SettingsFacade(
      */
     private val _approvalTier = MutableStateFlow(ApprovalTier.normalize(configStore.approvalTier()))
     val approvalTier: StateFlow<String> = _approvalTier.asStateFlow()
+
+    /**
+     * §11.19.4 权限角色（看客 / 跑腿 / 守门）+ 跑腿的「不碰支付」。
+     *
+     * 读盘先过 [PermissionRole.normalize]：旧配置没有这个键 → 跑腿（与升级前行为一致），
+     * 手改脏值也一样——坏配置不能把人悄悄变成「看客」（那会连写都写不了）。
+     */
+    private val _permission = MutableStateFlow(
+        PermissionConfig(
+            role = PermissionRole.normalize(configStore.permissionRole()),
+            runnerNoPay = configStore.runnerNoPay()
+        )
+    )
+    val permission: StateFlow<PermissionConfig> = _permission.asStateFlow()
 
     /** 后台任务用哪套模型档案；空串 = 跟随当前。 */
     private val _taskProfileId = MutableStateFlow(configStore.taskProfileId())
@@ -303,6 +319,37 @@ internal class SettingsFacade(
     }
 
     /**
+     * §11.19.4：切换权限角色（看客 / 跑腿 / 守门）。
+     *
+     * 切角色会同时把审批档位放到该角色的默认档（[PermissionRole.defaultTier]）：
+     * 角色和档位说的是同一件事的两种说法，不能出现「看客 + 逐步确认」这种打架的组合。
+     * 任务进行中、且这次是往宽松方向切（例如看客→跑腿）时沿用 [ApprovalRelax] 的冻结——
+     * 否则「任务跑到一半把角色放宽」就成了绕过审批冻结的旁路。
+     */
+    fun setPermissionRole(role: String) {
+        val next = PermissionRole.normalize(role)
+        if (next == _permission.value.role) return
+        val tier = PermissionRole.defaultTier(next)
+        if (ApprovalRelax.blocked(_approvalTier.value, tier, isTaskRunning())) {
+            AgentLogger.w("Chat", "任务进行中，权限角色不切到「${PermissionRole.title(next)}」（会放宽审批）")
+            return
+        }
+        _permission.value = _permission.value.copy(role = next)
+        configStore.setPermissionRole(next)
+        _approvalTier.value = tier
+        configStore.setApprovalTier(tier)
+        AgentLogger.i("Chat", "权限角色切换为「${PermissionRole.title(next)}」")
+    }
+
+    /** §11.19.4：跑腿的「不碰支付」开关（默认关；开了之后转账/付款类点击会被直接挡下）。 */
+    fun setRunnerNoPay(on: Boolean) {
+        if (on == _permission.value.runnerNoPay) return
+        _permission.value = _permission.value.copy(runnerNoPay = on)
+        configStore.setRunnerNoPay(on)
+        AgentLogger.i("Chat", "跑腿不碰支付切换为 ${if (on) "开" else "关"}")
+    }
+
+    /**
      * 恢复备份后重读四项偏好（§11.21.8 ①）。
      *
      * 为什么必须有这一步：这四个值是 `MutableStateFlow`，只在构造时读一次盘。恢复备份写的是
@@ -317,6 +364,10 @@ internal class SettingsFacade(
         _completionNotifyEnabled.value = configStore.isCompletionNotifyEnabled()
         _autoResume.value = configStore.isAutoResumeEnabled()
         _approvalTier.value = ApprovalTier.normalize(configStore.approvalTier())
+        _permission.value = PermissionConfig(
+            role = PermissionRole.normalize(configStore.permissionRole()),
+            runnerNoPay = configStore.runnerNoPay()
+        )
     }
 
     /** 设置任务模型档案；传空串 = 跟随主配置。 */

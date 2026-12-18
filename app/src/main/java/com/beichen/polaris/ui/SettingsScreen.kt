@@ -78,6 +78,7 @@ import com.beichen.polaris.core.uiKeySeq
 import com.beichen.polaris.audio.VoiceDiagnostics
 import com.beichen.polaris.core.agent.ApprovalTier
 import com.beichen.polaris.core.agent.ApprovalRelax
+import com.beichen.polaris.core.agent.PermissionRole
 import com.beichen.polaris.core.agent.SurvivalCheckService
 import com.beichen.polaris.pet.PetState
 import com.beichen.polaris.runtime.lease.LeaseRegistry
@@ -298,6 +299,51 @@ fun SettingsScreen(
                         )
                     }
                 )
+                // —— §11.19.4：权限角色（看客 / 跑腿 / 守门）——
+                //
+                // 角色是「哪一类事归谁管」的硬边界（看客只读 / 跑腿不碰支付 / 守门每步过你），
+                // 档位是「这一步问多细」。切角色会把下面的审批档位同步到该角色默认档；
+                // 放宽同样要按住 1.5 秒、任务进行中冻结（判定走 ApprovalRelax，与档位同源）。
+                val permission by vm.permission.collectAsStateWithLifecycle()
+                // 审批档位与「任务进行中」两个状态同时供角色区块和下面档位区块使用，
+                // 提到前面声明一次（Compose 不允许多处重复 collect 同一 StateFlow 到不同名字）。
+                val approvalTier by vm.approvalTier.collectAsStateWithLifecycle()
+                val isTaskRunning by vm.isTaskRunning.collectAsStateWithLifecycle()
+                Column(Modifier.padding(vertical = AgentSpacing.space2)) {
+                    PermissionRole.ALL.forEachIndexed { index, role ->
+                        val roleTier = PermissionRole.defaultTier(role)
+                        ApprovalTierOptionRow(
+                            title = "权限角色：" + PermissionRole.title(role),
+                            hint = PermissionRole.description(role),
+                            holdHint = ApprovalRelax.hintOf(approvalTier, roleTier, isTaskRunning),
+                            selected = PermissionRole.normalize(permission.role) == role,
+                            holdMs = if (ApprovalRelax.needsHold(approvalTier, roleTier)) ApprovalRelax.HOLD_MS else 0L,
+                            frozen = ApprovalRelax.blocked(approvalTier, roleTier, isTaskRunning),
+                            onPick = { vm.setPermissionRole(role) },
+                            onFrozen = {
+                                Toast.makeText(context, "任务进行中，放宽审批已冻结", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        if (index != PermissionRole.ALL.lastIndex) {
+                            Spacer(Modifier.height(AgentSpacing.space1))
+                        }
+                    }
+                    AkListItem(
+                        icon = Icons.Outlined.Shield,
+                        title = "跑腿不碰支付",
+                        description = if (permission.runnerNoPay) {
+                            "已开启：跑腿遇到转账/付款会直接停下——要付请把角色切到「守门」"
+                        } else {
+                            "已关闭：跑腿照常按档位审批；开启后转账/付款类点击会被直接挡下"
+                        },
+                        trailing = {
+                            AkSwitch(
+                                checked = permission.runnerNoPay,
+                                onCheckedChange = { vm.setRunnerNoPay(it) }
+                            )
+                        }
+                    )
+                }
                 // —— W-RT3：审批档位 ————————————————
                 //
                 // 三档单选，样式沿用「推理参数 › 资源档位」那一组（RadioButton + 两行文字），
@@ -305,8 +351,6 @@ fun SettingsScreen(
                 //
                 // 为什么放在「先计划后执行」下面：两者都是「动手前问多严」的档位，
                 // 一个管任务级（要不要先出方案），一个管动作级（这一步要不要确认）。
-                val approvalTier by vm.approvalTier.collectAsStateWithLifecycle()
-                val isTaskRunning by vm.isTaskRunning.collectAsStateWithLifecycle()
                 val tierOptions = listOf(
                     ApprovalTier.STRICT to ApprovalTier.descriptionOf(ApprovalTier.STRICT),
                     ApprovalTier.STANDARD to ApprovalTier.descriptionOf(ApprovalTier.STANDARD),

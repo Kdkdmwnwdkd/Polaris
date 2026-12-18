@@ -364,6 +364,9 @@ class ConfigStore(context: Context) {
         private const val KEY_COMPLETION_NOTIFY = "completion_notify"
         private const val KEY_PLAN_MODE = "plan_mode"
         private const val KEY_APPROVAL_TIER = "approval_tier"
+        // §11.19.4 权限角色（看客/跑腿/守门）与跑腿的「不碰支付」开关
+        private const val KEY_PERMISSION_ROLE = "permission_role"
+        private const val KEY_RUNNER_NO_PAY = "runner_no_pay"
         // W-RT5：SSH 连接档案（v1 单档案；只有四项，**没有密码字段**——仅密钥登录）
         private const val KEY_SSH_HOST = "ssh_host"
         private const val KEY_SSH_PORT = "ssh_port"
@@ -421,6 +424,26 @@ class ConfigStore(context: Context) {
     /** W-RT3：写审批档位（设置页单选即时生效，落盘供下次启动读取）。 */
     fun setApprovalTier(mode: String) {
         sp.edit().putString(KEY_APPROVAL_TIER, mode).apply()
+    }
+
+    /**
+     * §11.19.4：权限角色（看客 / 跑腿 / 守门）。
+     *
+     * 返回原始字符串，调用方必须过 [com.beichen.polaris.core.agent.PermissionRole.normalize]：
+     * 缺省（旧版本没这个键）与手改脏值一律退回「跑腿」——与升级前「能写、按档审批」一致。
+     */
+    fun permissionRole(): String = sp.getString(KEY_PERMISSION_ROLE, "").orEmpty()
+
+    /** 写权限角色（设置页角色卡点选即时生效）。 */
+    fun setPermissionRole(role: String) {
+        sp.edit().putString(KEY_PERMISSION_ROLE, role).apply()
+    }
+
+    /** 跑腿的「不碰支付」开关（默认关：不改变升级前行为；开了才多一条硬边界）。 */
+    fun runnerNoPay(): Boolean = sp.getBoolean(KEY_RUNNER_NO_PAY, false)
+
+    fun setRunnerNoPay(on: Boolean) {
+        sp.edit().putBoolean(KEY_RUNNER_NO_PAY, on).apply()
     }
 
     // ---- W-RT5：SSH 连接档案（v1 单档案；仅密钥登录，不存密码） ----

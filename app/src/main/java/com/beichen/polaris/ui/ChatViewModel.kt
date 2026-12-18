@@ -133,6 +133,8 @@ import com.beichen.polaris.core.agent.EgressGuard
 import com.beichen.polaris.core.agent.productionSeams
 import com.beichen.polaris.core.agent.awaitApprovalDecision
 import com.beichen.polaris.core.agent.PlanBroker
+import com.beichen.polaris.core.agent.PermissionConfig
+import com.beichen.polaris.core.agent.PermissionRole
 import com.beichen.polaris.core.agent.RelayBroker
 import com.beichen.polaris.core.agent.TitleLogic
 import com.beichen.polaris.core.agent.journal.RunJournal
@@ -289,17 +291,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     /**
      * 自动续跑：冷启动发现上次任务被系统中断时，替用户发一句「继续」。
-     *
-     * 判定全交给 [AutoResumePolicy]（纯函数，能被 harness 逐条断言），这里只做
-     * 「取状态 → 执行」。执行方式刻意**复用 [send]**：把「继续」放进输入框、走正常
-     * 发送路径，于是续跑上下文拼接、历史构造、前台服务、运行态落盘、打断仲裁
-     * 全都不用重写一遍——那五件事任何一处抄错，都比功能本身更难查。
-     *
-     * 代价是界面上会多一条用户气泡「继续」。它确实是应用替用户表达的意思，
-     * 而且上面那条提示会同时写着「已自动继续」，不会被误认为是自己打的。
-     *
-     * 入参是 [StartupSnapshot]，不是单个运行态：`unknownWrites` 必须一起送进裁决，
-     * 否则「上次那个 write_file 可能已经生效」这件事到不了判定表里（见 [StartupRecovery]）。
+     * 判定全交给 [AutoResumePolicy]（纯函数，能被 harness 逐条断言）；执行复用 [send]
+     * （上下文拼接、历史、落盘、打断仲裁都不重写），代价是界面多一条用户气泡「继续」。
+     * 入参是 [StartupSnapshot]：unknownWrites 必须一起送进裁决（见 [StartupRecovery]）。
      */
     private fun autoResumeIfPossible(snapshot: StartupSnapshot) {
         val state = snapshot.state
@@ -363,13 +357,8 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     /**
      * 权限 / 调试通道域（3.1 第四批拆出，实现见 [PermissionFacade]）。
-     *
-     * 通知监听、使用情况访问、电池白名单、Shizuku 三态与设备上下文快照的**写点全在 facade**；
-     * 这里只做转发，字段初值仍是静态值（探测在 IO 上由 [refreshGrants] 填）。
-     *
-     * 能力就绪度不在这里重算：facade 不持有任何回调，也不认识 [capabilityReadiness]，
-     * 「状态变化 → 重算」由下面的转发层显式完成。构造期双向引用会让 K1 的类型推断
-     * 直接判死（`Type checking has run into a recursive problem`），所以依赖只能单向。
+     * 写点全在 facade，这里只做转发；能力就绪度由下面的转发层显式重算
+     * （构造期双向引用会让 K1 类型推断判死，所以依赖只能单向）。
      */
     private val permissionFacade = PermissionFacade(app, viewModelScope)
 
@@ -1107,6 +1096,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     override fun setApprovalTier(mode: String) = settingsFacade.setApprovalTier(mode)
 
+    override val permission: StateFlow<PermissionConfig> get() = settingsFacade.permission
+    override fun setPermissionRole(role: String) = settingsFacade.setPermissionRole(role)
+    override fun setRunnerNoPay(on: Boolean) = settingsFacade.setRunnerNoPay(on)
+
     /* ------------------- W-RT5：SSH 连接档案（v1 单档案，仅密钥登录） ------------------- */
 
     /**
@@ -1368,8 +1361,16 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // 第 1、2 档的「危险必问」：判据与文案都在 ApprovalDangerStep 里（同源）。
         // 命中即升到界面高危档——它永不可记忆，所以「不再询问界面点击」盖不住它。
         val mode = settingsFacade.approvalTier.value
-        val dangerWord = ApprovalDangerStep.detect(mode, toolName, args)
+        // §11.19.4 权限角色：看客只读、跑腿不碰支付——硬边界先于档位，不弹卡直接拒。
+        // 跑腿开了「不碰支付」时 force 判高危词（否则 AUTO 档不判词，边界形同虚设）。
+        val perm = settingsFacade.permission.value
+        val noPay = perm.role == PermissionRole.RUNNER && perm.runnerNoPay
+        val dangerWord = ApprovalDangerStep.detect(mode, toolName, args, force = noPay)
         if (dangerWord != null) group = ApprovalGrouping.GROUP_UI_DESTRUCTIVE
+        PermissionRole.block(perm.role, group, noPay)?.let { b ->
+            AgentLogger.w("Approval", "$toolName 被角色「${PermissionRole.title(perm.role)}」挡下：${b.message}")
+            return@withLock false
+        }
         // P1-②：本回合读过私有内容后，外发不再是「同类操作」——三档一律回到「每次问」且不可记忆，
         // 连 AUTO 的会话白名单也不放行（沿革与组集合见 ApprovalScope）。
         val egressNow = ApprovalScope.isEgressTurn(toolName, egressGuard.taintedNow)

@@ -1987,6 +1987,38 @@ harness 基线 216 → 217。真机验证看真机矩阵 AX 组。
 判据：5 条新单测（`PitSiteTest` 3 + `IntentEchoTest` 2）+ harness `run-tapanchor-verification.sh` 11 条（5 行为 + 6 读源码）+ 变异组 `tapanchor` TA1–TA3 全捕获；单测 1703 → 1708（134 文件）、harness 基线 220 → 221、工具面满载 3694 ≤ 3700、文本断言 2024 未增。
 真机验证：真手机用 `ui_tap(x,y,label="确认")` 点一次，看过程流回声与「踩过的坑」分组是否落到「确认」文案上。
 
+**2026-12-18 第五十五轮**：§11.19.4 权限人格化——看客 / 跑腿 / 守门三张角色卡（角色是硬边界，档位是问多细）。
+
+原条目：同一套外设配三个角色，把权限边界变成可理解的实体。用户说「我不让跑腿碰支付」，
+比「我允许 ui_tap 但不允许危险组」清楚一万倍。落成 `core/agent/PermissionRole.kt`（零 Android）＋ 设置页三张角色卡 ＋ 审批链上的硬边界：
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| 旧配置缺角色 → 一律退「跑腿」（不是看客）；手改脏值同理 | 升级后突然什么都写不了 |
+| 角色是硬边界，档位是问多细：`PermissionRole.block` 在档位判定**之前**，挡住不弹卡、直接拒 | 先问再拒 = 多一张没人能点的卡；看客在 AUTO 档下「只读」被静默放行 |
+| 看客只放行只读组白名单（读屏 / 截图 / 工作区外只读 / GitHub 状态查询），写组与未知新组一律拒 | 黑名单漏登记一个新工具，看客就能拿它改东西 |
+| 跑腿默认全放行（升级前行为逐字一致）；开「不碰支付」只挡 `UI_DESTRUCTIVE` | 普通点击也拦 = 跑腿连返回都点不了；不挡 = 开关是摆设 |
+| 「不碰支付」在 AUTO 档也判高危词（`ApprovalDangerStep.detect(force = true)`） | AUTO 档不判词，开关在完全放权下形同虚设 |
+| 守门不在角色层拦：切角色把档位同步到 `STRICT`，每步由审批卡说话 | 角色层再拒一次 = 同一件事弹两张卡 |
+| 切角色同步默认档；放宽沿用 1.5 秒按住 + 任务中冻结（`ApprovalRelax`） | 任务跑到一半把角色从看客切跑腿 = 绕过审批冻结的旁路 |
+| 角色措辞进设置页与拒绝文案 | 用户看到的还是一堆组名，辨识度等于没有 |
+
+写点：`PermissionRole`（`LOOKER` / `RUNNER` / `GATEKEEPER`、`normalize`、`title`、`description`、`defaultTier`、
+`READ_ONLY_GROUPS`、`block`）+ `PermissionConfig`；`ConfigStore` 增 `permission_role` / `runner_no_pay`；
+`SettingsFacade` 增 `permission` StateFlow 与两个 setter（`setPermissionRole` 同步档位、任务中放宽冻结；`reloadPreferences` 重读）；
+`SettingsContracts` 增三成员、`ChatViewModel` 三处 override（净增 0 行：压缩两处旧 KDoc，仍在 2785 内）；
+`ChatViewModel.requestApproval` 在档位判定前插 `PermissionRole.block`；`ApprovalDangerStep.detect` 增 `force` 参数；
+`SettingsScreen` 增「权限角色」三张角色卡（复用 `ApprovalTierOptionRow`）与「跑腿不碰支付」开关；原三档单选保留作微调。
+
+边界：角色管「哪一类事归谁管」（硬边界），档位管「这一步问多细」，两者不互相替代；`permission_role` 暂不随备份/偏好携带
+（`PreferencePortability` 现在只带 `approvalTier`）；看客不放行任何 shell 命令，查资料走免审读文件与 `ui_tree`；
+角色挡住时模型收到的是通用「用户拒绝了该操作」而不是角色专属文案（`ToolApproval` 契约只回 Boolean）。
+
+判据：7 条 `PermissionRoleTest` + harness `run-role-verification.sh` 13 条（6 行为 + 7 读源码）+ 变异组 `role` RM1–RM7 全捕获；
+单测 1708 → 1715（134 → 135 文件）、harness 基线 221 → 222、文本断言 2024 未增。
+真机验证：设置里切「看客」后让它点一下屏幕控件，应被直接挡下（不弹审批卡）；
+开「跑腿不碰支付」后在转账页点付款，应被角色挡下而不是弹审批卡。
+
 
 
 ## 1. 上手三条命令

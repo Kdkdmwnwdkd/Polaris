@@ -850,4 +850,9 @@
 #   label 也享受包名·页面·指纹前缀 / 回声按文案说且长按同理）
 #   6 条读源码钉接线（两个工具的 label 参数与描述 / 高危判定读 label / 小模型提示提 label /
 #   回声分支走 anchorLabel / 计划守门 actionOf 认 label / core 不引 Android）。
-221
+# 2026-12-18：221 → 222（新增 run-role-verification.sh，§11.19.4 权限人格化）。
+#   13 条：6 条行为（旧配置退跑腿 / 三角色默认档与名字 / 看客只放行只读四组 /
+#   看客挡写组与未知组 / 跑腿不碰支付只挡高危组 / 守门不拦）+
+#   7 条读源码钉接线（角色硬边界先于档位且 force 判词 / detect force / Facade 同步档与冻结 /
+#   ConfigStore 两键四方法 / 契约与 ViewModel override / 设置页三张角色卡与开关 / core 零 Android）。
+222

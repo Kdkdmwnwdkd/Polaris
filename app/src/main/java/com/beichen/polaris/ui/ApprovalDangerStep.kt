@@ -53,8 +53,10 @@ object ApprovalDangerStep {
      *
      * 档位是 `ApprovalTier` 里的字符串常量（不是枚举），与设置项的存储值同源。
      */
-    suspend fun detect(tier: String, toolName: String, args: JsonObject): String? {
-        if (tier == ApprovalTier.AUTO) return null
+    suspend fun detect(tier: String, toolName: String, args: JsonObject, force: Boolean = false): String? {
+        // force：跑腿开了「不碰支付」时，即使档位是全自动也要判高危词——否则「不碰支付」
+        // 这条硬边界在 AUTO 下被这一行直接跳过，形同虚设。
+        if (tier == ApprovalTier.AUTO && !force) return null
         val textArg = (args["text"] as? JsonPrimitive)?.contentOrNull
             ?: (args["target"] as? JsonPrimitive)?.contentOrNull
             ?: (args["label"] as? JsonPrimitive)?.contentOrNull

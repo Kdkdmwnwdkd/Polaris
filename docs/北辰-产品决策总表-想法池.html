@@ -438,6 +438,60 @@ harness 基线 217 → 218。</p>
 <p>用户说"我不让跑腿碰支付"，比"我允许 <code>ui_tap</code> 但不允许危险组"清楚一万倍。而且授权授给的是<strong>角色</strong>不是"AI 整体"——出问题时责任也清楚：是跑腿干的。</p>
 <p><strong>责任要能落到一个具体角色上，才叫责任。</strong> 这条跟"敢留责任链"是一体的。</p>
 <p>成本：中（主要是 UI 和话术，逻辑上就是把三档挂到角色上）。</p>
+<p><strong>已做（2026-12-18）：三张角色卡落地——看客只读、跑腿可开「不碰支付」、守门逐步确认。</strong></p>
+<p>原条目：同一套外设配三个角色，把权限边界变成可理解的实体。落成 <code>core/agent/PermissionRole.kt</code>（零 Android）＋ 设置页三张角色卡 ＋ 审批链上的硬边界：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>旧配置缺角色 → 一律退「跑腿」</strong>（不是看客）；手改脏值同理</td>
+<td>升级后突然什么都写不了</td>
+</tr>
+<tr>
+<td><strong>角色是硬边界，档位是问多细</strong>：<code>PermissionRole.block</code> 放在档位判定<strong>之前</strong>，挡住不弹卡、直接拒</td>
+<td>先问再拒 = 多一张没人能点的卡；看客在 AUTO 档下「只读」被静默放行</td>
+</tr>
+<tr>
+<td><strong>看客只放行只读组白名单</strong>（读屏 / 截图 / 工作区外只读 / GitHub 状态查询），写组与未知新组一律拒绝</td>
+<td>黑名单漏登记一个新工具，看客就能拿它改东西</td>
+</tr>
+<tr>
+<td><strong>跑腿默认全放行</strong>（与升级前行为逐字一致）；开「不碰支付」后只挡 <code>UI_DESTRUCTIVE</code>（转账/付款）</td>
+<td>普通点击也拦 = 跑腿连返回都点不了；不挡 = 开关是摆设</td>
+</tr>
+<tr>
+<td><strong>「不碰支付」在 AUTO 档也判高危词</strong>（<code>ApprovalDangerStep.detect(force = true)</code>）</td>
+<td>AUTO 档不判词，「不碰支付」在完全放权下形同虚设</td>
+</tr>
+<tr>
+<td><strong>守门不在角色层拦</strong>：切角色把档位同步到 <code>STRICT</code>，每一步由审批卡说话</td>
+<td>角色层再拒一次 = 同一件事弹两张卡</td>
+</tr>
+<tr>
+<td><strong>切角色同步默认档；放宽沿用 1.5 秒按住 + 任务中冻结</strong>（<code>ApprovalRelax</code>）</td>
+<td>任务跑到一半把角色从看客切跑腿 = 绕过审批冻结的旁路</td>
+</tr>
+<tr>
+<td><strong>角色措辞进设置页与拒绝文案</strong>（「权限角色：看客/跑腿/守门」）</td>
+<td>用户看到的还是一堆组名，辨识度等于没有</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>PermissionRole</code>（三常量 / <code>normalize</code> / <code>title</code> / <code>description</code> / <code>defaultTier</code> / <code>READ_ONLY_GROUPS</code> / <code>block</code>）<br />
++ <code>PermissionConfig</code>；<code>ConfigStore</code> 增 <code>permission_role</code> / <code>runner_no_pay</code>；<code>SettingsFacade</code> 增 <code>permission</code> StateFlow 与两个 setter<br />
+（<code>setPermissionRole</code> 同步档位、<code>reloadPreferences</code> 重读）；<code>SettingsContracts.AppSettingsContract</code> 增三成员、<code>ChatViewModel</code> 三处 <code>override</code>；<br />
+<code>ChatViewModel.requestApproval</code> 在档位判定前插 <code>PermissionRole.block</code>；<code>ApprovalDangerStep.detect</code> 增 <code>force</code> 参数；<br />
+<code>SettingsScreen</code> 增「权限角色」三张角色卡（复用 <code>ApprovalTierOptionRow</code>）与「跑腿不碰支付」开关；既有「危险操作审批」三档单选保留，作为角色的微调。</p>
+<p>边界：角色管「哪一类事归谁管」（硬边界），档位管「这一步问多细」，两者不互相替代；<code>permission_role</code> 暂不随备份/偏好携带<br />
+（<code>PreferencePortability</code> 现在只带 <code>approvalTier</code>）；看客不放行任何 shell 命令（<code>shell</code> 组不在只读白名单），查资料走免审读文件与 <code>ui_tree</code>；<br />
+角色挡住时模型收到的是通用「用户拒绝了该操作」而不是角色专属文案（<code>ToolApproval</code> 契约只回 Boolean，专属文案留给后面）。</p>
+<p>判据：7 条 <code>PermissionRoleTest</code> + harness <code>run-role-verification.sh</code> 13 条（6 行为 + 7 读源码钉接线）<br />
++ 变异组 <code>role</code> RM1–RM7 全捕获；单测 1708 → 1715（134 → 135 文件）；harness 基线 221 → 222；文本断言 2024 未增。</p>
 <h4>11.19.5 时间：一个被低估的资源维度</h4>
 <p>现在的运行层是"步"驱动的（step 1、2、3）。但手机任务有强时间性：验证码 60 秒过期、限时秒杀、"等我到家再做"、外卖 30 分钟中途要跟踪。</p>
 <p><strong>agent 现在没有"时钟"这个概念，它只有"下一步"。</strong></p>

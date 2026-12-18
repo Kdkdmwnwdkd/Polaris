@@ -1082,6 +1082,21 @@ GROUPS = {
             "com.beichen.polaris.core.agent.IntentEchoTest",
         ],
     },
+    # 权限人格化（§11.19.4，2026-12-18）。零 Android 组：PermissionRole 只依赖
+    # ApprovalTier / ApprovalGrouping / ToolCatalog（纯数据），它守的是
+    # 「角色硬边界是不是真的挡在门外」——坏法全是安静的：
+    # 旧配置缺角色→退到看客（突然写不了）、白名单写反（只读能看写反而放行）、
+    # 不碰支付变成什么都拦、守门在角色层又弹一张卡。
+    "role": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/PermissionRole.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalTier.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalGrouping.kt",
+            "core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/PermissionRoleTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.PermissionRoleTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -6017,7 +6032,70 @@ MUTATIONS = [
         "new": '        str("label")?.oneLine(18)',
         "expect": ["label 是空白时退回坐标回声"],
     },
-
+    # ---------------- 权限人格化（§11.19.4，2026-12-18） ----------------
+    {
+        # 旧配置没有角色字段：退到看客会让人升级后突然什么都写不了。
+        "id": "RM1 缺省角色退到看客",
+        "group": "role",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PermissionRole.kt",
+        "old": "    fun normalize(role: String?): String = if (role != null && role in ALL) role else RUNNER",
+        "new": "    fun normalize(role: String?): String = if (role != null && role in ALL) role else LOOKER",
+        "expect": ["旧配置与脏值都退到跑腿"],
+    },
+    {
+        # 看客的硬边界整个失效：只读角色也能改东西，只靠档位（AUTO 档根本不问）。
+        "id": "RM2 看客什么都放行",
+        "group": "role",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PermissionRole.kt",
+        "old": "        LOOKER -> if (isReadOnly(group)) null else Blocked(",
+        "new": "        LOOKER -> if (true) null else Blocked(",
+        "expect": ["看客挡下所有写组"],
+    },
+    {
+        # 白名单多收一组：朗读/通知不是「看」，看客却拿到了它。
+        "id": "RM3 只读白名单多收一组",
+        "group": "role",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PermissionRole.kt",
+        "old": "        ApprovalGrouping.GROUP_GIT_READ,\n    )",
+        "new": "        ApprovalGrouping.GROUP_GIT_READ,\n        ApprovalGrouping.GROUP_DEVICE_OUTPUT,\n    )",
+        "expect": ["看客只放行只读组"],
+    },
+    {
+        # 不碰支付变成什么都拦：跑腿连普通点击都做不了。
+        "id": "RM4 不碰支付变成什么都拦",
+        "group": "role",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PermissionRole.kt",
+        "old": "        RUNNER -> if (runnerNoPay && group == ApprovalGrouping.GROUP_UI_DESTRUCTIVE) Blocked(",
+        "new": "        RUNNER -> if (runnerNoPay) Blocked(",
+        "expect": ["跑腿开了不碰支付只挡转账付款那一档"],
+    },
+    {
+        # 不碰支付永不生效：开了开关也照常点转账。
+        "id": "RM5 不碰支付失效",
+        "group": "role",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PermissionRole.kt",
+        "old": "        RUNNER -> if (runnerNoPay && group == ApprovalGrouping.GROUP_UI_DESTRUCTIVE) Blocked(",
+        "new": "        RUNNER -> if (false) Blocked(",
+        "expect": ["跑腿开了不碰支付只挡转账付款那一档"],
+    },
+    {
+        # 守门也在角色层拦：同一件事弹两张卡（审批卡 + 角色拒绝）。
+        "id": "RM6 守门也拦",
+        "group": "role",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PermissionRole.kt",
+        "old": "        // 守门：档位已由设置层同步到逐步确认，不额外拦——多拦一次反而是另一张卡。\n        else -> null",
+        "new": "        // 守门：档位已由设置层同步到逐步确认，不额外拦——多拦一次反而是另一张卡。\n        else -> if (isReadOnly(group)) null else Blocked(\"守门拦住\", \"x\")",
+        "expect": ["守门不在角色层拦"],
+    },
+    {
+        # 看客默认档位写错：AUTO 是「只读组免问」的前提，变成 STRICT 后看片也弹窗。
+        "id": "RM7 看客默认档写错",
+        "group": "role",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/PermissionRole.kt",
+        "old": "        LOOKER -> ApprovalTier.AUTO",
+        "new": "        LOOKER -> ApprovalTier.STRICT",
+        "expect": ["三角色默认档位与名字"],
+    },
 ]
 
 
