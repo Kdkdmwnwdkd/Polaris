@@ -498,6 +498,64 @@ harness 基线 217 → 218。</p>
 <p>应该把时间做成资源：任务有 <code>deadline</code>，动作有"最早/最晚执行"，还有"定时继续"。</p>
 <p>Android 天生支持（AlarmManager / WorkManager），而且在手机上特别自然——<strong>手机 agent 卖的很多场景就是"代你等"</strong>。等待是时间问题，不是推理问题。</p>
 <p>成本：中（要接 WorkManager + 账本里加时间字段）。</p>
+<p><strong>已做（2026-12-18）：时间资源第一格——「定时继续」落地（一次性触发 <code>once</code> + <code>resume_later</code> 工具）。</strong></p>
+<p>原条目三个方向（任务 deadline / 动作最早最晚 / 定时继续）先落最贴「代你等」的那一格：<br />
+任务配额层的 deadline 运行时早已有（<code>Quota.deadlineMs</code>），面向用户与模型的那一层、以及动作时间窗留待后续。<br />
+落成 <code>workflow/Workflow.kt</code> 的 <code>once</code> 触发 + <code>workflow/ResumeLater.kt</code>（纯规则）+ <code>tools/ResumeLaterTool.kt</code>（<code>resume_later</code>）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>一次性只响一次</strong>：<code>isWorkflowDue</code> 对 <code>once</code> 要求 <code>atMillis &gt; 0 &amp;&amp; lastRunAt == null &amp;&amp; now &gt;= atMillis</code></td>
+<td>到点前就响（刚排 20 分钟转头就弹）；或提醒过还反复响（点过通知/隔天巡检又出来）</td>
+</tr>
+<tr>
+<td><strong>归一化只给 <code>once</code> 留 <code>atMillis</code></strong>，其它类型清零、负值夹 0</td>
+<td>每天任务里躺着一个旧时间戳；<code>atMillis=0</code> 被当成 1970 年早已到期</td>
+</tr>
+<tr>
+<td><strong>分钟数夹到 1–1440</strong>（<code>ResumeLater.clampMinutes</code>）</td>
+<td>0 分钟的提醒在用户读完上一句之前就响；说 30 小时也照排</td>
+</tr>
+<tr>
+<td><strong>到点只通知、点开前台发「继续」</strong>（不后台硬跑）</td>
+<td>后台无障碍/截图/前台应用都依赖界面状态，后台跑出来的结果不可信（同 W-17）</td>
+</tr>
+<tr>
+<td><strong>一次性单独排 WorkManager 延时</strong>（<code>OneTimeWorkRequest</code>，唯一工作名 REPLACE，<code>initialDelay = at - now</code>，空则 cancel；排完一条接续下一条）</td>
+<td>只靠 15 分钟周期巡检，20 分钟会被拖到 30 分；删掉的任务到点还弹</td>
+</tr>
+<tr>
+<td><strong>Worker 指定 id 分支也要过到期判定</strong>（到点前/已提醒过都不重复通知，早到重排）</td>
+<td>一次任务弹两遍通知；或早到一次之后静默丢掉</td>
+</tr>
+<tr>
+<td><strong>通知文案区分</strong>：一次性说「该继续了：… / 点此继续刚才的任务」，周期任务文案不动</td>
+<td>用户以为又多了条要重新执行的定时任务</td>
+</tr>
+<tr>
+<td><strong>看客排不了定时继续</strong>（写操作进角色硬边界）</td>
+<td>只读角色也能安排后续动作</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>workflow/Workflow.kt</code>（<code>TYPE_ONCE</code>、<code>atMillis</code>、<code>WorkflowTrigger.once</code>、<code>normalized(..., atMillis)</code>、<br />
+<code>isWorkflowDue</code> once 分支、<code>describeTrigger</code> 一次性时刻）；<code>workflow/ResumeLater.kt</code>（夹紧/换算/时长说法/固定词「继续」）；<br />
+<code>tools/ResumeLaterTool.kt</code> + <code>ToolCatalog</code>（<code>resume_later</code> 进 workflow 组、PRIVILEGED、不弹审批卡，工具 62 → 63）+<br />
+<code>ToolAssembler</code>；<code>tools/WorkflowTools.kt</code> 的 <code>workflow_create</code> 支持 <code>trigger_type=once</code> + <code>delay_minutes</code>（一次性提醒）；<br />
+<code>WorkflowNotifier</code> 文案；<code>WorkflowWorker</code> 指定 id 到期守卫与接续；<code>WorkflowScheduler.scheduleNextOnce/rescheduleOnce</code>；<br />
+<code>WorkflowFacade</code> 的 <code>onScheduleChanged</code>（<code>refreshWorkflows</code> 内触发）+ <code>ChatViewModel</code> 注入 <code>rescheduleOnce</code>。</p>
+<p>边界：到点只发通知、点开走前台对话发「继续」——不后台直接跑（会错过屏幕状态）；一次只保留一条 WorkManager 延时任务<br />
+（最近那条），多条按序接续；不读系统闹钟/日历；不随备份/偏好携带；<code>resume_later</code> 无审批组（与 <code>workflow_create</code> 同档），<br />
+但受角色硬边界约束（看客拦、跑腿放）。</p>
+<p>判据：8 条 <code>WorkflowOnceTest</code> + harness <code>run-resume-later-verification.sh</code> 15 条（7 行为 + 1 目录 + 7 读源码）+<br />
+变异组 <code>resumelater</code> TMR1–TMR11 全捕获；单测 1715 → 1723（135 → 136 文件）、harness 基线 222 → 223、<br />
+文本断言 2024 未增、工具面 62 → 63（满载 3694 ≤ 3700 未变）。</p>
 <h4>11.19.6 记"为什么没做"</h4>
 <p>现在的记忆全是"做了什么"。更有价值的是<strong>否定性决策</strong>：</p>
 <ul>

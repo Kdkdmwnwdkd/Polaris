@@ -4,6 +4,7 @@ import com.beichen.polaris.core.llm.primOrNull
 import com.beichen.polaris.core.AgentTool
 import com.beichen.polaris.core.JsonSchema
 import com.beichen.polaris.core.ToolResult
+import com.beichen.polaris.workflow.ResumeLater
 import com.beichen.polaris.workflow.Workflow
 import com.beichen.polaris.workflow.WorkflowStore
 import com.beichen.polaris.workflow.WorkflowTrigger
@@ -28,23 +29,25 @@ class WorkflowCreateTool(
     override val name = "workflow_create"
 
     override val description =
-        "创建一个定时任务（每天/每周/每隔 N 分钟自动提醒执行一句话任务）。" +
-            "例：用户说「每天早上八点帮我整理通知」，就传 name=整理通知、prompt=整理今天的通知、trigger_type=daily、hour=8、minute=0。"
+        "创建一个定时任务（每天/每周/每隔 N 分钟/一次性定时提醒执行一句话任务）。" +
+            "例：用户说「每天早上八点帮我整理通知」，就传 name=整理通知、prompt=整理今天的通知、trigger_type=daily、hour=8、minute=0；" +
+            "「20 分钟后提醒我关火」传 trigger_type=once、delay_minutes=20。只想「稍后继续当前任务」用 resume_later。"
 
     override val systemPrompt =
-        "创建定时任务前先确认时间规则（几点/周几/间隔）。一次只创建一个；创建后把「任务名 + 触发规则」告诉用户。"
+        "创建定时任务前先确认时间规则（几点/周几/间隔/多久之后）。一次只创建一个；创建后把「任务名 + 触发规则」告诉用户。"
 
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("name", "string", "任务名（短，如「整理通知」）"),
         JsonSchema.prop("prompt", "string", "到点后要执行的任务，写成一句完整的话（会作为一次对话输入）"),
         JsonSchema.prop(
-            "trigger_type", "string", "触发方式：daily（每天）/ weekly（每周某几天）/ interval（每隔 N 分钟）",
-            enum = listOf("daily", "weekly", "interval")
+            "trigger_type", "string", "触发方式：daily（每天）/ weekly（每周某几天）/ interval（每隔 N 分钟）/ once（多久之后一次）",
+            enum = listOf("daily", "weekly", "interval", "once")
         ),
         JsonSchema.prop("hour", "integer", "几点（0–23，daily/weekly 用）"),
         JsonSchema.prop("minute", "integer", "几分（0–59，daily/weekly 用）"),
         JsonSchema.prop("days", "string", "weekly 用：周几，逗号分隔，1=周一…7=周日（如 \"1,3,5\"）"),
-        JsonSchema.prop("interval_minutes", "integer", "interval 用：间隔分钟数（最小 15）")
+        JsonSchema.prop("interval_minutes", "integer", "interval 用：间隔分钟数（最小 15）"),
+        JsonSchema.prop("delay_minutes", "integer", "once 用：多少分钟后触发（1–1440）")
     )
 
     override val readOnly = false
@@ -67,8 +70,15 @@ class WorkflowCreateTool(
             ?.mapNotNull { it.trim().toIntOrNull() }
             ?: emptyList()
         val interval = args["interval_minutes"]?.primOrNull()?.contentOrNull?.toIntOrNull() ?: 60
+        val delay = args["delay_minutes"]?.primOrNull()?.contentOrNull?.toIntOrNull() ?: 60
+        // 一次性：把「多久之后」换算成绝对时刻（夹紧 1 分钟–24 小时，规则在 ResumeLater）
+        val atMillis = if (type.equals(WorkflowTrigger.TYPE_ONCE, ignoreCase = true)) {
+            ResumeLater.dueAt(System.currentTimeMillis(), delay)
+        } else {
+            0L
+        }
 
-        val trigger = WorkflowTrigger.normalized(type, hour, minute, days, interval)
+        val trigger = WorkflowTrigger.normalized(type, hour, minute, days, interval, atMillis)
         val wf = store.create(name = name, prompt = prompt, trigger = trigger)
         onChanged()
         return ToolResult.ok(

@@ -30,11 +30,13 @@ data class Workflow(
 /**
  * 触发规则。
  *
- * @param type `daily`（每天某时刻）/ `weekly`（每周某几天某时刻）/ `interval`（每隔 N 分钟）
+ * @param type `daily`（每天某时刻）/ `weekly`（每周某几天某时刻）/ `interval`（每隔 N 分钟）/
+ *   `once`（§11.19.5 一次性定时：在 [atMillis] 那一刻执行一次，用于「稍后继续」与一次性提醒）
  * @param hour 0–23（daily/weekly）
  * @param minute 0–59
  * @param daysOfWeek 1=周一 … 7=周日（weekly；空 = 每天）
  * @param intervalMinutes interval 模式的间隔（下限 15，与 WorkManager 周期一致）
+ * @param atMillis 一次性触发的绝对时刻（epoch 毫秒；仅 `once` 用，其余类型归一为 0）
  */
 @Serializable
 data class WorkflowTrigger(
@@ -42,14 +44,20 @@ data class WorkflowTrigger(
     val hour: Int = 8,
     val minute: Int = 0,
     val daysOfWeek: List<Int> = emptyList(),
-    val intervalMinutes: Int = 60
+    val intervalMinutes: Int = 60,
+    val atMillis: Long = 0L
 ) {
     companion object {
         const val TYPE_DAILY = "daily"
         const val TYPE_WEEKLY = "weekly"
         const val TYPE_INTERVAL = "interval"
+        const val TYPE_ONCE = "once"
 
         const val MIN_INTERVAL_MINUTES = 15
+
+        /** 一次性触发（`atMillis` = epoch 毫秒）。到点只提醒一次，之后视同已执行。 */
+        fun once(atMillis: Long): WorkflowTrigger =
+            WorkflowTrigger(type = TYPE_ONCE, atMillis = atMillis.coerceAtLeast(0L))
 
         /** 校验并归一化：非法值夹到合法区间，未知类型退化为 daily。 */
         fun normalized(
@@ -57,11 +65,13 @@ data class WorkflowTrigger(
             hour: Int,
             minute: Int,
             daysOfWeek: List<Int>,
-            intervalMinutes: Int
+            intervalMinutes: Int,
+            atMillis: Long = 0L
         ): WorkflowTrigger {
             val t = when (type.lowercase(Locale.getDefault())) {
                 TYPE_WEEKLY -> TYPE_WEEKLY
                 TYPE_INTERVAL -> TYPE_INTERVAL
+                TYPE_ONCE -> TYPE_ONCE
                 else -> TYPE_DAILY
             }
             return WorkflowTrigger(
@@ -69,7 +79,10 @@ data class WorkflowTrigger(
                 hour = hour.coerceIn(0, 23),
                 minute = minute.coerceIn(0, 59),
                 daysOfWeek = daysOfWeek.filter { it in 1..7 }.distinct().sorted(),
-                intervalMinutes = intervalMinutes.coerceAtLeast(MIN_INTERVAL_MINUTES)
+                intervalMinutes = intervalMinutes.coerceAtLeast(MIN_INTERVAL_MINUTES),
+                // 非 once 触发不带着一个没用的时刻走：否则「每天八点」的对象里还躺着一个
+                // 昨天的一次性时间戳，读的人会以为它还是个一次性任务。
+                atMillis = if (t == TYPE_ONCE) atMillis.coerceAtLeast(0L) else 0L
             )
         }
     }
@@ -99,6 +112,12 @@ fun isWorkflowDue(
 ): Boolean {
     if (!workflow.enabled) return false
     val trigger = workflow.trigger
+
+    // §11.19.5 一次性：到点前不触发；到点后**只触发一次**（lastRunAt 落过就永远不再触发，
+    // 不因启用/重启/再次巡检复活——「忽略的提醒」不该在下次打开 App 时又跳出来）。
+    if (trigger.type == WorkflowTrigger.TYPE_ONCE) {
+        return trigger.atMillis > 0L && lastRunAt == null && now >= trigger.atMillis
+    }
 
     if (trigger.type == WorkflowTrigger.TYPE_INTERVAL) {
         val intervalMs = trigger.intervalMinutes.coerceAtLeast(WorkflowTrigger.MIN_INTERVAL_MINUTES) * 60_000L
@@ -131,7 +150,16 @@ internal fun isoDayOfWeek(calendar: Calendar): Int {
 }
 
 /** 触发规则的人类可读描述（界面与日志共用，纯函数）。 */
-fun describeTrigger(trigger: WorkflowTrigger): String = when (trigger.type) {
+fun describeTrigger(
+    trigger: WorkflowTrigger,
+    calendar: Calendar = Calendar.getInstance()
+): String = when (trigger.type) {
+    WorkflowTrigger.TYPE_ONCE -> if (trigger.atMillis <= 0L) "一次性" else {
+        val c = calendar.clone() as Calendar
+        c.timeInMillis = trigger.atMillis
+        "一次性 · ${two(c.get(Calendar.MONTH) + 1)}-${two(c.get(Calendar.DAY_OF_MONTH))} " +
+            "${two(c.get(Calendar.HOUR_OF_DAY))}:${two(c.get(Calendar.MINUTE))}"
+    }
     WorkflowTrigger.TYPE_INTERVAL ->
         "每 ${trigger.intervalMinutes} 分钟"
     WorkflowTrigger.TYPE_WEEKLY -> {

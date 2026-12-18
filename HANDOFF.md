@@ -2019,6 +2019,37 @@ harness 基线 216 → 217。真机验证看真机矩阵 AX 组。
 真机验证：设置里切「看客」后让它点一下屏幕控件，应被直接挡下（不弹审批卡）；
 开「跑腿不碰支付」后在转账页点付款，应被角色挡下而不是弹审批卡。
 
+**2026-12-18 第五十六轮**：§11.19.5 时间资源第一格——「定时继续」：一次性触发 once + `resume_later` 工具（到点通知、点开续跑）。
+
+原条目（任务 deadline / 动作最早最晚 / 定时继续）先落最贴「代你等」的那一格：
+落成 `workflow/Workflow.kt` 的 `once` 触发 + `workflow/ResumeLater.kt`（纯规则）+ `tools/ResumeLaterTool.kt`。
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| 一次性只响一次：`isWorkflowDue` 对 `once` 要求 `atMillis > 0 && lastRunAt == null && now >= atMillis` | 到点前就响；或提醒过还反复响 |
+| 归一化只给 `once` 留 `atMillis`，其它类型清零、负值夹 0 | 每天任务带旧时间戳；`atMillis=0` 当 1970 到期 |
+| 分钟数夹到 1–1440（`ResumeLater.clampMinutes`） | 0 分钟立刻响；30 小时也照排 |
+| 到点只通知、点开前台发「继续」，不后台硬跑 | 后台无障碍/截图状态不可信（同 W-17） |
+| 一次性单独排 WorkManager 延时（`OneTimeWorkRequest`、唯一工作名 REPLACE、空则 cancel、排完接续） | 15 分钟周期会把「20 分钟」拖成 30 分；删掉还弹 |
+| Worker 指定 id 分支也过到期判定（早到重排、已提醒不重复） | 一次任务弹两遍；或早到后静默丢掉 |
+| 通知文案区分「该继续了 / 点此继续刚才的任务」 | 用户以为多了一条要重新执行的定时任务 |
+| 看客排不了（写操作进角色硬边界） | 只读角色也能安排后续动作 |
+
+写点：`Workflow.kt`（`TYPE_ONCE`、`atMillis`、`WorkflowTrigger.once`、`normalized(...atMillis)`、`isWorkflowDue` once 分支、
+`describeTrigger`）；`ResumeLater.kt`（夹紧/换算/时长说法/固定词「继续」）；`ResumeLaterTool.kt` + `ToolCatalog`（`resume_later` 进
+workflow 组、PRIVILEGED、不弹审批卡，工具 62 → 63）+ `ToolAssembler`；`WorkflowTools.kt` `workflow_create` 支持 `trigger_type=once` +
+`delay_minutes`；`WorkflowNotifier` 文案；`WorkflowWorker` 到期守卫与接续；`WorkflowScheduler.scheduleNextOnce/rescheduleOnce`；
+`WorkflowFacade.onScheduleChanged`（`refreshWorkflows` 内触发）+ `ChatViewModel` 注入 `rescheduleOnce`。
+
+边界：到点只发通知、点开走前台对话发「继续」——不后台直接跑；一次只保留一条延时任务（最近那条），多条按序接续；
+不读系统闹钟/日历；不随备份/偏好携带；`resume_later` 无审批组（同 `workflow_create` 档），但受角色硬边界约束。
+
+判据：8 条 `WorkflowOnceTest` + harness `run-resume-later-verification.sh` 15 条（7 行为 + 1 目录 + 7 读源码）+
+变异组 `resumelater` TMR1–TMR11 全捕获；单测 1715 → 1723（135 → 136 文件）、harness 基线 222 → 223、文本断言 2024 未增、
+工具面 62 → 63（满载 3694 未变）。
+真机验证：对手机说「20 分钟后继续帮我看外卖到哪了」，应收到一条一次性通知（标题「该继续了：…」），
+点开后对话自动发「继续」；再说「10 分钟后提醒我关火」（workflow_create once），到点应只提醒一次、不重复。
+
 
 
 ## 1. 上手三条命令

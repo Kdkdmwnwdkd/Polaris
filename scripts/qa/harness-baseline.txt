@@ -855,4 +855,9 @@
 #   看客挡写组与未知组 / 跑腿不碰支付只挡高危组 / 守门不拦）+
 #   7 条读源码钉接线（角色硬边界先于档位且 force 判词 / detect force / Facade 同步档与冻结 /
 #   ConfigStore 两键四方法 / 契约与 ViewModel override / 设置页三张角色卡与开关 / core 零 Android）。
-222
+# 2026-12-18：222 → 223（新增 run-resume-later-verification.sh，§11.19.5 时间资源第一格：定时继续）。
+#   15 条：7 条行为（一次性到点前不响·到点响·只响一次·停用与坏时刻不响 / 归一化留或清时刻 /
+#   描述写日期时分 / 夹紧 1 分钟–24 小时与时长说法）+ 1 条目录登记（workflow 组·PRIVILEGED·不弹卡）
+#   + 7 条读源码钉接线（装配器与工具 / workflow_create 支持 once / 通知文案 /
+#   Worker 到期守卫 / WorkManager 一次性排程 / 账本变更重排 / 不后台硬跑 / 看客拦得住）。
+223

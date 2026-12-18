@@ -1055,14 +1055,12 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     /* ------------------------------ W-17 定时任务 ------------------------------ */
 
-    /**
-     * 定时任务域（3.1 第二批拆出，实现见 [WorkflowFacade]）。字段声明必须晚于
-     * [input] / [isRunning]——两个回调在构造期捕获它们。
-     */
+    /** 定时任务域（3.1 第二批拆出，实现见 [WorkflowFacade]）；字段晚于 [input]/[isRunning]。 */
     private val workflowFacade = WorkflowFacade(
         workflowStore,
         isRunning = { isRunning.value },
         runPrompt = { prompt -> composer.set(prompt); send() },
+        onScheduleChanged = { WorkflowScheduler.rescheduleOnce(app) },
     )
 
     override val workflows: StateFlow<List<Workflow>> get() = workflowFacade.workflows

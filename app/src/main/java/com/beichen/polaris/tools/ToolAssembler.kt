@@ -194,6 +194,8 @@ object ToolAssembler {
         register(WorkflowListTool(deps.workflowStore))
         register(WorkflowDeleteTool(deps.workflowStore) { deps.onWorkflowsChanged() })
         register(WorkflowToggleTool(deps.workflowStore) { deps.onWorkflowsChanged() })
+        // §11.19.5：定时继续——到点通知、点开在对话里发「继续」（复用工作流账本 + 一次性触发）
+        register(ResumeLaterTool(deps.workflowStore) { deps.onWorkflowsChanged() })
         // 终端 shell（T08）：会话池 + 短句柄；shell_run 执行命令、shell_close 释放会话
         register(
             ShellRunTool(

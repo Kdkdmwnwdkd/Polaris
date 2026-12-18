@@ -24,6 +24,8 @@ internal class WorkflowFacade(
     private val store: WorkflowStore,
     private val isRunning: () -> Boolean,
     private val runPrompt: (String) -> Unit,
+    /** §11.19.5：账本变了（增删/开关/执行完）就重排一次性触发的延时任务。 */
+    private val onScheduleChanged: () -> Unit,
 ) {
 
     /** 定时任务列表状态（列表顺序即存储顺序）。 */
@@ -33,6 +35,8 @@ internal class WorkflowFacade(
 
     fun refreshWorkflows() {
         _workflows.value = store.list()
+        // 一次性任务要在创建/开关/删除/执行后立刻重排（周期巡检 15 分钟一格，迟到太多）
+        onScheduleChanged()
     }
 
     fun setWorkflowEnabled(id: String, enabled: Boolean) {

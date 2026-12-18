@@ -1097,6 +1097,18 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.PermissionRoleTest"],
     },
+    # 时间资源第一格：定时继续（§11.19.5，2026-12-18）。纯规则在 app 的 workflow 包里
+    # （Workflow 的一次性触发 + ResumeLater 的夹紧/换算），零 Android，可直编进 JUnit。
+    # 组的坏法全是「到点提醒」的语义被悄悄改掉：早响、重复响、坏数据当到期、
+    # 存下去丢时刻、0 分钟也收、把 90 分钟说成 1 小时。
+    "resumelater": {
+        "sources": [
+            "app/src/main/java/com/beichen/polaris/workflow/Workflow.kt",
+            "app/src/main/java/com/beichen/polaris/workflow/ResumeLater.kt",
+            "app/src/test/java/com/beichen/polaris/workflow/WorkflowOnceTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.workflow.WorkflowOnceTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -6095,6 +6107,105 @@ MUTATIONS = [
         "old": "        LOOKER -> ApprovalTier.AUTO",
         "new": "        LOOKER -> ApprovalTier.STRICT",
         "expect": ["三角色默认档位与名字"],
+    },
+    {
+        # 到点前就响：用户刚排完 20 分钟，转头就被通知。
+        "id": "TMR1 一次性到点前就响",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/Workflow.kt",
+        "old": "        return trigger.atMillis > 0L && lastRunAt == null && now >= trigger.atMillis",
+        "new": "        return trigger.atMillis > 0L && lastRunAt == null",
+        "expect": ["一次性触发：到点前不响"],
+    },
+    {
+        # 提醒过还能再响：点过通知 / 巡检过之后仍会反复弹。
+        "id": "TMR2 一次性提醒过还能再响",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/Workflow.kt",
+        "old": "        return trigger.atMillis > 0L && lastRunAt == null && now >= trigger.atMillis",
+        "new": "        return trigger.atMillis > 0L && now >= trigger.atMillis",
+        "expect": ["一次性触发：提醒过一次后永不再响"],
+    },
+    {
+        # 坏时刻当成到期：atMillis=0 会被当成 1970 年早已到期，一开机就提醒。
+        "id": "TMR3 坏时刻当成到期",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/Workflow.kt",
+        "old": "        return trigger.atMillis > 0L && lastRunAt == null && now >= trigger.atMillis",
+        "new": "        return lastRunAt == null && now >= trigger.atMillis",
+        "expect": ["一次性触发：停用与坏时刻都不响"],
+    },
+    {
+        # 归一化把时刻丢掉：存下去变成永不触发（或 1970 年）。
+        "id": "TMR4 归一化丢掉一次性时刻",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/Workflow.kt",
+        "old": "                atMillis = if (t == TYPE_ONCE) atMillis.coerceAtLeast(0L) else 0L",
+        "new": "                atMillis = 0L",
+        "expect": ["一次性归一化保留时刻"],
+    },
+    {
+        # 非 once 也带着一次性时刻：每天任务里躺着一个旧时间戳，读的人以为它还是一次性。
+        "id": "TMR5 非一次性也带一次性时刻",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/Workflow.kt",
+        "old": "                atMillis = if (t == TYPE_ONCE) atMillis.coerceAtLeast(0L) else 0L",
+        "new": "                atMillis = atMillis.coerceAtLeast(0L)",
+        "expect": ["一次性归一化保留时刻"],
+    },
+    {
+        # 一次性描述写成「每天」：界面/日志把一次性任务说成每天任务。
+        "id": "TMR6 一次性描述写成每天",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/Workflow.kt",
+        "old": '        "一次性 · ${two(c.get(Calendar.MONTH) + 1)}-${two(c.get(Calendar.DAY_OF_MONTH))} " +',
+        "new": '        "每天 " +',
+        "expect": ["一次性描述写着日期与时分"],
+    },
+    {
+        # 分钟数下限失效：0 分钟的通知在用户读完上一句之前就响。
+        "id": "TMR7 分钟下限失效",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/ResumeLater.kt",
+        "old": "    fun clampMinutes(raw: Int): Int = raw.coerceIn(MIN_MINUTES, MAX_MINUTES)",
+        "new": "    fun clampMinutes(raw: Int): Int = raw.coerceIn(0, MAX_MINUTES)",
+        "expect": ["定时继续：分钟数夹到 1 分钟至 24 小时"],
+    },
+    {
+        # 分钟数上限失效：说 30 小时就真的排 30 小时后，绕过 24 小时边界。
+        "id": "TMR8 分钟上限失效",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/ResumeLater.kt",
+        "old": "    fun clampMinutes(raw: Int): Int = raw.coerceIn(MIN_MINUTES, MAX_MINUTES)",
+        "new": "    fun clampMinutes(raw: Int): Int = raw.coerceIn(MIN_MINUTES, Int.MAX_VALUE)",
+        "expect": ["定时继续：分钟数夹到 1 分钟至 24 小时"],
+    },
+    {
+        # 到点时刻按秒算：20 分钟变成 20 秒，通知来早了 60 倍。
+        "id": "TMR9 到点时刻按秒算",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/ResumeLater.kt",
+        "old": "    fun dueAt(now: Long, minutes: Int): Long = now + clampMinutes(minutes) * 60_000L",
+        "new": "    fun dueAt(now: Long, minutes: Int): Long = now + clampMinutes(minutes) * 1_000L",
+        "expect": ["定时继续：到点时刻按夹紧后的分钟算"],
+    },
+    {
+        # 整小时边界错：60 分钟被说成「60 分钟」而不是「1 小时」。
+        "id": "TMR10 整小时边界说成分钟",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/ResumeLater.kt",
+        "old": '        return if (m >= 60 && m % 60 == 0) "${m / 60} 小时" else "$m 分钟"',
+        "new": '        return if (m > 60 && m % 60 == 0) "${m / 60} 小时" else "$m 分钟"',
+        "expect": ["定时继续：整小时用小时说"],
+    },
+    {
+        # 90 分钟说成 1 小时：用户以为一小时，实际一个半小时。
+        "id": "TMR11 非整小时被说成小时",
+        "group": "resumelater",
+        "file": "app/src/main/java/com/beichen/polaris/workflow/ResumeLater.kt",
+        "old": '        return if (m >= 60 && m % 60 == 0) "${m / 60} 小时" else "$m 分钟"',
+        "new": '        return if (m >= 60) "${m / 60} 小时" else "$m 分钟"',
+        "expect": ["定时继续：整小时用小时说"],
     },
 ]
 

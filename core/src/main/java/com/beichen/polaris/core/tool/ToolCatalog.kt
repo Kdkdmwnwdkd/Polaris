@@ -84,7 +84,7 @@ object ToolCatalog {
         CatalogGroup("shell", "命令行执行与会话管理"),
         CatalogGroup("memory", "跨会话记忆与本地资料的读写检索"),
         CatalogGroup("skill", "加载与使用技能"),
-        CatalogGroup("workflow", "工作流的增删改查与开关"),
+        CatalogGroup("workflow", "工作流、定时继续与开关"),
         CatalogGroup("device", "设备状态与通知"),
         CatalogGroup("media", "媒体生成、图片识别与语音播报"),
         CatalogGroup("agent", "计划、待办、子代理"),
@@ -174,6 +174,10 @@ object ToolCatalog {
         CatalogTool("workflow_list", "workflow", Capability.SAFE),
         CatalogTool("workflow_delete", "workflow", Capability.PRIVILEGED),
         CatalogTool("workflow_toggle", "workflow", Capability.PRIVILEGED),
+        // §11.19.5「定时继续」：安排稍后自动继续当前任务（一次性触发 + 通知点开续跑）。
+        // 与 workflow_create 同为 PRIVILEGED：会写一条持久化任务并在到点弹通知；
+        // 不给 approval——它是「用户说了再等一会」的一步，不是危险操作。
+        CatalogTool("resume_later", "workflow", Capability.PRIVILEGED),
         // ── device：设备状态与通知
         // 审计 F9：通知正文里有验证码、聊天内容、银行推送——读它等于读用户此刻的手机。
         CatalogTool("device_notifications", "device", Capability.DANGEROUS, Approval.PRIVATE_READ),

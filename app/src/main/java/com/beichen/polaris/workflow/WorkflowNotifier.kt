@@ -45,10 +45,14 @@ object WorkflowNotifier {
         //
         // 通知的职责是「到点了，点一下执行」，识别任务靠标题里的名字；任务内容打开
         // App 就能看到。少这一句不损失功能，多这一句多一处泄漏面。
+        // 一次性触发的语义是「到点继续」而不是「开始一条新任务」：
+        // 同一个通知入口，两种说法——不然用户会看到一个「定时任务：稍后继续」，
+        // 以为又建了一条要重新执行的任务。
+        val once = workflow.trigger.type == WorkflowTrigger.TYPE_ONCE
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("定时任务：${workflow.name}")
-            .setContentText("点此开始执行")
+            .setContentTitle((if (once) "该继续了：" else "定时任务：") + workflow.name)
+            .setContentText(if (once) "点此继续刚才的任务" else "点此开始执行")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(pending)
