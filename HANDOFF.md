@@ -2077,6 +2077,37 @@ SAFE、不弹审批卡，工具 63 → 64）+ `ToolCatalog`/`ToolAssembler`/`App
 应看到「别再开新步骤、收尾」的提醒；到点对话出现「⏱ 到你说的时间了（交期 10 分钟）…」
 
 
+**2026-12-19 第五十八轮**：§11.19.5 时间资源第三格——「动作时间窗」：本回合写动作的最早 / 最晚边界。
+
+前两格分别解决「到点叫我」与「整回合限时」；这一格补齐「这一步最早什么时候能做、最晚什么时候之前做」——
+用户说「10 秒后再点」「3 分钟内必须提交」时，模型用 `set_action_window` 把写动作夹进窗口。
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| 同一回合只缩不宽：比绝对时刻，新窗整个落在旧窗内才接受，越界 `Wider` 拒收且原窗不动 | 模型解不了题就把「等 10 秒再点」改回「随便什么时候点」 |
+| 过期不能续命：过期窗再设只会得到更晚的绝对时刻，同样被拒 | 过期旧窗再设一次就复活，窗外永远拦不住 |
+| 只管这一回合：`runTurn` 入口 `reset()`（与 `ActivePlaybook` / `TaskDeadline` 同批） | 下一轮第一个写动作就被上一轮旧窗拦住 |
+| 只拦写动作：`readOnly` 工具（读屏/查状态/问用户）与等待类（豁免名单只有 `resume_later`）放行 | 窗没到时连读屏、查状态、等一等都做不到，模型只能瞎点或无路可走 |
+| 无效窗被拒：`earliest >= latest` → `Invalid`；省略项默认 0 / 1800；秒数夹 0–1800（最晚下界 1） | 空窗永远做不了也永远「还没过」；9999 秒等于没设窗，负秒的窗已经过了 |
+| 窗边界含两端：`now < from` 太早 / `now > until` 已过 / 其间含端点 `Within` | 说好的最早或最晚那一秒反而做不了 |
+| 拦截排在最前：执行器在 `readOnly` 判定后、计划门与审批之前调 `ActionWindow.intercept` | 窗外还弹审批卡；或已批计划先过门再被时间拦 |
+| 回执写清还差多久 / 已过多久，失败码分 `action_window_too_early` / `action_window_expired`；时长向上取整到秒 | 太早说成窗已过（模型以为错过）；还差 1 毫秒说「0 秒」像已经过了 |
+
+写点：`core/agent/ActionWindow.kt`（零 Android、零依赖、进程级单例：`clampEarliest`/`clampLatest`、`set` 四态、`check` 三态、
+`intercept` → `Block`、`describeDuration`、`reset`）；`tools/ActionWindowTool.kt`（`set_action_window`，workflow 组、SAFE、
+不弹审批卡，工具 64 → 65）+ `ToolCatalog`/`ToolAssembler`/`AppGraph`（登记 + 清场，46 → 47）；`ToolExecutor.kt`
+（`ActionWindow.intercept(Monotonic.nowMs(), call.name, readOnly)` 翻成 `ToolResult.fail` 并回传 code，排在计划门与审批之前）；
+`RealAgentLoop.kt`（回合入口 `TaskDeadline.reset(); ActionWindow.reset()`，行长仍 1389）。
+
+边界：窗只管当前回合，不落盘、不进备份/偏好；进程级单例（同 `TaskDeadline`）；只拦写动作（只读按工具自身 `readOnly` 判，
+豁免仅 `resume_later`）；窗过期后写动作一律被拦（不补做，模型只能收尾或只读）；界面不加窗倒计时；
+「动作最早/最晚」至此三格收口——时间资源维度全部落地。
+
+判据：10 条 `ActionWindowTest` + harness `run-action-window-verification.sh` 10 条 + 变异组 `actionwindow` AW1–AW14 全捕获；
+单测 1733 → 1743（138 文件）、harness 基线 224 → 225、文本断言 2024 未增、工具面 64 → 65（满载 3904 → 3777，≤3950 不变）、AppGraph 46 → 47。
+真机验证：对手机说「10 秒后再点那个确认按钮」，模型应调 `set_action_window(earliest_seconds=10)`，太早的写动作回执应说清
+「还差 X 秒」且不执行、不弹审批卡；说「3 分钟内必须提交」，过期后的写动作回执应说「动作窗已过」且不补做。
+
 
 ## 1. 上手三条命令
 

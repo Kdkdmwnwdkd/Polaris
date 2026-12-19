@@ -1119,6 +1119,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.TaskDeadlineTest"],
     },
+    # 时间资源第三格：动作时间窗（§11.19.5，2026-12-19）。纯规则 ActionWindow（零依赖）可直编进 JUnit。
+    # 组的坏法全是「把动作的时间边界悄悄做反」：夹不住秒数、窗的包含算错、能放宽、过期能续命、
+    # 边界算到窗外、只读也被拦、resume_later 也被拦、时长向下取整、reset 不清、失败码写反。
+    "actionwindow": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/ActionWindowTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.ActionWindowTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -6324,6 +6334,132 @@ MUTATIONS = [
         "old": '        "⏱ 到你说的时间了（交期 $minutes 分钟），先停在这里。\\n" +',
         "new": '        "⏱ 本次任务已连续运行 30 分钟，先停在这里。\\n" +',
         "expect": ["stopMessage 写清是交期到点、按「继续」做剩下的"],
+    },
+    {
+        # 最早偏移下限失效：负秒的窗「已经过了」——说「3 秒后再做」变成永远拦。
+        "id": "AW1 最早秒数下限失效",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "    fun clampEarliest(raw: Int): Int = raw.coerceIn(MIN_SECONDS, MAX_SECONDS)",
+        "new": "    fun clampEarliest(raw: Int): Int = raw.coerceIn(-60, MAX_SECONDS)",
+        "expect": ["设窗：秒数夹到"],
+    },
+    {
+        # 最晚偏移上限失效：9999 秒照单全收，等于没有时间窗。
+        "id": "AW2 最晚秒数上限失效",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "    fun clampLatest(raw: Int): Int = raw.coerceIn(MIN_LATEST_SECONDS, MAX_SECONDS)",
+        "new": "    fun clampLatest(raw: Int): Int = raw.coerceIn(MIN_LATEST_SECONDS, Int.MAX_VALUE)",
+        "expect": ["设窗：秒数夹到"],
+    },
+    {
+        # 无效窗放行（最早==最晚算有效）：空窗被设下，写动作永远做不了也永远「还没过」。
+        "id": "AW3 空窗被当有效窗",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "        if (earliest >= latest) return Outcome.Invalid(earliest, latest)",
+        "new": "        if (earliest > latest) return Outcome.Invalid(earliest, latest)",
+        "expect": ["无效窗：最早不早于最晚被拒"],
+    },
+    {
+        # 只缩不宽失效（任何新窗都接受）：模型把「等 10 秒再点」改回「随便什么时候点」。
+        "id": "AW4 窗可以放宽",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "            from >= cur.fromMono && until <= cur.untilMono -> {",
+        "new": "            true -> {",
+        "expect": ["只缩不宽：放宽被拒且原窗不动"],
+    },
+    {
+        # 收紧不落盘：回执说「已收紧」，实际窗还是旧的（31 秒仍在窗内）。
+        "id": "AW5 收紧不落盘",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "            from >= cur.fromMono && until <= cur.untilMono -> {\n                active = Window(earliest, latest, from, until)\n                Outcome.Narrowed(",
+        "new": "            from >= cur.fromMono && until <= cur.untilMono -> {\n                active = cur\n                Outcome.Narrowed(",
+        "expect": ["只缩不宽：放宽被拒且原窗不动"],
+    },
+    {
+        # 第一次设窗不落盘：返回「已设」，实际没有窗——之后写动作全放行。
+        "id": "AW6 第一次设窗不落盘",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "                active = Window(earliest, latest, from, until)\n                Outcome.Set(earliest, latest, from, until)",
+        "new": "                Outcome.Set(earliest, latest, from, until)",
+        "expect": ["第一次设窗记下两端绝对时刻"],
+    },
+    {
+        # 过期还能续命：过期的窗再设一次就复活，窗外永远拦不住。
+        "id": "AW7 过期的窗还能续命",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "            from >= cur.fromMono && until <= cur.untilMono -> {",
+        "new": "            ((from >= cur.fromMono && until <= cur.untilMono) || nowMonoMs > cur.untilMono) -> {",
+        "expect": ["收紧到旧窗内算收紧，过期的窗不能续命"],
+    },
+    {
+        # 窗前左边界算到窗外：说好的「最早那一秒」反而做不了。
+        "id": "AW8 窗的最早时刻被算到窗外",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "            nowMonoMs < w.fromMono -> Phase.Before(w.fromMono - nowMonoMs)",
+        "new": "            nowMonoMs <= w.fromMono -> Phase.Before(w.fromMono - nowMonoMs)",
+        "expect": ["check：窗前的等待、窗内（含边界）、窗后的已过"],
+    },
+    {
+        # 窗后右边界算到窗外：说好的「最晚那一秒」也做不了。
+        "id": "AW9 窗的最晚时刻被算到窗外",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "            nowMonoMs > w.untilMono -> Phase.After(nowMonoMs - w.untilMono)",
+        "new": "            nowMonoMs >= w.untilMono -> Phase.After(nowMonoMs - w.untilMono)",
+        "expect": ["check：窗前的等待、窗内（含边界）、窗后的已过"],
+    },
+    {
+        # 只读也被拦：窗没到时连读屏、查状态都做不到，模型只能瞎点。
+        "id": "AW10 只读工具也被窗拦",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "        if (readOnly || toolName in EXEMPT) return null",
+        "new": "        if (toolName in EXEMPT) return null",
+        "expect": ["只拦写动作：只读与 resume_later 放行"],
+    },
+    {
+        # resume_later 也被拦：「太早先等」这条唯一退路被自己堵死。
+        "id": "AW11 resume_later 也被窗拦",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "        if (readOnly || toolName in EXEMPT) return null",
+        "new": "        if (readOnly) return null",
+        "expect": ["只拦写动作：只读与 resume_later 放行"],
+    },
+    {
+        # 时长向下取整：还差 1 毫秒说「0 秒」，看着像已经过了（或已过 1 毫秒说 0 秒）。
+        "id": "AW12 时长向下取整",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "        val sec = (ms + 999L) / 1000L",
+        "new": "        val sec = ms / 1000L",
+        "expect": ["描述时长向上取整到秒"],
+    },
+    {
+        # reset 不清：下一轮第一个写动作就被上一轮的旧窗拦住。
+        "id": "AW13 回合结束不清窗",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": "    fun reset() {\n        active = null\n    }",
+        "new": "    fun reset() {\n        Unit\n    }",
+        "expect": ["reset 清场：下一回合可重设更宽的窗"],
+    },
+    {
+        # 失败码写反：太早回执说成「窗已过」，模型会以为这步不该做而是错过。
+        "id": "AW14 太早与已过的失败码写反",
+        "group": "actionwindow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ActionWindow.kt",
+        "old": '                code = "action_window_too_early",',
+        "new": '                code = "action_window_expired",',
+        "expect": ["窗外拦截回执写清还差多久、已过多久，窗内放行"],
     },
 ]
 

@@ -27,6 +27,7 @@ import com.beichen.polaris.pit.PitStore
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.CompletionNotifier
 import com.beichen.polaris.core.CrashLogger
+import com.beichen.polaris.core.agent.ActionWindow
 import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
@@ -306,6 +307,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "本回合交期 ↔ 步边界收尾 / 单次调用裁剪 / 交期提醒",
                 reset = { TaskDeadline.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "ActionWindow",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "本回合动作时间窗 ↔ 窗外写动作拦截",
+                reset = { ActionWindow.reset() }
             )
         )
 

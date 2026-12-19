@@ -118,6 +118,8 @@ TRIM_TO_GROUPS = 1         # KernelExposure.TRIM_TO_GROUPS
 # 2026-12-19：新增 set_deadline（§11.19.5 任务交期），进 agent 组后 agent 成了第二重的组
 # （file+ui+agent）：描述已压到 339 字（比 ui_act 还短一截），满载 3694 → 3904，抬到 3950。
 # 代价：满载每轮多 ~210 token——它同时省掉了「模型猜用户还剩多少时间」猜错重来的整轮。
+# 2026-12-19：新增 set_action_window（§11.19.5 动作时间窗）进 workflow 组（1184 token < agent 1311），
+# 满载组合回到 file+ui+workflow（按字符数取最重，workflow 2668 字 > agent 2424 字），实测 3777 ≤ 3950，预算不变。
 DEFAULT_TOKENS_BUDGET = 525
 PEAK_TOKENS_BUDGET = 3950
 

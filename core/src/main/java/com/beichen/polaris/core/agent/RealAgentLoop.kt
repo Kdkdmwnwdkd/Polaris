@@ -350,9 +350,9 @@ class RealAgentLoop(
         images: List<String> = emptyList(),
         priorMessages: List<ChatMessage> = emptyList()
     ): List<ChatMessage> {
-        // §11.21.1：一次请求 = 一份授权。旧回合批的计划不该在新回合继续当闸门；交期同样只管这一回合。
+        // §11.21.1：一次请求 = 一份授权。旧回合批的计划不该在新回合继续当闸门；交期与动作窗同样只管这一回合。
         ActivePlaybook.reset()
-        TaskDeadline.reset()
+        TaskDeadline.reset(); ActionWindow.reset()
         // R5：turnId **无条件**生成。改造前只在有日志时生成，没日志的链路（harness、子代理）就没有回合号——
         // 而 R5 的排障价值恰恰依赖「跨回合可对照」。所以这里先造号，再按有无日志分别使用。
         val turnId = newTurnId()

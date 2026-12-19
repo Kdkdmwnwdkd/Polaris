@@ -612,6 +612,72 @@ agent 组、SAFE、不弹审批卡，工具 63 → 64）+ <code>ToolCatalog</cod
 <p>判据：10 条 <code>TaskDeadlineTest</code> + harness <code>run-task-deadline-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+<br />
 变异组 <code>taskdeadline</code> TD1–TD12 全捕获；单测 1723 → 1733（136 → 137 文件）、harness 基线 223 → 224、<br />
 文本断言 2024 未增、工具面 63 → 64（满载 3694 → 3904，预算显式抬到 3950）、AppGraph 45 → 46。</p>
+<p><strong>已做（2026-12-19）：时间资源第三格——「动作时间窗」落地（本回合写动作的最早 / 最晚边界）。</strong></p>
+<p>前两格分别解决「到点叫我」（<code>resume_later</code>）与「整回合限时」（<code>set_deadline</code>）；这一格补齐「这一步最早什么时候能做、<br />
+最晚什么时候之前做」——用户说「10 秒后再点」「3 分钟内必须提交」时，模型用 <code>set_action_window</code> 把写动作夹在一个窗口里。<br />
+与交期分开：交期到点收尾整回合；动作窗只拦窗外的<strong>写动作</strong>，只读与等待类照常。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>同一回合只缩不宽</strong>：新窗必须整个落在旧窗内（比绝对时刻），相等或更窄接受、越界 <code>Wider</code> 拒收且原窗不动</td>
+<td>模型解不了题就把「等 10 秒再点」改回「随便什么时候点」</td>
+</tr>
+<tr>
+<td><strong>过期不能续命</strong>：窗过期后再设只会得到更晚的绝对时刻，同样被拒</td>
+<td>过期的旧窗再设一次就复活，窗外永远拦不住</td>
+</tr>
+<tr>
+<td><strong>只管这一回合</strong>：<code>runTurn</code> 入口 <code>reset()</code>（与 <code>ActivePlaybook</code> / <code>TaskDeadline</code> 同批）</td>
+<td>下一轮第一个写动作就被上一轮旧窗拦住</td>
+</tr>
+<tr>
+<td><strong>只拦写动作</strong>：<code>readOnly</code> 工具（读屏/查状态/问用户）与等待类（<code>resume_later</code>，豁免名单只有它）放行</td>
+<td>窗还没到时连读屏、查状态、等一等都做不到，模型只能瞎点或无路可走</td>
+</tr>
+<tr>
+<td><strong>无效窗被拒</strong>：夹紧后 <code>earliest &gt;= latest</code> → <code>Invalid</code>；省略项取默认（最早 0 / 最晚 1800）</td>
+<td>空窗被设下，写动作永远做不了也永远「还没过」</td>
+</tr>
+<tr>
+<td><strong>秒数夹 0–1800</strong>（最晚下界 1）：坏输入不变「立刻过期」或「永远等不到」</td>
+<td>负秒的窗已经过了；9999 秒等于没设窗</td>
+</tr>
+<tr>
+<td><strong>窗边界含两端</strong>（<code>now &lt; from</code> 太早 / <code>now &gt; until</code> 已过 / 其间含端点算 <code>Within</code>）</td>
+<td>说好的最早那一秒或最晚那一秒反而做不了</td>
+</tr>
+<tr>
+<td><strong>拦截排在最前</strong>：执行器在 <code>readOnly</code> 判定后、计划门与审批之前调 <code>ActionWindow.intercept</code></td>
+<td>窗外还弹审批卡；或已批的计划先过门再被时间拦</td>
+</tr>
+<tr>
+<td><strong>回执写清还差多久 / 已过多久</strong>，失败码分 <code>action_window_too_early</code> / <code>action_window_expired</code></td>
+<td>太早说成窗已过（模型以为错过），或只回一句「被拦截」没法自救</td>
+</tr>
+<tr>
+<td>时长<strong>向上取整到秒</strong>（整分钟说分钟、否则分+秒）</td>
+<td>还差 1 毫秒说「0 秒」，看着像已经过了</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>core/agent/ActionWindow.kt</code>（零 Android、零依赖、进程级单例：<code>clampEarliest</code> / <code>clampLatest</code> / <code>set</code> 四态<br />
+<code>Set</code>/<code>Narrowed</code>/<code>Wider</code>/<code>Invalid</code> / <code>check</code> 三态 <code>Before</code>/<code>Within</code>/<code>After</code> / <code>intercept</code> / <code>describeDuration</code> / <code>reset</code>）+<br />
+<code>tools/ActionWindowTool.kt</code>（<code>set_action_window</code>，workflow 组、SAFE、不弹审批卡，工具 64 → 65）+ <code>ToolCatalog</code> / <code>ToolAssembler</code> /<br />
+<code>AppGraph</code>（登记 + 清场，46 → 47）；<code>core/agent/ToolExecutor.kt</code>（执行前 <code>ActionWindow.intercept(Monotonic.nowMs(), call.name, readOnly)</code>，<br />
+<code>Block</code> 翻成 <code>ToolResult.fail</code> 并回传 code）；<code>core/agent/RealAgentLoop.kt</code>（回合入口 <code>TaskDeadline.reset(); ActionWindow.reset()</code>，行长仍 1389）。</p>
+<p>边界：窗只在当前回合有效，不落盘、不进备份/偏好；进程级单例（同 <code>TaskDeadline</code>）；只拦写动作——「只读」按工具自身<br />
+<code>readOnly</code> 判，豁免名单只有 <code>resume_later</code>（等待是窗太早时唯一退路）；窗过期后写动作一律被拦（不补做，模型只能收尾或只读）；<br />
+界面不加窗倒计时（用户看到的是设窗回执与窗外拦截的回执）；「动作最早/最晚」至此三格收口，时间资源维度全部落地。</p>
+<p>判据：10 条 <code>ActionWindowTest</code> + harness <code>run-action-window-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+<br />
+变异组 <code>actionwindow</code> AW1–AW14 全捕获；单测 1733 → 1743（137 → 138 文件）、harness 基线 224 → 225、<br />
+文本断言 2024 未增、工具面 64 → 65（满载 3904 → 3777，组合换成 file+ui+workflow，≤3950 不变）、AppGraph 46 → 47。</p>
+<h4>11.19.6 记"为什么没做"</h4>
 <h4>11.19.6 记"为什么没做"</h4>
 <p>现在的记忆全是"做了什么"。更有价值的是<strong>否定性决策</strong>：</p>
 <ul>

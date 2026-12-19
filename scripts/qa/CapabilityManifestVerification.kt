@@ -102,7 +102,8 @@ fun main(args: Array<String>) {
     // 2026-12-18：ui_act 进 ui 组（§11.19.1 Action IR），61 → 62。
     // 2026-12-18：resume_later 进 workflow 组（§11.19.5 定时继续），62 → 63。
     // 2026-12-19：set_deadline 进 agent 组（§11.19.5 任务交期），63 → 64。
-    eq("清单收录全部静态工具", CapabilityManifest.toolNames.size, 64)
+    // 2026-12-19：set_action_window 进 workflow 组（§11.19.5 动作时间窗），64 → 65。
+    eq("清单收录全部静态工具", CapabilityManifest.toolNames.size, 65)
     eq("mcp_demo_create_issue → mcp（前缀归组，不进 misc）",
         CapabilityManifest.groupOf("mcp_demo_create_issue"), "mcp")
     eq("weather 推不出来 → misc", CapabilityManifest.groupOf("weather"), "misc")

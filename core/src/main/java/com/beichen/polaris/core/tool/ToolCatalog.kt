@@ -178,6 +178,9 @@ object ToolCatalog {
         // 与 workflow_create 同为 PRIVILEGED：会写一条持久化任务并在到点弹通知；
         // 不给 approval——它是「用户说了再等一会」的一步，不是危险操作。
         CatalogTool("resume_later", "workflow", Capability.PRIVILEGED),
+        // §11.19.5「动作时间窗」：给本回合的写动作设最早 / 最晚窗口（只改本回合时间边界，不碰设备）。
+        // 同为 SAFE、不弹审批卡（同 set_deadline）：它不是动作，是对动作的约束。
+        CatalogTool("set_action_window", "workflow", Capability.SAFE),
         // ── device：设备状态与通知
         // 审计 F9：通知正文里有验证码、聊天内容、银行推送——读它等于读用户此刻的手机。
         CatalogTool("device_notifications", "device", Capability.DANGEROUS, Approval.PRIVATE_READ),

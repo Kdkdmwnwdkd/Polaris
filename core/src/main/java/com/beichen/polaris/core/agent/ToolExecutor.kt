@@ -18,6 +18,7 @@ import com.beichen.polaris.core.effects.CommandEffects
 import com.beichen.polaris.core.effects.Effects
 import com.beichen.polaris.core.isTransientFailureCode
 import com.beichen.polaris.core.pit.PitSite
+import com.beichen.polaris.core.time.Monotonic
 import com.beichen.polaris.core.truncateToolResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -425,6 +426,16 @@ class RegistryToolExecutor(
                 toolMessageOf(call, ToolResult.fail(unknownBlocked.code, unknownBlocked.message, unknownBlocked.hint)),
                 emptyList(),
                 code = unknownBlocked.code
+            )
+        }
+
+        // §11.19.5 第三格：动作时间窗——窗外的写动作不执行（只读与等待类放行，否则「太早先等」的退路被自己堵死）。
+        ActionWindow.intercept(Monotonic.nowMs(), call.name, readOnly)?.let { block ->
+            AgentLogger.w("Tool", "动作窗拦截 ${call.name}：${block.code}")
+            return ToolCallOutcome.Completed(
+                toolMessageOf(call, ToolResult.fail(block.code, block.message, block.hint)),
+                emptyList(),
+                code = block.code
             )
         }
 
