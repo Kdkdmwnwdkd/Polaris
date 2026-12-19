@@ -124,7 +124,7 @@ fun main() {
 
     check("D-06 loop 回合入口清交期；步边界先判交期、再判系统预算；用交期专属状态与文案") {
         val loop = read("core/src/main/java/com/beichen/polaris/core/agent/RealAgentLoop.kt")
-        assertTrue("runTurn 入口没清交期（下一轮会带着过期交期）", "        TaskDeadline.reset(); ActionWindow.reset()\n" in loop)
+        assertTrue("runTurn 入口没清交期（下一轮会带着过期交期）", "        TaskDeadline.reset(); ActionWindow.reset(); IntentLedger.reset()\n" in loop)
         assertTrue("回合入口没在 ActivePlaybook.reset 附近清", loop.indexOf("ActivePlaybook.reset()") in 0 until loop.indexOf("TaskDeadline.reset()"))
         assertTrue("步边界没算交期剩余", "val deadlineLeft = TaskDeadline.remainingMs(nowMono)" in loop)
         assertTrue("步边界缺交期到点分支", "if (deadlineLeft != null && deadlineLeft <= 0L) {" in loop)

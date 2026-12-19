@@ -2108,6 +2108,37 @@ SAFE、不弹审批卡，工具 63 → 64）+ `ToolCatalog`/`ToolAssembler`/`App
 真机验证：对手机说「10 秒后再点那个确认按钮」，模型应调 `set_action_window(earliest_seconds=10)`，太早的写动作回执应说清
 「还差 X 秒」且不执行、不弹审批卡；说「3 分钟内必须提交」，过期后的写动作回执应说「动作窗已过」且不补做。
 
+**2026-12-19 第五十九轮**：§11.19.3 意图回声第二格——动手前一句目标复述（`echo_intent`）与意图账本。
+
+第一格（2026-12-03）的 `IntentEcho` 只把每一步工具调用翻成人话；这一格补「这一回合要做的到底是哪件事」：
+用户说「退掉那个」，模型动手前先说清「我要退的是【订单 20261127001，￥89，未发货】」，摊在过程流里。
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| 一句一行：换行/连续空白压一个空格、去首尾空白；空句不收 | 带换行的长段贴进过程流；空句让用户看到「要做：」后面什么都没有 |
+| 超 120 字截断留 `…` | 整段话原样进过程流；满格截断看不出被截过 |
+| 同回合改口覆盖同一条（`firstInTurn=false`、`seq` 不变） | 改口一次账本多一条；或回执说改口了、账本里还是旧那句 |
+| 回合只清指针、账本留着（`reset()` 只清本回合当前意图） | 下一回合没摊开也报「已有意图」；或清场顺手把账本清了 |
+| 账本上限 30、丢最老；序号从 1 起跨回合递增；`clear()` 整本清空并复位 | 账本无限长；丢错端；清空后序号接旧账；`current` 返回最老一条 |
+| 过程流摘要就是那句目标（`IntentEcho` 的 `echo_intent` 分支，前缀「要做：」） | 新工具没写回声 → 显示「边界外：echo_intent」 |
+| 只摊开、不设硬闸：执行器与 loop 不读账本 | 变成多一轮「没回声不让动」，与「不是问」相反 |
+| 目录 agent 组、SAFE、不弹审批卡；看客挡、跑腿放（同 `set_deadline`） | 只读角色也能摊意图；或弹无参数审批卡 |
+
+写点：`core/agent/IntentLedger.kt`（零 Android、零依赖、进程级单例：`normalize` / `record`（`Echoed` / `Empty`）/
+`current` / `entries` / `reset` / `clear`）；`tools/EchoIntentTool.kt`（`echo_intent`，`readOnly = true`，
+缺参 `missing_param`、空句 `empty_intent`）；`IntentEcho.kt` 增 `echo_intent` 分支；`ToolCatalog`（65 → 66）+
+`ToolAssembler` + `AppGraph`（47 → 48）；`RealAgentLoop.runTurn` 入口 `IntentLedger.reset()`（行长仍 1389）；
+`LocalAgentPrompt.HINTS` 补一行。
+
+边界：不落盘不进备份（进程内账本）；不是问、不打断，不设硬闸（不改审批与执行判定）；界面不加独立面板；
+账本没有查看页（后续要「能看能删」再开）。
+
+判据：10 条 `IntentLedgerTest` + harness `run-intent-ledger-verification.sh` 10 条 + 变异组 `intentledger`
+IL1–IL15 全捕获；单测 1743 → 1753（139 文件）、harness 基线 225 → 226、文本断言 2024 未增、
+工具面 65 → 66（满载 3777 → 4076，组合变 file+ui+agent，预算显式抬到 4100）、AppGraph 47 → 48。
+真机验证：对手机说「把那个刚下单的退掉」，过程流应先出现一步 `echo_intent / 要做：我要退的是【订单…】`，
+再出现点按钮的动作；用户扫一眼那行就能判断对象对不对。
+
 
 ## 1. 上手三条命令
 

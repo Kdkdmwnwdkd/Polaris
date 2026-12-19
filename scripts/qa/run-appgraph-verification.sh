@@ -112,7 +112,8 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 # 与 ActivePlaybook 同构：回合入口不清就会带着上一回合的过期交期进下一轮。
 # 2026-12-19：46 → 47。新增 ActionWindow（动作时间窗单例）——执行器写动作前读它、回合入口清场，
 # 与 TaskDeadline 同构：不清就会带着上一回合的旧窗进下一轮。
-check("A1 清单条数为 47", len(entries) == 47, f"实际 {len(entries)}")
+# 2026-12-19：47 → 48。新增 IntentLedger（意图账本单例）——echo_intent 写它、回合入口清指针不清账本。
+check("A1 清单条数为 48", len(entries) == 48, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

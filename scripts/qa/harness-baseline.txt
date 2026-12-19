@@ -869,4 +869,9 @@
 #   只拦写动作·只读与 resume_later 放行·回执文案 / 时长说法与目录登记·角色边界）+ 5 条读源码钉接线
 #   （执行器 intercept 排在计划门与审批前 / loop 回合入口清窗 / 装配器与工具字面量 /
 #   AppGraph 登记 / 零 Android 与豁免名单只有 resume_later）。
-225
+# 2026-12-19：225 → 226（新增 run-intent-ledger-verification.sh，§11.19.3 意图回声第二格：意图账本 + echo_intent）。
+#   10 条：5 条行为（一句一行/截长/空拒 / 同回合改口覆盖 / 回合只清指针、账本跨回合并上限 30 /
+#   IntentEcho 摘要「要做：」与退路 / 目录登记与角色边界）+ 5 条读源码钉接线
+#   （装配器·字面量·走 IntentLedger.record / AppGraph 登记与 loop 回合入口清指针 /
+#   IntentEcho 分支与不在 SILENT / 不设硬闸（执行器 loop 不读账本）/ 零 Android）。
+226

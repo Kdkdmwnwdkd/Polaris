@@ -406,6 +406,64 @@ harness 基线 217 → 218。</p>
 <p>一行字，不打断，用户扫一眼就知道对不对。</p>
 <p>关键差别：<strong>这不是"问"，是"摊开"。</strong> 问要等回复，摊开只需要给一个停的机会。而且它天然产出"意图账本"的第一条。</p>
 <p>成本：极低（一次生成 + 一行 UI）。</p>
+<p><strong>已做（2026-12-03）：第一格——过程流每一步先过 <code>IntentEcho</code>，把工具调用翻成一句人话。</strong></p>
+<p><strong>已做（2026-12-19）：第二格——动手前的一句目标复述（<code>echo_intent</code>）与意图账本。</strong></p>
+<p>第一格解决的是「每一步干了什么」；这一格补「这一回合要做的到底是哪件事」——用户说「退掉那个」，<br />
+模型在动手前先说清「我要退的是【订单 20261127001，￥89，未发货】」，摊在过程流里，用户扫一眼就知道对不对。<br />
+原条目说「这不是问，是摊开」：所以<strong>只摊开、不拦任何调用</strong>，也没有「没回声就拦」的硬闸。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>一句一行</strong>：换行与连续空白压成一个空格、去首尾空白；空句不收（<code>Outcome.Empty</code>）</td>
+<td>带换行的长段贴进过程流，一行变一堵墙；空句进账本，用户看到「要做：」后面什么都没有</td>
+</tr>
+<tr>
+<td><strong>超 120 字截断留 <code>…</code></strong>（<code>MAX_CHARS</code>）</td>
+<td>整段话原样进过程流；满格截断却看不出被截过</td>
+</tr>
+<tr>
+<td><strong>同回合改口覆盖同一条</strong>（<code>firstInTurn = false</code>、<code>seq</code> 不变）</td>
+<td>改口一次账本多一条，同一件事记成两句；或回执说改口了、账本里还是旧那句</td>
+</tr>
+<tr>
+<td><strong>回合只清指针、账本留着</strong>：<code>reset()</code> 只清本回合当前意图（同 <code>TaskDeadline</code>/<code>ActivePlaybook</code> 在 <code>runTurn</code> 入口）</td>
+<td>下一回合没摊开也报「本回合已有意图」；或清场顺手把账本清了（「意图账本」还没攒就没了）</td>
+</tr>
+<tr>
+<td><strong>账本上限 30、超出丢最老的</strong>；序号从 1 起、跨回合递增；<code>clear()</code> 整本清空并复位</td>
+<td>账本无限长；丢错端留下旧事；清空后序号接旧账看着像没清干净；<code>current</code> 返回最老一条</td>
+</tr>
+<tr>
+<td><strong>过程流摘要就是那句目标</strong>（<code>IntentEcho</code> 的 <code>echo_intent</code> 分支，摘要前缀「要做：」）</td>
+<td>新工具没写回声 → 显示「边界外：echo_intent」；或静默略过，最该被看见的一步看不见</td>
+</tr>
+<tr>
+<td><strong>只摊开、不设硬闸</strong>：执行器与 loop 不读账本（与 <code>IntentEcho</code> 同一条纪律：不改判定、不拦调用）</td>
+<td>变成审批/闸门＝多一轮「没回声不让动」，与「不是问」相反</td>
+</tr>
+<tr>
+<td>目录 <code>agent</code> 组、SAFE、不弹审批卡；看客被角色挡、跑腿放行（同 <code>set_deadline</code>）</td>
+<td>只读角色也能摊意图；或弹一张没有参数的审批卡</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>core/agent/IntentLedger.kt</code>（零 Android、零依赖、进程级单例：<code>normalize</code> / <code>record</code> 两态 <code>Outcome</code><br />
+（<code>Echoed(entry, firstInTurn)</code> / <code>Empty</code>）/ <code>current</code> / <code>entries</code> / <code>reset</code> / <code>clear</code>）+ <code>tools/EchoIntentTool.kt</code><br />
+（<code>echo_intent</code>，<code>readOnly = true</code>，缺参 <code>missing_param</code>、空句 <code>empty_intent</code>）+ <code>IntentEcho.kt</code>（<code>echo_intent</code> 分支）+<br />
+<code>ToolCatalog</code>（agent 组 SAFE，65 → 66）+ <code>ToolAssembler</code> + <code>AppGraph</code>（登记 + 清场，47 → 48）+<br />
+<code>RealAgentLoop.runTurn</code> 入口 <code>IntentLedger.reset()</code>（行长仍 1389）+ <code>LocalAgentPrompt.HINTS</code> 补一行。</p>
+<p>边界：不落盘、不进备份/偏好（进程内账本）；<strong>不是问、不打断</strong>，也不设硬闸（只摊开，不改审批与执行判定）；<br />
+界面不加独立面板（就是过程流里那一步的摘要）；账本没有查看页（后续要「能看能删」再开，本轮只攒）；<br />
+每回合一条、同回合改口覆盖，不做多句意图拼接。</p>
+<p>判据：10 条 <code>IntentLedgerTest</code> + harness <code>run-intent-ledger-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+<br />
+变异组 <code>intentledger</code> IL1–IL15 全捕获；单测 1743 → 1753（138 → 139 文件）、harness 基线 225 → 226、<br />
+文本断言 2024 未增、工具面 65 → 66（满载 3777 → 4076，组合变 file+ui+agent，预算显式抬到 4100）、AppGraph 47 → 48。</p>
 <h4>11.19.4 权限人格化：产品辨识度最高的一条</h4>
 <p>同一套外设，配三个角色：</p>
 <div class="tblwrap"><table>
@@ -677,7 +735,6 @@ agent 组、SAFE、不弹审批卡，工具 63 → 64）+ <code>ToolCatalog</cod
 <p>判据：10 条 <code>ActionWindowTest</code> + harness <code>run-action-window-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+<br />
 变异组 <code>actionwindow</code> AW1–AW14 全捕获；单测 1733 → 1743（137 → 138 文件）、harness 基线 224 → 225、<br />
 文本断言 2024 未增、工具面 64 → 65（满载 3904 → 3777，组合换成 file+ui+workflow，≤3950 不变）、AppGraph 46 → 47。</p>
-<h4>11.19.6 记"为什么没做"</h4>
 <h4>11.19.6 记"为什么没做"</h4>
 <p>现在的记忆全是"做了什么"。更有价值的是<strong>否定性决策</strong>：</p>
 <ul>

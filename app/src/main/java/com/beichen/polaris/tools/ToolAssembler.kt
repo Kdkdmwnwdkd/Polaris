@@ -263,6 +263,8 @@ object ToolAssembler {
         register(DeadlineTool())
         // §11.19.5 时间资源第三格：动作时间窗——「10 秒后再点」由模型设窗，窗外写动作被拦
         register(ActionWindowTool())
+        // §11.19.3 第二格：意图回声——动手前把「我要做的是…」摊在过程流里
+        register(EchoIntentTool())
         // 应用操控（Phase 1 补口）：列出/启动/停止任意已安装应用——「叫它打开快手就能打开」。
         // app_launch 走 Intent（零权限）；app_stop 接**真实 shell 通道**（会话池适配，见下），
         // 通道不可用（池无可用后端）时仍走「诚实降级为需用户手动停止」，绝不静默假装成功。

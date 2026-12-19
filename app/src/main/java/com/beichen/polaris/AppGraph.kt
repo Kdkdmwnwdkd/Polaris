@@ -28,6 +28,7 @@ import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.CompletionNotifier
 import com.beichen.polaris.core.CrashLogger
 import com.beichen.polaris.core.agent.ActionWindow
+import com.beichen.polaris.core.agent.IntentLedger
 import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
@@ -315,6 +316,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "本回合动作时间窗 ↔ 窗外写动作拦截",
                 reset = { ActionWindow.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "IntentLedger",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "本回合意图句 ↔ 动手前摊开；账本跨回合留",
+                reset = { IntentLedger.reset() }
             )
         )
 

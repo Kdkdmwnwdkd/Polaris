@@ -130,6 +130,8 @@ object IntentEcho {
                 else -> if (target.isNotEmpty()) "界面动作【$target】" else "界面语义动作"
             }
         }
+        // §11.19.3 第二格：目标句本身也是一步——摘要就是它摊开的那句话。
+        "echo_intent" -> a.str("text")?.takeIf { it.isNotBlank() }?.oneLine(48)?.let { "要做：$it" } ?: "先说要做什么"
         "ui_batch" -> "按顺序执行一批界面操作"
         "ui_screenshot" -> "截屏"
         "ocr_image" -> "识别图片里的文字"

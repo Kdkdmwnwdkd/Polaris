@@ -168,7 +168,7 @@ fun main() {
 
     check("W-07 loop 回合入口清窗（与交期同批），下一轮不带旧窗") {
         val loop = read("core/src/main/java/com/beichen/polaris/core/agent/RealAgentLoop.kt")
-        assertTrue("runTurn 入口没清动作窗", "TaskDeadline.reset(); ActionWindow.reset()\n" in loop)
+        assertTrue("runTurn 入口没清动作窗", "TaskDeadline.reset(); ActionWindow.reset(); IntentLedger.reset()\n" in loop)
         val playAt = loop.indexOf("ActivePlaybook.reset()")
         val awAt = loop.indexOf("ActionWindow.reset()")
         assertTrue("清窗要排在回合入口 ActivePlaybook.reset 之后", playAt in 0 until awAt)

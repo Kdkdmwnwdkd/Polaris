@@ -120,8 +120,10 @@ TRIM_TO_GROUPS = 1         # KernelExposure.TRIM_TO_GROUPS
 # 代价：满载每轮多 ~210 token——它同时省掉了「模型猜用户还剩多少时间」猜错重来的整轮。
 # 2026-12-19：新增 set_action_window（§11.19.5 动作时间窗）进 workflow 组（1184 token < agent 1311），
 # 满载组合回到 file+ui+workflow（按字符数取最重，workflow 2668 字 > agent 2424 字），实测 3777 ≤ 3950，预算不变。
+# 2026-12-19：新增 echo_intent（§11.19.3 意图回声第二格：动手前一句目标复述）进 agent 组，agent 2751 字
+# 超过 workflow 2668 字 → 第二重回 agent（file+ui+agent），实测 4076；显式抬到 4100（代价：满载每轮多 ~299 token）。
 DEFAULT_TOKENS_BUDGET = 525
-PEAK_TOKENS_BUDGET = 3950
+PEAK_TOKENS_BUDGET = 4100
 
 
 def group_of(name: str) -> str:

@@ -64,6 +64,7 @@ object LocalAgentPrompt {
         "ui_click" to "click a widget by its text or id",
         "ui_act" to "do one semantic UI act: select / fill / commit by visible text",
         "spawn_agents" to "run sub-tasks in parallel",
+        "echo_intent" to "before acting, say in one sentence what you are about to do",
     )
 
     /** 单条工具行的长度上限（防止某个工具的描述把预算吃光，也防止截断切在半句话上）。 */

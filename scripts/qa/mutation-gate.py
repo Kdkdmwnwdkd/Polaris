@@ -1129,6 +1129,17 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.ActionWindowTest"],
     },
+    # 意图回声第二格：意图账本（§11.19.3，2026-12-19）。纯规则 IntentLedger（零依赖）可直编进 JUnit。
+    # 组的坏法全是「把动手前那一句悄悄做歪」：不压空白、空句也收、截断不留省略号、
+    # 同回合不覆盖、改口不落盘、改口说成第一条、reset 清账本/不清指针、账本上限失效、
+    # clear 不复位、current 返回最老、新条目后不记当前。
+    "intentledger": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/IntentLedgerTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.IntentLedgerTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -6460,6 +6471,141 @@ MUTATIONS = [
         "old": '                code = "action_window_too_early",',
         "new": '                code = "action_window_expired",',
         "expect": ["窗外拦截回执写清还差多久、已过多久，窗内放行"],
+    },
+    {
+        # 不压空白：带换行/多空格的目标句照原样进过程流，一行变一堵墙。
+        "id": "IL1 不压成一行",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        val one = raw.trim().replace(Regex("[\\s\\u3000]+"), " ")',
+        "new": r'        val one = raw.trim()',
+        "expect": ["记一句"],
+    },
+    {
+        # 空句也收：空白句进账本，用户看到「要做：」后面什么都没有。
+        "id": "IL2 空句也收",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        if (one.isEmpty()) return null',
+        "new": r'        if (one.isEmpty()) return one',
+        "expect": ["空句不收"],
+    },
+    {
+        # 超长不截：整段话贴进过程流。
+        "id": "IL3 超长不截",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        return if (one.length <= MAX_CHARS) one else one.take(MAX_CHARS - 1) + "…"',
+        "new": r'        return if (one.length <= MAX_CHARS) one else one',
+        "expect": ["超长截到 120 字"],
+    },
+    {
+        # 截断不留省略号：120 字满格看不出是被截过的。
+        "id": "IL4 截断不留省略号",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        return if (one.length <= MAX_CHARS) one else one.take(MAX_CHARS - 1) + "…"',
+        "new": r'        return if (one.length <= MAX_CHARS) one else one.take(MAX_CHARS - 1)',
+        "expect": ["超长截到 120 字"],
+    },
+    {
+        # 序号不递增：每条都记成同一个 seq，条目先后认不出（改口会命中错条）。
+        "id": "IL5 序号不递增",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        val e = Entry(nextSeq++, text, nowMonoMs)',
+        "new": r'        val e = Entry(nextSeq, text, nowMonoMs)',
+        "expect": ["reset 后再记是新条目", "账本上限 30"],
+    },
+    {
+        # 同回合不覆盖：改口一次账本多一条，同一件事记成两句。
+        "id": "IL6 同回合改口堆成新条目",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        if (currentSeq >= 0) {',
+        "new": r'        if (currentSeq < 0) {',
+        "expect": ["同回合改口", "同一回合重复记不虚增"],
+    },
+    {
+        # 改口不落盘：回执说改口了，账本里还是旧那句。
+        "id": "IL7 改口不落盘",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'                entries[i] = e',
+        "new": r'                // entries[i] = e',
+        "expect": ["同回合改口"],
+    },
+    {
+        # 改口说成第一条：同一回合再喊一次「这是我第一次说」。
+        "id": "IL8 改口冒充第一条",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'                return Outcome.Echoed(e, firstInTurn = false)',
+        "new": r'                return Outcome.Echoed(e, firstInTurn = true)',
+        "expect": ["同回合改口"],
+    },
+    {
+        # reset 顺手清账本：下一回合账本空了，「意图账本」还没攒就没了。
+        "id": "IL9 回合清场清掉了账本",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": "    fun reset() {\n        synchronized(this) { currentSeq = -1 }\n    }",
+        "new": "    fun reset() {\n        synchronized(this) { entries.clear(); currentSeq = -1 }\n    }",
+        "expect": ["reset 只清本回合指针"],
+    },
+    {
+        # reset 不清指针：下一回合没摊开也报「本回合已有意图」。
+        "id": "IL10 回合入口不清指针",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        synchronized(this) { currentSeq = -1 }',
+        "new": r'        synchronized(this) { /* no-op */ }',
+        "expect": ["reset 只清本回合指针"],
+    },
+    {
+        # 账本上限失效：账本无限长。
+        "id": "IL11 账本上限失效",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        while (entries.size > MAX_ENTRIES) entries.removeAt(0)',
+        "new": r'        while (entries.size > MAX_ENTRIES + 100) entries.removeAt(0)',
+        "expect": ["账本上限 30"],
+    },
+    {
+        # 丢错端：丢最新的、留最老的，账本记的全是旧事。
+        "id": "IL12 上限丢错端",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'        while (entries.size > MAX_ENTRIES) entries.removeAt(0)',
+        "new": r'        while (entries.size > MAX_ENTRIES) entries.removeAt(entries.lastIndex)',
+        "expect": ["账本上限 30"],
+    },
+    {
+        # clear 不复位 seq：清空后新条目序号接旧账，看着像没清干净。
+        "id": "IL13 clear 不复位序号",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": "    fun clear() {\n        entries.clear()\n        currentSeq = -1\n        nextSeq = 1\n    }",
+        "new": "    fun clear() {\n        entries.clear()\n        currentSeq = -1\n    }",
+        "expect": ["clear 整本清空"],
+    },
+    {
+        # current 返回最老那条：清场后还把上一回合的句子当成当前意图。
+        "id": "IL14 current 返回最老一条",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": r'    fun current(): String? = entries.firstOrNull { it.seq == currentSeq }?.text',
+        "new": r'    fun current(): String? = entries.firstOrNull()?.text',
+        "expect": ["reset 只清本回合指针", "reset 后再记是新条目"],
+    },
+    {
+        # 新条目后不记当前：刚摊开完 current 仍是 null。
+        "id": "IL15 新条目后不记当前",
+        "group": "intentledger",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IntentLedger.kt",
+        "old": "        entries.add(e)\n        currentSeq = e.seq\n",
+        "new": "        entries.add(e)\n",
+        "expect": ["第一次记下"],
     },
 ]
 
