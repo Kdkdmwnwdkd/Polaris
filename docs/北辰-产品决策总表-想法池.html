@@ -556,6 +556,62 @@ harness 基线 217 → 218。</p>
 <p>判据：8 条 <code>WorkflowOnceTest</code> + harness <code>run-resume-later-verification.sh</code> 15 条（7 行为 + 1 目录 + 7 读源码）+<br />
 变异组 <code>resumelater</code> TMR1–TMR11 全捕获；单测 1715 → 1723（135 → 136 文件）、harness 基线 222 → 223、<br />
 文本断言 2024 未增、工具面 62 → 63（满载 3694 ≤ 3700 未变）。</p>
+<p><strong>已做（2026-12-19）：时间资源第二格——「任务交期」落地（面向用户与模型的那一层）。</strong></p>
+<p>第一格解决「到点叫我」；这一格解决「必须在 X 分钟内做完」——用户说「我 10 分钟后出门」，<br />
+模型用 <code>set_deadline</code> 把它落成本回合的交期。与系统单回合止损（<code>turnBudgetMs</code> 30 分钟）<br />
+分开记、取更早者生效，不合并成一个变量（合并后系统止损会替用户说「你说的时间到了」）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>同一回合只缩不延</strong>：<code>TaskDeadline.set</code> 比绝对到点时刻，更晚 → <code>Longer</code> 拒收且原值不动；相等/更早 → 接受</td>
+<td>模型遇到阻力把 10 分钟改成 20 分钟，用户以为还在 10 分钟内</td>
+</tr>
+<tr>
+<td><strong>只管这一回合</strong>：<code>runTurn</code> 入口 <code>reset()</code>（同 <code>ActivePlaybook</code>）</td>
+<td>下一轮说「继续」带着早已过期的交期，第一步就被拦住收尾</td>
+</tr>
+<tr>
+<td><strong>到点软收尾、不硬杀</strong>：步边界判 <code>remainingMs &lt;= 0</code>，用 <code>TurnExit.DeadlineExceeded</code> 与交期文案；先判交期再判系统预算</td>
+<td>合并成 <code>BudgetExceeded</code> 后日志分不清「占太久」与「你说的时间到了」；文案冒充系统预算</td>
+</tr>
+<tr>
+<td><strong>单次调用等待按 <code>capEndsAt(turnEnd)</code> 裁剪</strong>（与交期取更早）</td>
+<td>说好 1 分钟交期，一个 10 分钟写工具照样跑满</td>
+</tr>
+<tr>
+<td><strong>只在最后 60 秒（<code>WARN_MS</code>）提醒模型</strong>：<code>reminder</code> 包成 <code>UserMessage</code> 只进请求视图（不写回 <code>messages</code>）</td>
+<td>离得远也每步念倒计时，模型学会无视；写回 messages 会污染历史与界面</td>
+</tr>
+<tr>
+<td><strong>分钟数夹 1–30</strong>；坏输入不让它变「无限」或「立刻到点」</td>
+<td>0 分钟「马上停」一步都做不完；999 分钟等于没定交期</td>
+</tr>
+<tr>
+<td><strong>过期不能续命</strong>：到点后再设一次只会算出更晚时刻，同样被拒</td>
+<td>过期交期再设一次就复活，步边界永远等不到到点</td>
+</tr>
+<tr>
+<td>剩余时间<strong>向上取整</strong>、到点说「到点了」</td>
+<td>剩 1 毫秒说「0 秒」；到点仍说「还剩 0 分钟」</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>core/agent/TaskDeadline.kt</code>（零 Android、零依赖，进程级单例）+ <code>tools/DeadlineTool.kt</code>（<code>set_deadline</code>，<br />
+agent 组、SAFE、不弹审批卡，工具 63 → 64）+ <code>ToolCatalog</code>/<code>ToolAssembler</code>/<code>AppGraph</code>（登记 + 清场）；<br />
+<code>core/agent/RealAgentLoop.kt</code>（回合清场、步边界交期分支、<code>capEndsAt</code> 裁剪、请求视图提醒；行长仍 1389）；<br />
+<code>core/agent/TurnClock.kt</code>（<code>TurnExit.DeadlineExceeded("deadline_exceeded")</code>，wire 8 → 9）。</p>
+<p>边界：交期只在当前回合有效，不落盘、不进备份/偏好；进程级单例（同 <code>PlanBroker</code>/<code>ActivePlaybook</code>，按「同一时刻只有一条主回合在赶时间」算）；<br />
+界面不加倒计时（每步的剩余数字只给模型，用户看到的是定交期回执与到点收尾）；「动作最早/最晚执行」仍未做；<br />
+<code>resume_later</code> 与 <code>set_deadline</code> 各自独立（到点叫你是「等」，交期是「限时」）。</p>
+<p>判据：10 条 <code>TaskDeadlineTest</code> + harness <code>run-task-deadline-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+<br />
+变异组 <code>taskdeadline</code> TD1–TD12 全捕获；单测 1723 → 1733（136 → 137 文件）、harness 基线 223 → 224、<br />
+文本断言 2024 未增、工具面 63 → 64（满载 3694 → 3904，预算显式抬到 3950）、AppGraph 45 → 46。</p>
 <h4>11.19.6 记"为什么没做"</h4>
 <p>现在的记忆全是"做了什么"。更有价值的是<strong>否定性决策</strong>：</p>
 <ul>

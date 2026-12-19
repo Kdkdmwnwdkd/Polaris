@@ -8,7 +8,7 @@
 #
 # 这门卡三件事：
 #   1. 默认面（云端只开 file）≤ 525 token；
-#   2. 满载（file + 最重的 2 组）≤ 3700 token（2026-12-18：新增 ui_act 前为 3500）；
+#   2. 满载（file + 最重的 2 组）≤ 3950 token（2026-12-18：ui_act 前 3500；2026-12-19：set_deadline 前 3700）；
 #   3. 源码里的每个工具都在能力清单里登记（否则它会落进 misc，组索引查不到）。
 #
 # 数字来自 `scripts/tool-surface-audit.py`：它静态解析真实源码里的 description 与
@@ -27,7 +27,7 @@ bad()  { fail=$((fail+1)); echo "  ❌ $1"; }
 echo "[1/3] 预算门（真实源码口径）"
 out=$(python3 "$AUDIT" --gate 2>&1); rc=$?
 echo "$out" | sed -n '/预算门/,/^$/p' | sed 's/^/    /'
-[ $rc -eq 0 ] && ok "预算门通过（默认面 ≤525 / 满载 ≤3700）" || bad "预算门未通过（exit=$rc）"
+[ $rc -eq 0 ] && ok "预算门通过（默认面 ≤525 / 满载 ≤3950）" || bad "预算门未通过（exit=$rc）"
 
 echo "[2/3] 清单覆盖"
 if grep -q "全部登记（0 个落进 misc）" <<<"$out"; then
@@ -47,5 +47,5 @@ fi
 echo
 echo "工具面预算：$pass 通过 / $fail 失败"
 [ $fail -ne 0 ] && exit 1
-echo "PASS 工具面预算（默认面 ≤525 / 满载 ≤3700 / 清单全覆盖）"
+echo "PASS 工具面预算（默认面 ≤525 / 满载 ≤3950 / 清单全覆盖）"
 exit 0

@@ -115,8 +115,11 @@ TRIM_TO_GROUPS = 1         # KernelExposure.TRIM_TO_GROUPS
 # 不够新塞一个工具——想涨必须显式改这里。
 # 2026-12-18：新增 ui_act（§11.19.1 Action IR：select/fill/commit），描述已压到 486 字
 # （其中固定 JSON 开销约一半），满载 3500 → 3659，显式抬到 3700。代价：满载每轮多 ~326 token。
+# 2026-12-19：新增 set_deadline（§11.19.5 任务交期），进 agent 组后 agent 成了第二重的组
+# （file+ui+agent）：描述已压到 339 字（比 ui_act 还短一截），满载 3694 → 3904，抬到 3950。
+# 代价：满载每轮多 ~210 token——它同时省掉了「模型猜用户还剩多少时间」猜错重来的整轮。
 DEFAULT_TOKENS_BUDGET = 525
-PEAK_TOKENS_BUDGET = 3700
+PEAK_TOKENS_BUDGET = 3950
 
 
 def group_of(name: str) -> str:

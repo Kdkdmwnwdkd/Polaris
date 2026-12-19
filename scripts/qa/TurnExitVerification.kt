@@ -57,12 +57,13 @@ fun main() {
         "failed" to TurnExit.Failed,
         "inline_reply" to TurnExit.InlineReply,
         "budget_exceeded" to TurnExit.BudgetExceeded,
+        "deadline_exceeded" to TurnExit.DeadlineExceeded,
         "max_steps" to TurnExit.MaxSteps,
         "stopped" to TurnExit.Stopped,
         "unknown" to TurnExit.Unknown
     )
 
-    check("wire 与历史字面值逐字一致（8 个）") {
+    check("wire 与历史字面值逐字一致（9 个）") {
         assertEquals("枚举值个数", expectedWire.size, TurnExit.values().size)
         expectedWire.forEach { (wire, exit) ->
             assertEquals("${exit.name} 的 wire", wire, exit.wire)
@@ -98,7 +99,7 @@ fun main() {
     check("isCompleted：用满步数 / 超预算 / 被停止，都不算完成") {
         // 这三条是「做到了但没做完」。把它们算成完成，完成率会系统性高估，
         // 而且高估的恰好是最该被看见的那一端。
-        listOf(TurnExit.MaxSteps, TurnExit.BudgetExceeded, TurnExit.Stopped).forEach {
+        listOf(TurnExit.MaxSteps, TurnExit.BudgetExceeded, TurnExit.DeadlineExceeded, TurnExit.Stopped).forEach {
             assertTrue("${it.wire} 不应算完成", !it.isCompleted)
         }
     }

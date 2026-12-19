@@ -148,6 +148,9 @@ internal enum class TurnExit(val wire: String) {
     /** 超出回合总预算，优雅收尾。 */
     BudgetExceeded("budget_exceeded"),
 
+    /** 用户定的交期到点（§11.19.5）——与系统预算分开记：一个是「占太久」，一个是「你说的时间到了」。 */
+    DeadlineExceeded("deadline_exceeded"),
+
     /** 用满步数上限——**没做完**，不是完成。 */
     MaxSteps("max_steps"),
 

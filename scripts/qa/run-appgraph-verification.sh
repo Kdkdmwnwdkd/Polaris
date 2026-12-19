@@ -108,7 +108,9 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 # 「上次成功时间」若有两个实例各持一份，界面与写入方各说各话。
 # 2026-12-18：44 → 45。新增 RelayBroker（「人机接力」单例）——only 挂起/交回/取消；
 # 与 AskUserBroker / PlanBroker 同一条：两个实例时卡片与结果各说各话。
-check("A1 清单条数为 45", len(entries) == 45, f"实际 {len(entries)}")
+# 2026-12-19：45 → 46。新增 TaskDeadline（任务交期单例）——一步收尾/裁剪/提醒都读它，
+# 与 ActivePlaybook 同构：回合入口不清就会带着上一回合的过期交期进下一轮。
+check("A1 清单条数为 46", len(entries) == 46, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

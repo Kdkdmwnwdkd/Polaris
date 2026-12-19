@@ -1109,6 +1109,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.workflow.WorkflowOnceTest"],
     },
+    # 时间资源第二格：任务交期（§11.19.5，2026-12-19）。纯规则 TaskDeadline（零依赖）可直编进 JUnit。
+    # 组的坏法全是「把用户说的时间悄悄做反」：夹不住分钟、能往后延、到点能续命、上限取成更晚的、
+    # 剩余时间向下取整、提醒窗口不限、收尾文案冒充系统预算。
+    "taskdeadline": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/TaskDeadlineTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.TaskDeadlineTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -6206,6 +6216,114 @@ MUTATIONS = [
         "old": '        return if (m >= 60 && m % 60 == 0) "${m / 60} 小时" else "$m 分钟"',
         "new": '        return if (m >= 60) "${m / 60} 小时" else "$m 分钟"',
         "expect": ["定时继续：整小时用小时说"],
+    },
+    {
+        # 分钟数下限失效：0 分钟（= 马上停）会被原样接受，模型一步都做不完。
+        "id": "TD1 分钟数下限失效",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "    fun clampMinutes(raw: Int): Int = raw.coerceIn(MIN_MINUTES, MAX_MINUTES)",
+        "new": "    fun clampMinutes(raw: Int): Int = raw.coerceIn(0, MAX_MINUTES)",
+        "expect": ["设交期：分钟数夹到 1–30"],
+    },
+    {
+        # 分钟数上限失效：999 分钟照单全收，等于没有交期。
+        "id": "TD2 分钟数上限失效",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "    fun clampMinutes(raw: Int): Int = raw.coerceIn(MIN_MINUTES, MAX_MINUTES)",
+        "new": "    fun clampMinutes(raw: Int): Int = raw.coerceIn(MIN_MINUTES, Int.MAX_VALUE)",
+        "expect": ["设交期：分钟数夹到 1–30"],
+    },
+    {
+        # 同一时刻被当成延期：t=1 分钟再要 9 分钟（正好同一时刻）会被拒——用户只敢越改越早。
+        "id": "TD3 同一时刻被判成延期",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "            endsAt > cur.endsAtMono -> Outcome.Longer(cur.minutes, cur.endsAtMono)",
+        "new": "            endsAt >= cur.endsAtMono -> Outcome.Longer(cur.minutes, cur.endsAtMono)",
+        "expect": ["缩到同一时刻算缩短；先夹紧分钟数再判"],
+    },
+    {
+        # 到点还能续命：过期的交期再设一次就复活——步边界永远等不到「到点」。
+        "id": "TD4 到点还能续命",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "            endsAt > cur.endsAtMono -> Outcome.Longer(cur.minutes, cur.endsAtMono)",
+        "new": "            endsAt > cur.endsAtMono && nowMonoMs < cur.endsAtMono -> Outcome.Longer(cur.minutes, cur.endsAtMono)",
+        "expect": ["到点后不能靠再设一次续命"],
+    },
+    {
+        # 缩短不落盘：返回 Shortened 却仍是旧值，回执说「已缩短」而实际到点没变。
+        "id": "TD5 缩短不落盘",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "                active = Active(minutes, endsAt)\n                Outcome.Shortened(cur.minutes, minutes, endsAt)",
+        "new": "                active = cur\n                Outcome.Shortened(cur.minutes, minutes, endsAt)",
+        "expect": ["缩到同一时刻算缩短；先夹紧分钟数再判"],
+    },
+    {
+        # reset 不清空：下一轮「继续」第一步就被上一轮过期的交期拦住收尾。
+        "id": "TD6 回合结束不清交期",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "    fun reset() {\n        active = null\n    }",
+        "new": "    fun reset() {\n        Unit\n    }",
+        "expect": ["reset 后不带旧交期进下一回合"],
+    },
+    {
+        # 上限取成更晚者：交期被系统 30 分钟盖过（用户说 10 分钟，实际 30 分钟才停）。
+        "id": "TD7 上限取成更晚的",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "        return minOf(turnEndsAtMonoMs, a.endsAtMono)",
+        "new": "        return maxOf(turnEndsAtMonoMs, a.endsAtMono)",
+        "expect": ["capEndsAt 取系统截止与交期更早者"],
+    },
+    {
+        # 剩余时间向下取整：剩 1 毫秒说「0 秒」，看着像已经到点。
+        "id": "TD8 剩余时间向下取整",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "        val sec = (remainingMs + 999L) / 1000L",
+        "new": "        val sec = remainingMs / 1000L",
+        "expect": ["describeRemaining 向上取整到秒，到点说「到点了」"],
+    },
+    {
+        # 到点不说「到点了」：0 秒在界面上像倒计时还没走完。
+        "id": "TD9 到点不说「到点了」",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": '        if (remainingMs <= 0L) return "到点了"',
+        "new": '        if (remainingMs <= 0L) return "0 秒"',
+        "expect": ["describeRemaining 向上取整到秒，到点说「到点了」"],
+    },
+    {
+        # 提醒窗口不限：离得还远也每步念倒计时，模型学会无视它，真剩 60 秒时没人看。
+        "id": "TD10 提醒不限最后 60 秒",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "        if (r <= 0L || r > WARN_MS) return null",
+        "new": "        if (r <= 0L) return null",
+        "expect": ["reminder 只在最后 60 秒出现，并且叫模型别再开新步骤"],
+    },
+    {
+        # 到点后还提醒：步边界已要收尾，请求里还挂着「还剩 0 秒」的提醒。
+        "id": "TD11 到点后还提醒",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": "        if (r <= 0L || r > WARN_MS) return null",
+        "new": "        if (r > WARN_MS) return null",
+        "expect": ["reminder 只在最后 60 秒出现，并且叫模型别再开新步骤"],
+    },
+    {
+        # 收尾文案冒充系统预算：用户没说过 30 分钟，却被告知「连续运行 30 分钟」。
+        "id": "TD12 收尾文案冒充系统预算",
+        "group": "taskdeadline",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/TaskDeadline.kt",
+        "old": '        "⏱ 到你说的时间了（交期 $minutes 分钟），先停在这里。\\n" +',
+        "new": '        "⏱ 本次任务已连续运行 30 分钟，先停在这里。\\n" +',
+        "expect": ["stopMessage 写清是交期到点、按「继续」做剩下的"],
     },
 ]
 

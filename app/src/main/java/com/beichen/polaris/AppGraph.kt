@@ -31,6 +31,7 @@ import com.beichen.polaris.core.agent.ActivePlaybook
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.agent.RelayBroker
+import com.beichen.polaris.core.agent.TaskDeadline
 import com.beichen.polaris.core.build.BuildEngine
 import com.beichen.polaris.core.llm.local.AndroidDeviceProbe
 import com.beichen.polaris.core.llm.local.LlamaJni
@@ -297,6 +298,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "已批准的计划 ↔ 执行期的出界动作守门",
                 reset = { ActivePlaybook.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "TaskDeadline",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "本回合交期 ↔ 步边界收尾 / 单次调用裁剪 / 交期提醒",
+                reset = { TaskDeadline.reset() }
             )
         )
 

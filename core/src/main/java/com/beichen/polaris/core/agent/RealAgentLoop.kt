@@ -350,14 +350,11 @@ class RealAgentLoop(
         images: List<String> = emptyList(),
         priorMessages: List<ChatMessage> = emptyList()
     ): List<ChatMessage> {
-        // §11.21.1：一次请求 = 一份授权。旧回合批的计划不该在新回合继续当闸门。
+        // §11.21.1：一次请求 = 一份授权。旧回合批的计划不该在新回合继续当闸门；交期同样只管这一回合。
         ActivePlaybook.reset()
-        // R5：turnId **无条件**生成。
-        //
-        // 改造前 turnId 只在有日志时生成（`journal.begin(newTurnId())`），没日志的
-        // 链路（harness、子代理）就没有回合号——而 R5 的排障价值恰恰依赖「跨回合
-        // 可对照」：多个回合交错时，没有回合号的时间线等于没有时间线。
-        // 所以这里先造号，再按有无日志分别使用。
+        TaskDeadline.reset()
+        // R5：turnId **无条件**生成。改造前只在有日志时生成，没日志的链路（harness、子代理）就没有回合号——
+        // 而 R5 的排障价值恰恰依赖「跨回合可对照」。所以这里先造号，再按有无日志分别使用。
         val turnId = newTurnId()
         val clock = TurnClock(turnId, scope, observer)
         // R5：回合结束状态。由 [TurnEndStatus] 承载、各出口设置，finally 统一发事件——
@@ -432,11 +429,9 @@ class RealAgentLoop(
         // §11.19.2 ① 路口预警：这一回合的任务类与回合令牌（同回合重试不重复计「一个回合」）。
         val roadTurn = java.util.UUID.randomUUID().toString(); val roadTask = road?.let { Road.taskOf(userInput, priorMessages.filterIsInstance<UserMessage>().map { m -> m.content }) }.orEmpty()
         seams.toolGuards.forEach { it.onTurnStart() } // 有状态守卫的回合账本（见 ToolGuard.onTurnStart）
-        // 内核暴露（core/KernelExposure）：按能力档位选工具面——W-102 起云端与端侧都只默认
-        // 激活 file 组（+ 常驻 misc），其余靠 `__use_tools` 开。开过的组由元工具就地写回
-        // 集合，因此工具面在循环内**每轮重算**（见下方 repeat 块首）。W-102：优先用外部
-        // 持有的**粘性**集合——同一会话里第二次「帮我截图」不该再开一遍 ui 组（开一次 =
-        // 一次完整往返 + 一次前缀失效）。未注入时退回每回合新建，行为与改造前逐字节一致。
+        // 内核暴露（core/KernelExposure）：按能力档位选工具面——W-102 起只默认激活 file 组（+ 常驻 misc），其余靠 `__use_tools` 开，
+        // 开过的组由元工具就地写回集合，因此工具面在循环内**每轮重算**。W-102：优先用外部持有的**粘性**集合（同会话第二次「帮我截图」不再开 ui 组）；
+        // 未注入时退回每回合新建，行为与改造前逐字节一致。
         val active = this.activeGroups ?: linkedSetOf()
         val exposure0 = currentExposure(active)
         logExposure(exposure0)
@@ -488,10 +483,18 @@ class RealAgentLoop(
             currentAgentScope()?.currentStep?.set(step)
             // T05：每轮开始复查取消——UI 点「停止」后 ≤1 轮内退出
             currentCoroutineContext().ensureActive()
-            // R2 第三层：回合总预算软截止。只在**步边界**判，不在工具执行中途打断——
-            // 中途硬杀会把「工具可能已生效」的状态留给用户，比多跑一步更糟。
-            // 单步过长由第二层（工具级预算）负责，两层各管各的时间尺度。
-            val elapsed = Monotonic.nowMs() - loopStart
+            // R2 第三层：回合总预算软截止，只在**步边界**判（中途硬杀会把「工具可能已生效」的状态留给用户）；单步长由第二层管。
+            val nowMono = Monotonic.nowMs()
+            val elapsed = nowMono - loopStart
+            // §11.19.5 任务交期：到点同样在步边界收尾（不硬杀工具），用交期自己的文案
+            val deadlineLeft = TaskDeadline.remainingMs(nowMono)
+            if (deadlineLeft != null && deadlineLeft <= 0L) {
+                AgentLogger.w("AgentLoop", "任务交期到点（${TaskDeadline.activeMinutes()} 分钟），在第 $step 步前收尾")
+                hooks.beforeStop()
+                status.set(TurnExit.DeadlineExceeded)
+                messages.add(AssistantMessage(TaskDeadline.stopMessage(TaskDeadline.activeMinutes() ?: 0)))
+                return turnResult()
+            }
             if (elapsed > turnBudgetMs) {
                 AgentLogger.w(
                     "AgentLoop",
@@ -515,10 +518,10 @@ class RealAgentLoop(
             // T01 钩子：序列化前（每次 LLM 请求前一次；快照传参，钩子看不到后续变更）
             hooks.beforeSerialization(messages.toList())
             val stepStart = System.currentTimeMillis()
-            // W-10：只把「裁剪后的请求视图」发给 LLM——旧截图剥图、超预算丢最老步；
-            // messages 本身保持完整（UI 工具卡片与落盘历史不受影响）。
+            // W-10：只把「裁剪后的请求视图」发给 LLM（旧截图剥图、超预算丢最老步）；messages 本身保持完整（UI 卡片与落盘历史不受影响）。
             // 视图在重试循环外算一次：同一请求的多次重试必须发完全相同的载荷。
-            val requestMessages = buildRequestMessages(messages, turnInputIndex)
+            val requestMessages = buildRequestMessages(messages, turnInputIndex) +
+                listOfNotNull(TaskDeadline.reminder(Monotonic.nowMs())?.let { UserMessage(it) })
             // R5：请求视图算完（暴露 + 预算 + 截断）→ prompt.plan。
             // 记估算 token 是为了回答「是不是上下文撑爆了」——这类问题在改代码时看不出来，
             // 只有把当次的估算值与可见工具数放在一起看才有意义。
@@ -601,16 +604,13 @@ class RealAgentLoop(
 
             // T01 三段式之执行 + commit：本批工具执行（T03 并发判据在 executor/loop 协作下生效）
             val stepImages = mutableListOf<String>()
-            // 已定案的调用结果暂存。批次被取消时 executeBatch 的**整个返回值丢失**
-            // （addAll 在 try 之后），但已经跑完的调用有确定结局、没有疑问。
-            // 若不带出来，闭合逻辑只看 messages 里有没有配对 ToolResult，就会把这些
-            // 成功的调用当成「未执行」送进 onInterrupt 重判 -> cancelled_unknown，
-            // 于是模型被告知「写操作可能已生效，先向用户确认」——对一次成功的读取，
-            // 这是纯噪音；对一次成功的写入，则会让用户去核对一件已经完成的事。
+            // 已定案的调用结果暂存。批次被取消时 executeBatch 的**整个返回值丢失**（addAll 在 try 之后），但已跑完的调用有确定结局。
+            // 若不带出来，闭合逻辑只看 messages 里有没有配对 ToolResult，会把这些成功调用当成「未执行」送进 onInterrupt 重判为 cancelled_unknown，
+            // 于是模型被告知「写操作可能已生效，先向用户确认」——对成功的写入，会让用户去核对一件已经完成的事。
             val settled = ConcurrentHashMap<String, ToolMessage>()
             val results = try {
                 // A-2：末位参数是回合截止——单个工具的等待不得超过「回合还剩多少」
-                executeBatch(resp.toolCalls, stepImages, turnRegistry, turn, step, clock, settled, loopStart + turnBudgetMs, roadTask, roadTurn)
+                executeBatch(resp.toolCalls, stepImages, turnRegistry, turn, step, clock, settled, TaskDeadline.capEndsAt(loopStart + turnBudgetMs), roadTask, roadTurn)
             } catch (cancel: CancellationException) {
                 // T05 树尾闭合：不信任取消时 execute() 的返回值——工具被 kill 后可能返回假成功。
                 // 在 NonCancellable 内给本 Assistant 里所有**未配对**的 ToolCall 补错误 ToolResult，

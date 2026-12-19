@@ -205,6 +205,9 @@ object ToolCatalog {
         CatalogTool("spawn_agents", "agent", Capability.PRIVILEGED),
         CatalogTool("todo_write", "agent", Capability.PRIVILEGED),
         CatalogTool("todo_read", "agent", Capability.SAFE),
+        // §11.19.5 时间资源第二格：任务交期——把用户说的「10 分钟内」落成本回合的时间边界。
+        // SAFE：不碰设备、不写盘，只收紧自己的回合计时 → 不弹审批卡；看客受角色白名单约束。
+        CatalogTool("set_deadline", "agent", Capability.SAFE),
         // ── github：GitHub 仓库操作（克隆、提交、日志）
         // 只读查询（列仓库/分支），无副作用，同 read_file 不审。
         CatalogTool("github_status", "github", Capability.SAFE),

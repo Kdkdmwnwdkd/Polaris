@@ -259,6 +259,8 @@ object ToolAssembler {
         )
         register(TodoWriteTool(deps.todoStore) { deps.activeConversationId() })
         register(TodoReadTool(deps.todoStore) { deps.activeConversationId() })
+        // §11.19.5 时间资源第二格：任务交期——用户说「10 分钟内」时由模型定交期，到点在步边界收尾
+        register(DeadlineTool())
         // 应用操控（Phase 1 补口）：列出/启动/停止任意已安装应用——「叫它打开快手就能打开」。
         // app_launch 走 Intent（零权限）；app_stop 接**真实 shell 通道**（会话池适配，见下），
         // 通道不可用（池无可用后端）时仍走「诚实降级为需用户手动停止」，绝不静默假装成功。
