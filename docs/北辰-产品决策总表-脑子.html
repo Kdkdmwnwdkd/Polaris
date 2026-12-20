@@ -1652,6 +1652,48 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p><strong>按住暂停键或小球 1 秒可直接停止</strong>，会先画一圈，中途松手就取消。</p>
 </blockquote>
 <p>这是"不可逆操作的标准手势"。单击 = 暂停（可恢复），按住 = 停止（不可恢复）。<strong>同一个键的两个动作，用时间长度区分可逆性。</strong> 我们现在的停止是一个按钮，点一下就停——太快了，也太容易误触。</p>
+<p><strong>已做（2026-12-20）：按住一秒才停止——按住画一圈、松手取消、短按只提示不动作。</strong></p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>阈值整整 1 秒</strong>（<code>HOLD_MS=1000</code>），<code>completed</code> 差 1 毫秒不算</td>
+<td>轻轻一碰任务就没了；或按满一秒还要再等</td>
+</tr>
+<tr>
+<td><strong>进度只在 0..1</strong>：负耗时归零、到点封顶 1；画圈弧度 <code>sweepDegrees</code> 与判定同源（半秒半圈、到点整圈）</td>
+<td>圈画完了还转；圈没满就停</td>
+</tr>
+<tr>
+<td><strong>按住用 <code>detectTapGestures(onPress=…)</code> + <code>tryAwaitRelease()</code></strong>，每 16ms 推进；松手取消计时并清进度</td>
+<td>松手了计时还在跑，手离开后自己停</td>
+</tr>
+<tr>
+<td><strong>只有满 1 秒才调停止回调</strong>（<code>currentOnClick()</code> 一处）；触发后松手不再提示</td>
+<td>未按满就停；或停完还弹一句「松手取消」</td>
+</tr>
+<tr>
+<td><strong>短按松手只 Toast「按住 1 秒才会停止（松手取消）」</strong>，不做任何动作</td>
+<td>点击被做成「暂停」但运行时没有暂停语义；或点了毫无反应像坏了</td>
+</tr>
+<tr>
+<td><strong><code>rememberUpdatedState(onClick)</code> + <code>pointerInput(Unit)</code></strong></td>
+<td>流式回答每帧重组把按住手势打断</td>
+</tr>
+<tr>
+<td><strong>组件拆出 <code>HoldStopButton.kt</code></strong>（<code>ChatStopButton</code> 仍叫原名），<code>ChatScreen</code> 只留调用</td>
+<td>在 2751 行上限里继续胀；两份停止键各改各的</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：运行时没有「可恢复的暂停」语义（<code>stop</code> 会取消整个回合并唤醒挂起卡片），所以<strong>单击不映射成暂停</strong>——只提示、不动作；按住满一秒才调原来的停止回调。手势只对停止键生效，不加工具、不落盘、不设新单例。</p>
+<p>写点：<code>core/agent/HoldStop.kt</code>（新，零 Android、零依赖、零 import：<code>HOLD_MS</code> / <code>RING_DEGREES</code> / <code>progress</code> / <code>sweepDegrees</code> / <code>completed</code> / <code>hint</code>）；<code>ui/HoldStopButton.kt</code>（新：按住计时 + Canvas 两条弧（轨道 + 进度）+ 松手 Toast）；<code>ChatScreen.kt</code> 删除旧内联停止按钮与 <code>Icons.Filled.Stop</code>（2719 → 2680 行）。</p>
+<p>判据：4 条 <code>HoldStopTest</code> + harness <code>run-hold-stop-verification.sh</code> 10 条（3 行为 + 7 读源码钉接线）+ 变异组 <code>holdstop</code> HS1–HS8 全捕获；单测 1812 → 1816（144 → 145 文件）、harness 基线 230 → 231、文本断言 2024 未增、工具面 66 未变。</p>
 <p><strong>（3）进度直接进系统灵动岛。</strong></p>
 <p>小米超级岛、ColorOS 流体云、荣耀 MagicOS，三家都吃。这比自己画悬浮窗省事，而且<strong>系统级的位置最不容易被忽略</strong>。</p>
 <p><strong>（4）连续 3 分钟没有新操作，任务自动结束。</strong></p>

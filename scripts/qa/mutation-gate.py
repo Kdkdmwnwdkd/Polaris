@@ -1197,6 +1197,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.ApprovalInboxTest"],
     },
+    # §11.17.4 (2) 按住一秒才停止（2026-12-20）：HoldStop 纯规则（零 Android、零依赖、零 import）。
+    # 坏法都是「不报错、只是把防误触做歪」：阈值不是整一秒 / 差 1 毫秒就放行 /
+    # 进度上半段翻倍或封顶失效 / 画圈角度与判定分家 / 短按提示不写按住与松手。
+    "holdstop": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/HoldStopTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.HoldStopTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -7523,6 +7533,79 @@ MUTATIONS = [
         "new": "            items.clear()\n            nextId = 1L",
         "expect": ["reset 清空"],
     },
+    {
+        # 阈值改成 1.5 秒：用户按满一秒以为该停了，其实还没到。
+        "id": "HS1 按住阈值改成 1.5 秒",
+        "group": "holdstop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+        "old": r'    const val HOLD_MS: Long = 1000L',
+        "new": r'    const val HOLD_MS: Long = 1500L',
+        "expect": ["按住满一秒才触发"],
+    },
+    {
+        # 到点边界丢等号：正好按满 1 秒反而不停。
+        "id": "HS2 完成判定改成严格大于",
+        "group": "holdstop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+        "old": r'    fun completed(elapsedMs: Long): Boolean = elapsedMs >= HOLD_MS',
+        "new": r'    fun completed(elapsedMs: Long): Boolean = elapsedMs > HOLD_MS',
+        "expect": ["按住满一秒才触发"],
+    },
+    {
+        # 到点边界多 1 毫秒：按满 1 秒还要再等 1 毫秒才停。
+        "id": "HS3 完成判定多 1 毫秒",
+        "group": "holdstop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+        "old": r'    fun completed(elapsedMs: Long): Boolean = elapsedMs >= HOLD_MS',
+        "new": r'    fun completed(elapsedMs: Long): Boolean = elapsedMs >= HOLD_MS + 1L',
+        "expect": ["按住满一秒才触发"],
+    },
+    {
+        # 进度分母砍半：按半秒就画满一整圈、判成到点。
+        "id": "HS4 进度分母砍半",
+        "group": "holdstop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+        "old": r'        (elapsedMs.coerceAtLeast(0L).toFloat() / HOLD_MS).coerceIn(0f, 1f)',
+        "new": r'        (elapsedMs.coerceAtLeast(0L).toFloat() / (HOLD_MS / 2L)).coerceIn(0f, 1f)',
+        "expect": ["进度只在 0 到 1 之间", "画圈与判定同源"],
+    },
+    {
+        # 进度不封顶：按住超过 1 秒圈还在转、进度大于 1。
+        "id": "HS5 进度不封顶",
+        "group": "holdstop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+        "old": r'        (elapsedMs.coerceAtLeast(0L).toFloat() / HOLD_MS).coerceIn(0f, 1f)',
+        "new": r'        (elapsedMs.coerceAtLeast(0L).toFloat() / HOLD_MS).coerceIn(0f, 2f)',
+        "expect": ["进度只在 0 到 1 之间", "画圈与判定同源"],
+    },
+    {
+        # 一整圈只算半圈：按满一秒圈才画到 180 度，用户以为还没到。
+        "id": "HS6 一整圈改成半圈",
+        "group": "holdstop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+        "old": r'    const val RING_DEGREES: Float = 360f',
+        "new": r'    const val RING_DEGREES: Float = 180f',
+        "expect": ["画圈与判定同源"],
+    },
+    {
+        # 画圈角度与判定分家：进度走 1 秒，弧度按半秒算——圈满了一半就停。
+        "id": "HS7 画圈弧度与判定分家",
+        "group": "holdstop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+        "old": r'    fun sweepDegrees(elapsedMs: Long): Float = RING_DEGREES * progress(elapsedMs)',
+        "new": r'    fun sweepDegrees(elapsedMs: Long): Float = RING_DEGREES * progress(elapsedMs / 2L)',
+        "expect": ["画圈与判定同源"],
+    },
+    {
+        # 短按提示只说「点一下停止」：用户不知道要按住、一松手就取消。
+        "id": "HS8 短按提示改成点一下",
+        "group": "holdstop",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/HoldStop.kt",
+        "old": r'    fun hint(): String = "按住 1 秒才会停止（松手取消）"',
+        "new": r'    fun hint(): String = "点一下即可停止"',
+        "expect": ["短按提示写清按住一秒与松手取消"],
+    },
+
 ]
 
 

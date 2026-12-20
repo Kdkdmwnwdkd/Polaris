@@ -896,4 +896,10 @@
 #   6 条读源码钉接线（零 Android·不落盘·有 reset / ApprovalTurn 只在超时分支记 /
 #   ChatViewModel 两处记账带摘要与对话 / 路由与设置入口 / 待办页两动作与草稿·在跑保护 /
 #   AppGraph 登记）。
-230
+# 2026-12-20：230 → 231（新增 run-hold-stop-verification.sh，§11.17.4 (2) 按住一秒才停止）。
+#   10 条：3 条行为（阈值整 1 秒·差 1ms 不算 / 进度 0..1 封顶与画圈 0..360 / 短按提示说清按住与松手）+
+#   7 条读源码钉接线（detectTapGestures + tryAwaitRelease 松手取消计时 / 只在 completed 分支调一次
+#   停止回调·不再 clickable / Canvas 画两条弧走 sweepDegrees / 未按满只 Toast 不动作 /
+#   rememberUpdatedState + pointerInput(Unit) 防重组打断 / ChatScreen 改用组件·旧内联已删 /
+#   零 Android 零依赖零 import、不落盘、不加工具）。
+231
