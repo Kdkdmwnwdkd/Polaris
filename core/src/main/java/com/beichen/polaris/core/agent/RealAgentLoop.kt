@@ -1155,7 +1155,7 @@ class RealAgentLoop(
             consent,
             hooks,
             // W-11：结果上限与上下文预算对齐——本地 2k 预算下 24k 字符的一条结果就撑爆 n_ctx
-            maxResultChars = ContextBudget.toolResultLimitChars(llmProvider().providerId, contextBudgetTokens),
+            maxResultChars = ContextBudget.toolResultLimitChars(llmProvider().providerId, contextBudgetTokens, Runtime.getRuntime().maxMemory()),
             // R1：把「越过执行边界」的记账点交给执行器——放在审批之后，见 beforeEffect 注释
             beforeEffect = { call -> turn?.toolDispatched(step, call.id) ?: true },
             // fullRegistry：区分「工具不存在」与「存在但分组未启用」；foreground*：坑图位置键（§11.21.2）
@@ -1281,7 +1281,7 @@ class RealAgentLoop(
         // R10：云端按窗口收敛。R11：用 providerId——id 是协议名，28 家都叫 "openai"，查窗口恒得 0
         val pid = llmProvider().providerId
         val budget = ContextBudget.budgetForProvider(
-            pid, contextBudgetTokens, com.beichen.polaris.core.llm.ProviderCatalog.contextWindowOf(pid)
+            pid, contextBudgetTokens, com.beichen.polaris.core.llm.ProviderCatalog.contextWindowOf(pid), Runtime.getRuntime().maxMemory()
         )
         val view = RequestViewBuilder.build(
             messages = messages,

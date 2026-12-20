@@ -856,6 +856,7 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/ContextBudget.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/RequestView.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/RequestViewTest.kt",
         ],
@@ -1171,6 +1172,18 @@ GROUPS = {
             "core/src/test/java/com/beichen/polaris/core/capability/KeepAliveGuideTest.kt",
         ],
         "classes": ["com.beichen.polaris.core.capability.KeepAliveGuideTest"],
+    },
+    # §11.17.6 (2) 长跑内存看门（2026-12-20）：MemoryGuard 零依赖纯规则。
+    # 坏法都是「不报错、只是把保护做歪」：边界差一 / 四舍五入 / 升档不生效 /
+    # 降档一次就放或无确认 / 回升不清次数 / 脏值清档 / 曲线不封顶 / 峰值随旧点丢 /
+    # 自净化不触发 / 告急重复回调 / 告急不拦、偏紧误拦 / 码与文案写错 /
+    # 低内存不收敛、读不到也砍、算成 0 / reset 不清档位。
+    "memoryguard": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/MemoryGuardTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.MemoryGuardTest"],
     },
 }
 
@@ -7109,6 +7122,214 @@ MUTATIONS = [
         "old": '    val text = "${manufacturer.trim().lowercase()} ${brand.trim().lowercase()}"',
         "new": '    val text = "${manufacturer.trim().lowercase()} ${brand.trim()}"',
         "expect": ["厂商识别：brand 兜底且大小写无关"],
+    },
+    # ---------------- §11.17.6 (2) 长跑内存看门（memoryguard 组） ----------------
+    {
+        # 偏紧阈值抬高到 75%：70% 的堆被当成正常。
+        "id": "MG1 偏紧阈值改成 75%",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'    const val TIGHT_PERCENT: Int = 70',
+        "new": r'    const val TIGHT_PERCENT: Int = 75',
+        "expect": ["水位分档"],
+    },
+    {
+        # 告急阈值抬高到 90%：85% 还不拦，等系统来杀。
+        "id": "MG2 告急阈值改成 90%",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'    const val CRITICAL_PERCENT: Int = 85',
+        "new": r'    const val CRITICAL_PERCENT: Int = 90',
+        "expect": ["水位分档"],
+    },
+    {
+        # 边界不含等号：正好 85% 被判偏紧，差一个百分点不拦。
+        "id": "MG3 告急边界不含等号",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        if (usedBytes * 100L >= maxBytes * CRITICAL_PERCENT) return Pressure.CRITICAL',
+        "new": r'        if (usedBytes * 100L > maxBytes * CRITICAL_PERCENT) return Pressure.CRITICAL',
+        "expect": ["水位分档"],
+    },
+    {
+        # 百分比四舍五入：84.6% 被报成 85%（展示与判档混用会误报）。
+        "id": "MG4 百分比四舍五入",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        return ((usedBytes * 100L) / maxBytes).toInt().coerceIn(0, 100)',
+        "new": r'        return ((usedBytes * 100L + maxBytes / 2) / maxBytes).toInt().coerceIn(0, 100)',
+        "expect": ["水位分档"],
+    },
+    {
+        # 升档不立即生效：告急档要等下一次才更新（首次告急不拦）。
+        "id": "MG5 升档不立即生效",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": "        } else {\n            currentPressure = raw\n            lowerStreak = 0\n        }",
+        "new": "        } else {\n            if (raw <= currentPressure) currentPressure = raw\n            lowerStreak = 0\n        }",
+        "expect": ["升档立即生效"],
+    },
+    {
+        # 降档不要确认：一次回落（模拟 GC）就立刻放行，下一步又冲回告急。
+        "id": "MG6 降档一次就放行",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'            if (lowerStreak >= COOL_SAMPLES) {',
+        "new": r'            if (lowerStreak >= 1) {',
+        "expect": ["降档要连续两次确认"],
+    },
+    {
+        # 确认次数差一：要 3 次才降，回落后还一直拦着。
+        "id": "MG7 降档差一次不放行",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'            if (lowerStreak >= COOL_SAMPLES) {',
+        "new": r'            if (lowerStreak > COOL_SAMPLES) {',
+        "expect": ["降档要连续两次确认"],
+    },
+    {
+        # 回升不清确认次数：中间冲回告急后，旧的落次还接着算。
+        "id": "MG8 回升不清确认次数",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": "        } else {\n            currentPressure = raw\n            lowerStreak = 0\n        }",
+        "new": "        } else {\n            currentPressure = raw\n        }",
+        "expect": ["降档期间回升会重置确认次数"],
+    },
+    {
+        # 脏值不挡：读不到的数字按「正常」处理，把告急档清掉还记进采样。
+        "id": "MG9 脏值当成正常清档",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        if (maxBytes <= 0L || usedBytes < 0L) return currentPressure',
+        "new": r'        if (false) return currentPressure',
+        "expect": ["脏值不改档也不记采样"],
+    },
+    {
+        # 曲线不封顶：保护自己成了新的泄漏源。
+        "id": "MG10 曲线环形缓冲不封顶",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        while (history.size > HISTORY_CAP) history.removeFirst()',
+        "new": r'        while (history.size > HISTORY_CAP * 100) history.removeFirst()',
+        "expect": ["曲线环形上限 240"],
+    },
+    {
+        # 峰值每步覆盖：曲线顶掉旧点后峰值跟着变成最后一点。
+        "id": "MG11 峰值随最后一点覆盖",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        if (pct > peakPct) peakPct = pct',
+        "new": r'        peakPct = pct',
+        "expect": ["曲线环形上限 240"],
+    },
+    {
+        # 自净化永不触发：长跑后空闲资源永远不主动卸。
+        "id": "MG12 自净化永不触发",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        if (total % TRIM_EVERY_SAMPLES == 0L) {',
+        "new": r'        if (total % TRIM_EVERY_SAMPLES == -1L) {',
+        "expect": ["每 120 次采样触发一次长跑自净化"],
+    },
+    {
+        # 持续告急每次采样都回调：每步都卸一遍空闲资源。
+        "id": "MG13 持续告急重复回调",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        if (currentPressure == Pressure.CRITICAL && prev != Pressure.CRITICAL) {',
+        "new": r'        if (currentPressure == Pressure.CRITICAL) {',
+        "expect": ["进入告急只回调一次"],
+    },
+    {
+        # 告急时反而不拦：保护形同虚设。
+        "id": "MG14 告急放行",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        if (currentPressure != Pressure.CRITICAL) return null',
+        "new": r'        if (currentPressure == Pressure.CRITICAL) return null',
+        "expect": ["升档立即生效"],
+    },
+    {
+        # 偏紧也拦：没到告急就把工具停掉，噪声。
+        "id": "MG15 偏紧也拦",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        if (currentPressure != Pressure.CRITICAL) return null',
+        "new": r'        if (currentPressure == Pressure.NORMAL) return null',
+        "expect": ["升档立即生效"],
+    },
+    {
+        # 失败码写错：日志/模型按别的 code 认不出来。
+        "id": "MG16 失败码写错",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'            code = "memory_too_low",',
+        "new": r'            code = "memory_low",',
+        "expect": ["升档立即生效"],
+    },
+    {
+        # 提示丢了「不要重试、不要换工具」：模型会换个工具继续把堆打满。
+        "id": "MG17 提示丢掉不要重试",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'            hint = "不要重试、不要换工具：先收尾，把已完成的部分告诉用户，等内存回落再继续。"',
+        "new": r'            hint = "先收尾，把已完成的部分告诉用户，等内存回落再继续。"',
+        "expect": ["升档立即生效"],
+    },
+    {
+        # 回执不带百分比：用户看不到到底多满。
+        "id": "MG18 回执丢掉百分比",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'            message = "内存告急（堆已用 $lastPct%），再调用工具可能被系统直接杀掉进程——这一步没有执行。",',
+        "new": r'            message = "内存告急，再调用工具可能被系统直接杀掉进程——这一步没有执行。",',
+        "expect": ["升档立即生效"],
+    },
+    {
+        # 低内存阈值抬高到 512MB：257MB 的机器也被砍预算。
+        "id": "MG19 低内存阈值改成 512MB",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'    const val LOW_RAM_MAX_HEAP_BYTES: Long = 256L * 1024 * 1024',
+        "new": r'    const val LOW_RAM_MAX_HEAP_BYTES: Long = 512L * 1024 * 1024',
+        "expect": ["低内存机型自动收敛"],
+    },
+    {
+        # 收敛比例改成 1/5：预算砍得太狠。
+        "id": "MG20 收敛比例改成 1/5",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'    const val LOW_RAM_NUM: Int = 3',
+        "new": r'    const val LOW_RAM_NUM: Int = 1',
+        "expect": ["低内存机型自动收敛"],
+    },
+    {
+        # 读不到堆上限（0/负）也算低内存：未知就砍所有人的预算。
+        "id": "MG21 读不到堆上限也砍",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'    fun isLowRam(maxHeapBytes: Long): Boolean = maxHeapBytes in 1..LOW_RAM_MAX_HEAP_BYTES',
+        "new": r'    fun isLowRam(maxHeapBytes: Long): Boolean = maxHeapBytes <= LOW_RAM_MAX_HEAP_BYTES',
+        "expect": ["低内存机型自动收敛"],
+    },
+    {
+        # 极小预算算成 0：预算 0 会让当前步也被裁掉，模型什么都没看到。
+        "id": "MG22 极小预算算成 0",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": r'        return (configuredTokens.toLong() * LOW_RAM_NUM / LOW_RAM_DEN).toInt().coerceAtLeast(1)',
+        "new": r'        return (configuredTokens.toLong() * LOW_RAM_NUM / LOW_RAM_DEN).toInt()',
+        "expect": ["低内存机型自动收敛"],
+    },
+    {
+        # reset 不清档位：上一个用例的告急档漏到下一个。
+        "id": "MG23 reset 不清档位",
+        "group": "memoryguard",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
+        "old": "            history.clear()\n            currentPressure = Pressure.NORMAL\n            lowerStreak = 0",
+        "new": "            history.clear()\n            lowerStreak = 0",
+        "expect": ["summary 说人话"],
     },
 ]
 

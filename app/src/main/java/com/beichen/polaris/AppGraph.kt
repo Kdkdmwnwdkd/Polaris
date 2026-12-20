@@ -30,6 +30,8 @@ import com.beichen.polaris.core.CrashLogger
 import com.beichen.polaris.core.agent.ActionWindow
 import com.beichen.polaris.core.agent.IntentLedger
 import com.beichen.polaris.core.agent.ActivePlaybook
+import com.beichen.polaris.core.agent.MemoryGuard
+import com.beichen.polaris.automation.MemoryWatcher
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.agent.RelayBroker
@@ -333,6 +335,22 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "系统热状态 ↔ 热限速等待 / 过热停档拦截（不随回合清）",
                 reset = { ThermalGuard.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "MemoryGuard",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "堆水位采样曲线 ↔ 告急拦工具调用 / 低内存预算收敛（不随回合清）",
+                reset = { MemoryGuard.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "MemoryWatcher",
+                packageName = "com.beichen.polaris.automation",
+                link = "60 秒内存采样节拍 ↔ 告急/自净化时卸空闲租约（停表并断开回调）",
+                reset = { MemoryWatcher.reset() }
             )
         )
 

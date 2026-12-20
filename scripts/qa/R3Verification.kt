@@ -248,6 +248,80 @@ private fun main2() = runBlocking {
         assertTrue("应已注册释放器（否则回收器会跳过）", snap.releaserRegistered)
         assertTrue("标题应含发行版，实际 ${snap.title}", snap.title.contains("r3-snap"))
     }
+
+    /* ------------------------------------------------------------------ */
+    /* R3-16..20：内存告急/自净化时的「提前空闲卸载」（§11.17.6 (2)）      */
+    /* ------------------------------------------------------------------ */
+
+    check("R3-16 提前卸载不看空闲时长：1 小时阈值没到也立刻卸") {
+        LeaseRegistry.reset()
+        val lease = FakeLease(nextId("t16"))
+        LeaseRegistry.register(lease)
+        LeaseRegistry.registerIdleReleaser(lease.id) { lease.doRelease() }
+        LeaseRegistry.idleTimeoutMs = 60 * 60_000L       // 一小时，远没到点
+        assertTrue("常规检查不应回收（没到空闲）", run {
+            LeaseRegistry.checkOnce()
+            lease.releaseCount == 0
+        })
+        val released = LeaseRegistry.releaseIdleNow()
+        assertTrue("应提前卸掉 1 个，实际 $released", released == 1)
+        assertTrue("释放动作应执行一次，实际 ${lease.releaseCount}", lease.releaseCount == 1)
+        // 再调一次没有新的空闲目标（已卸完的资源不在「未卸」状态里，实现方负责幂等）：
+        // 这里只断言返回值不为负、不抛。
+        assertTrue("重复调用不抛", LeaseRegistry.releaseIdleNow() >= 0)
+    }
+
+    check("R3-17 有人持有的租约绝不提前卸") {
+        LeaseRegistry.reset()
+        val lease = FakeLease(nextId("t17"))
+        LeaseRegistry.register(lease)
+        LeaseRegistry.registerIdleReleaser(lease.id) { lease.doRelease() }
+        LeaseRegistry.idleTimeoutMs = 60 * 60_000L
+        val h = lease.acquire()
+        val released = LeaseRegistry.releaseIdleNow()
+        assertTrue("引用数 > 0 时不应卸，实际 $released", released == 0)
+        assertTrue("释放动作不应执行，实际 ${lease.releaseCount}", lease.releaseCount == 0)
+        h.close()
+        val after = LeaseRegistry.releaseIdleNow()
+        assertTrue("归还后才卸，实际 $after", after == 1 && lease.releaseCount == 1)
+    }
+
+    check("R3-18 不可安全释放的不提前卸") {
+        LeaseRegistry.reset()
+        val lease = FakeLease(nextId("t18"), safeToRelease = false)
+        LeaseRegistry.register(lease)
+        LeaseRegistry.registerIdleReleaser(lease.id) { lease.doRelease() }
+        LeaseRegistry.idleTimeoutMs = 60 * 60_000L
+        val released = LeaseRegistry.releaseIdleNow()
+        assertTrue("在途任务保护：不应卸，实际 $released", released == 0)
+        assertTrue("释放动作不应执行，实际 ${lease.releaseCount}", lease.releaseCount == 0)
+    }
+
+    check("R3-19 用户禁用空闲释放时不偷偷提前卸") {
+        LeaseRegistry.reset()
+        val lease = FakeLease(nextId("t19"))
+        LeaseRegistry.register(lease)
+        LeaseRegistry.registerIdleReleaser(lease.id) { lease.doRelease() }
+        LeaseRegistry.idleTimeoutMs = -1L                 // 用户明确要它常驻
+        val released = LeaseRegistry.releaseIdleNow()
+        assertTrue("禁用时不应卸，实际 $released", released == 0)
+        assertTrue("释放动作不应执行，实际 ${lease.releaseCount}", lease.releaseCount == 0)
+    }
+
+    check("R3-20 单个提前卸载失败不挡其它租约") {
+        LeaseRegistry.reset()
+        val bad = FakeLease(nextId("t20bad"), releaseThrows = true)
+        val good = FakeLease(nextId("t20good"))
+        LeaseRegistry.register(bad)
+        LeaseRegistry.registerIdleReleaser(bad.id) { bad.doRelease() }
+        LeaseRegistry.register(good)
+        LeaseRegistry.registerIdleReleaser(good.id) { good.doRelease() }
+        LeaseRegistry.idleTimeoutMs = 60 * 60_000L
+        val released = LeaseRegistry.releaseIdleNow()
+        assertTrue("失败的不计数，只计成功的 1 个，实际 $released", released == 1)
+        assertTrue("失败的被尝试过", bad.releaseCount == 1)
+        assertTrue("成功的应卸掉", good.releaseCount == 1)
+    }
 }
 
 fun main() {

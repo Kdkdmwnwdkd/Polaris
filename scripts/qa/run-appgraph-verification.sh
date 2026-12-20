@@ -115,7 +115,11 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 # 2026-12-19：47 → 48。新增 IntentLedger（意图账本单例）——echo_intent 写它、回合入口清指针不清账本。
 # 2026-12-20：48 → 49。新增 ThermalGuard（过热保护单例）——app 层 ThermalWatcher 喂热状态、
 #   执行器读它拦调用/补等待；不随回合清场，清场只由 resetAll/测试调。
-check("A1 清单条数为 49", len(entries) == 49, f"实际 {len(entries)}")
+# 2026-12-20：49 → 50。新增 MemoryGuard（长跑内存看门单例）——执行器每步采样读它拦告急，
+#   MemoryWatcher 定时采样/卸空闲租约；不随回合清场，清场只由 resetAll/测试调（reset 保留回调）。
+# 2026-12-20：50 → 51。新增 MemoryWatcher（app 层内存采样节拍与卸载回调，有可变 job 字段）——
+#   不登记则 resetAll 后上一个用例的节拍与回调残留。
+check("A1 清单条数为 51", len(entries) == 51, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

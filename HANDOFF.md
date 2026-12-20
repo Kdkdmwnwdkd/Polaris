@@ -2247,6 +2247,40 @@ harness 基线 226 → 227、文本断言 2024 未增、工具面 66 未变。
 不应立刻发「继续」（日志 `自动续跑未执行：RETRY_BACKOFF`），满 30 秒再开才会续。
 
 
+**2026-12-20 第六十三轮**：§11.17.6 (2) 长跑内存看门——堆水位曲线、告急拦工具调用、低内存自动收敛、告急/长跑提前卸空闲资源。
+
+§11.14 留下的三个问题（截图回收了吗？日志有上限吗？连跑 8 小时堆曲线什么形状？）前两个早补上，这轮补第三个的观测与保护：
+
+| 规则 | 写歪了会怎样 |
+|---|---|
+| 每次工具调用前采一次 + `MemoryWatcher` 60 秒底拍 | 只在调用时采，用户长考/等回复的时段曲线断开 |
+| 三档 70% / 85%，整数交叉相乘精确比较（不用四舍五入后的百分比） | 84.6% 被当成 85% 误报告急；边界差一不拦 |
+| 升档立即生效；降档要连续 2 次低档确认（回升清零） | 一次 GC 后立刻放行，下一步又冲回告急，来回翻 |
+| 脏值不改档、不记采样 | 「这次读不到」不是「很宽裕」，会把告急档清掉 |
+| 告急 `memory_too_low` 在审批与过热拦截之前拦下 | 白弹审批卡；模型收到普通失败会换工具继续把堆打满 |
+| 曲线环形 240 点 + 独立峰值；每 120 次采样回调一次自净化 | 保护自己成为泄漏源；峰值随旧点被顶掉；跑久了不主动清 |
+| 低内存（堆上限 ≤256MB）预算 3/5；未知(0)不砍、下限 1 | 低内存机先 OOM；或把未知当低内存乱砍；或算成 0 让当前步也被裁光 |
+| 告急/自净化调 `LeaseRegistry.releaseIdleNow()`：不看空闲时长，仍尊重禁用与安全闸门 | 堆告急还等 30 分钟；或抢走正在用的资源；或偷偷卸掉用户要常驻的 |
+| 热/内存是设备状态，不随回合清场；`reset` 保留回调 | 回合入口清了就断保护；清回调等于断接线 |
+
+写点：`core/agent/MemoryGuard.kt`（新，零 Android、零依赖、零 import：`classify` / `percentOf` / `observe` /
+`sample` / `pressure` / `intercept` / `isLowRam` / `convergeBudget` / `summary` / `curve` / `reset`）；
+`ToolExecutor.kt`（每步 `MemoryGuard.sample()` + 告急拦截翻 `ToolResult.fail`）；`ContextBudget.kt`
+（`budgetForProvider` / `toolResultLimitChars` 增 `maxHeapBytes` 默认 0）；`RealAgentLoop.kt` 两处调用传
+`Runtime.getRuntime().maxMemory()`（行数仍 1389）；`runtime/lease/LeaseRegistry.kt`（`releaseIdleNow()`）；
+`automation/MemoryWatcher.kt`（新：60 秒底拍、`onCritical`/`onTrim` → `releaseIdleNow()`、`reset()`）；
+`BootSequence.kt` 增 `MEMORY_WATCH` 步（`THERMAL_WATCH` 后、`DEVICE_PROBE` 前）；`AppGraph` 登记
+`MemoryGuard` 与 `MemoryWatcher`（49 → 51）。
+
+判据：12 条 `MemoryGuardTest` + 新 harness `run-memory-guard-verification.sh` 10 条（5 行为 + 5 读源码）+
+R3 harness 新增 R3-16–R3-20 五条 + 变异组 `memoryguard` MG1–MG23 全捕获；单测 1785 → 1797（143 文件）、
+harness 基线 228 → 229、文本断言 2024 未增、工具面 66 未变、AppGraph 49 → 51；`ContextBudget` /
+`HistoryCompactor` 两个旧 harness 仍全绿。真机验证：长跑一段后看日志
+`Memory: 堆 xx%（峰值 xx%），档位 xx，采样 n 次`；把堆打满（或临时把 `/data` 下大文件读进内存）应收到
+`memory_too_low` 且不弹审批卡；`adb shell dumpsys meminfo` 里进程被杀前应先看到这条回执；
+`LeaseRegistry` 的日志应出现「提前卸载空闲租约」而非等 30 分钟。
+
+
 
 ## 1. 上手三条命令
 

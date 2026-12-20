@@ -1810,6 +1810,78 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p>判据：10 条 <code>ThermalGuardTest</code> + harness <code>run-thermal-guard-verification.sh</code> 10 条（5 行为 + 5 读源码）+ 变异组 <code>thermal</code> TH1–TH19 全捕获；单测 1760 → 1770（140 文件）、harness 基线 226 → 227、文本断言 2024 未增、工具面 66 未变、AppGraph 48 → 49。</p>
 <p><strong>（2）跑久了会漏内存。</strong></p>
 <p>这条 §11.14 已经记过（AutoX.js 的 Bitmap 没 recycle）。IRIDIS 的"空闲卸载"是同一个问题的另一种解法：不用就卸掉，别指望 GC。</p>
+<p><strong>已做（2026-12-20）：长跑内存看门——三个问题都有观测点了：堆水位曲线、告急拦截、低内存自动收敛、告急/长跑提前卸空闲资源。</strong></p>
+<p>一、<strong>水位与曲线</strong>（<code>core/agent/MemoryGuard.kt</code>，零 Android、零依赖、零 import）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>每次工具调用前采一次（执行器）+ 60 秒底拍补采（<code>MemoryWatcher</code>）</td>
+<td>只在调用时采，用户长考/等回复那段曲线就断了；闲时也有底拍才是 8 小时曲线</td>
+</tr>
+<tr>
+<td>曲线环形缓冲固定 240 点，峰值单独保留</td>
+<td>不封顶的保护自己就是泄漏源；旧点顶掉后峰值不能跟着变成最后一点</td>
+</tr>
+<tr>
+<td>三档：正常 / 偏紧（≥70%）/ 告急（≥85%），用整数交叉相乘精确比较</td>
+<td>84.6% 被四舍五入成 85% 会误报告急；边界差一不报</td>
+</tr>
+<tr>
+<td>升档立即生效，降档要连续 2 次低档确认（中间回升清零）</td>
+<td>一次 GC 把 90% 打到 50% 就放行，下一步又冲回 90%，来回翻</td>
+</tr>
+<tr>
+<td>脏值（<code>max ≤ 0</code> 或 <code>used &lt; 0</code>）不改档、不记采样</td>
+<td>「这次读不到」不是「很宽裕」，不能把告急档清掉</td>
+</tr>
+<tr>
+<td>告急拦截 <code>memory_too_low</code>，排在审批与过热拦截之前</td>
+<td>不白弹审批卡；回执明说「不要重试、不要换工具：先收尾，把已完成的部分告诉用户」</td>
+</tr>
+<tr>
+<td>进入告急只回调一次；每 120 次采样回调一次自净化</td>
+<td>每步都卸一遍是噪声；跑久了主动清一次，不等系统来杀</td>
+</tr>
+<tr>
+<td>热与内存都是设备状态，不随回合清场（<code>reset</code> 保留回调）</td>
+<td>回合入口清了就断保护；清了回调等于把接线断开</td>
+</tr>
+</tbody>
+</table></div>
+<p>二、<strong>空闲卸载提前发生</strong>（<code>LeaseRegistry.releaseIdleNow()</code>）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>不看空闲时长，立刻放掉引用数 0 且可安全释放的租约</td>
+<td>堆已经告急还等 30 分钟，等来的是系统杀进程</td>
+</tr>
+<tr>
+<td>仍尊重用户「禁用空闲释放」（<code>&lt; 0</code>）与两条安全闸门（在途任务 / 读不出按有人用）</td>
+<td>禁用是要它常驻；抢正在用的资源是数据损坏</td>
+</tr>
+<tr>
+<td><code>MemoryWatcher</code> 把它接到 <code>onCritical</code> 与 <code>onTrim</code></td>
+<td>告急马上卸；长跑每 120 次采样卸一次</td>
+</tr>
+</tbody>
+</table></div>
+<p>三、<strong>低内存机型自动收敛</strong>（<code>MemoryGuard.convergeBudget</code> + <code>ContextBudget</code>）：<br />
+- 堆上限 ≤ 256MB 时预算取 3/5（24k → 14.4k），其余原样；<code>maxHeapBytes = 0</code>（未知）不砍，正预算下限 1、不会算成 0；<br />
+- <code>ContextBudget.budgetForProvider</code> / <code>toolResultLimitChars</code> 增 <code>maxHeapBytes</code> 参数（默认 0 保持纯函数），<code>RealAgentLoop</code> 两处调用传 <code>Runtime.getRuntime().maxMemory()</code>。</p>
+<p>四、<strong>接线</strong>：<code>MemoryWatcher</code>（60 秒协程底拍 + 两个回调 + <code>reset</code> 清回调）装在 <code>BootSequence</code> 新增的 <code>MEMORY_WATCH</code> 步（<code>THERMAL_WATCH</code> 后、<code>DEVICE_PROBE</code> 前）；<code>AppGraph</code> 登记 <code>MemoryGuard</code> 与 <code>MemoryWatcher</code>（49 → 51，后者带可变 <code>job</code> 字段，不登记 resetAll 后会残留）。</p>
+<p>判据：12 条 <code>MemoryGuardTest</code> + 新 harness <code>run-memory-guard-verification.sh</code> 10 条（5 行为 + 5 读源码）+ R3 harness 新增 R3-16–R3-20 五条（提前卸载不看时长 / 不动有人持有 / 不动不可安全释放 / 尊重禁用 / 单条失败不挡其它）+ 变异组 <code>memoryguard</code> MG1–MG23 全捕获；单测 1785 → 1797（143 文件）、harness 基线 228 → 229、文本断言 2024 未增、工具面 66 未变、AppGraph 49 → 51、ContextBudget 两个旧 harness 仍全绿。</p>
 <p><strong>（3）后台一定会被杀，而且各家 ROM 杀法不一样。</strong></p>
 <p>DSH-Go 的做法值得抄，因为它不是"硬扛"：</p>
 <blockquote>

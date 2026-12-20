@@ -224,6 +224,37 @@ object LeaseRegistry {
     }
 
     /**
+     * 内存告急 / 长跑自净化时**提前**空闲卸载——不等空闲阈值到点。
+     *
+     * §11.17.6 (2)：IRIDIS 的「空闲卸载」——不用就卸掉，别指望 GC。
+     * 与 [checkOnce] 的唯一区别是**不看空闲了多久**：堆已经告急时再等 30 分钟，
+     * 等来的是系统把整个进程杀掉。仍然尊重两条闸门：
+     * - 用户的「禁用空闲释放」（租约或全局 `idleTimeoutMs < 0`）——那是用户明确要它常驻；
+     * - 引用数与释放安全闸门（[RuntimeLease.activeCount] / [RuntimeLease.isSafeToRelease]）——
+     *   正在用的资源绝不抢。
+     *
+     * 单个租约读取/释放出错不影响其它租约（同 [checkOnce] 的 runCatching 口径）。
+     *
+     * @return 实际执行了释放动作的租约数（没注册释放器的跳过，不计数）。
+     */
+    fun releaseIdleNow(): Int {
+        var released = 0
+        for (lease in leases.values) {
+            val timeout = lease.idleTimeoutMs ?: idleTimeoutMs
+            if (timeout < 0L) continue
+            // 读不出引用数时按「有人在用」处理（默认 1）：宁可少卸一个，不能抢正在用的。
+            if (runCatching { lease.activeCount }.getOrDefault(1) > 0) continue
+            if (!runCatching { lease.isSafeToRelease }.getOrDefault(false)) continue
+            val releaser = idleReleasers[lease.id] ?: continue
+            AgentLogger.i(TAG, "提前卸载空闲租约 ${lease.id}（不看空闲时长）")
+            runCatching { releaser() }
+                .onSuccess { released++ }
+                .onFailure { AgentLogger.w(TAG, "提前释放租约 ${lease.id} 失败", it) }
+        }
+        return released
+    }
+
+    /**
      * 空闲释放。**默认什么都不做**——释放是**资源特有**的动作
      * （本地模型 unload、终端 closeAll），运行层不该知道怎么做。
      *

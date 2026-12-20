@@ -883,4 +883,11 @@
 #   8 条：4 条行为（五大家与子品牌识别 / 荣耀华为不混 / 候选链私有页在前系统两页垫底 /
 #   提示逐厂商说清开什么）+ 4 条读源码钉接线（纯文件零 Android / 权限引导入口走候选链并保留兜底 /
 #   检测到未放行先弹提示且引导页电池项仍走该入口 / 熔断文案指向权限引导页）。
-228
+# 2026-12-20：228 → 229（新增 run-memory-guard-verification.sh，§11.17.6 (2) 长跑内存看门）。
+#   10 条：5 条行为（水位分档边界 / 升档立即拦，偏紧不拦 / 降档连续两次确认 / 曲线环形上限+峰值+
+#   自净化节拍+告急回调只一次 / 低内存预算收敛与现场采样）+ 5 条读源码钉接线（执行器每步采样、
+#   告急拦在审批前 / ContextBudget 收 maxHeapBytes、loop 传 Runtime.maxMemory() /
+#   MemoryWatcher 60 秒底拍·告急与自净化调 LeaseRegistry.releaseIdleNow()·reset 清回调 /
+#   releaseIdleNow 尊重禁用与安全闸门 / BootSequence MEMORY_WATCH 步与 AppGraph 登记 /
+#   不随回合清场、零 Android 零依赖零 import、不加工具）。
+229

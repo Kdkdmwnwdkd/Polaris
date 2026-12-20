@@ -418,6 +418,18 @@ class RegistryToolExecutor(
         }
 
         val readOnly = ToolBudget.readOnlyOf(tool)
+        // §11.17.6 (2)：跑久了会漏内存——每次调用前顺手采一次堆水位（只读 Runtime
+        // 两个数，很轻），把长跑曲线留在 MemoryGuard 的环形缓冲里；告急时拦下调用，
+        // 不等系统把整个进程杀掉。排在审批前，不白弹卡；确认回落即放行。
+        MemoryGuard.sample()
+        MemoryGuard.intercept()?.let { block ->
+            AgentLogger.w("Tool", "内存告急，拦截 ${call.name}：${block.code}")
+            return ToolCallOutcome.Completed(
+                toolMessageOf(call, ToolResult.fail(block.code, block.message, block.hint)),
+                emptyList(),
+                code = block.code
+            )
+        }
         // §11.17.6 (1)：机身过热到停止档（危急/紧急/关机临界）——一切工具调用都拦下，
         // 读屏也在烧 CPU。排在审批与时间窗之前，不白弹卡；回执要说清「不是模型不行」，
         // 否则模型会当成普通失败换个工具再试，反而继续把手机烧热。

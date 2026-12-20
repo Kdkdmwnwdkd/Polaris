@@ -59,6 +59,7 @@ compile_ctx() {
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolLimits.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/ContextBudget.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/HistoryCompactor.kt" \
       "$ROOT/scripts/qa/HistoryCompactorVerification.kt" 2>&1) || true
   else
@@ -71,6 +72,7 @@ compile_ctx() {
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolLimits.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/ContextBudget.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/HistoryCompactor.kt" \
       "$ROOT/scripts/qa/HistoryCompactorVerification.kt" 2>&1) || true
   fi

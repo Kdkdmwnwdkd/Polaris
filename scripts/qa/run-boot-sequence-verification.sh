@@ -69,7 +69,9 @@ steps=$(awk '/enum class Step/,/^    }/' "$BOOT" | grep -oE '^        [A-Z_]{3,}
 # 排在 DEVICE_PROBE 之前是必须的：后者要起 EGL 上下文，是最慢的一步。
 # 2026-12-20：THERMAL_WATCH 插在 AUTO_BACKUP 之后、DEVICE_PROBE 之前（§11.17.6 (1) 过热监听）。
 # 它只注册一个系统热状态监听，也要留痕所以在 LOGGER 之后；极廉价，排在 DEVICE_PROBE 之前。
-expected="CRASH_LOGGER LOGGER NATIVE_CRASH_MEMORY CRASH_REPORT SHIZUKU ADB TRACE RUNTIME LEASE AUTO_BACKUP THERMAL_WATCH DEVICE_PROBE"
+# 2026-12-20：MEMORY_WATCH 插在 THERMAL_WATCH 之后、DEVICE_PROBE 之前（§11.17.6 (2) 内存看门）。
+# 它起的底拍与提前卸载依赖 LEASE 已登记好租约，失败留痕不挡启动；同为极廉价，排在 DEVICE_PROBE 之前。
+expected="CRASH_LOGGER LOGGER NATIVE_CRASH_MEMORY CRASH_REPORT SHIZUKU ADB TRACE RUNTIME LEASE AUTO_BACKUP THERMAL_WATCH MEMORY_WATCH DEVICE_PROBE"
 actual=$(echo "$steps" | tr '\n' ' ' | sed 's/ $//')
 if [ "$actual" = "$expected" ]; then
   good "B1 步骤序列与冻结顺序一致（$(echo "$steps" | wc -l | tr -d ' ') 步）"

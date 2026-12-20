@@ -76,15 +76,21 @@ object ContextBudget {
      * @param contextWindow 模型窗口（token）。**0 = 未知**，保持改造前行为（只用
      *   [configured]），不能因为「不知道」就把预算砍半——那会让所有未收录的供应商
      *   一起退化。
+     * @param maxHeapBytes 进程堆上限（字节）。§11.17.6 (2) 低内存机型自动收敛：
+     *   **0 = 不收敛**（保持纯函数默认，不隐式读运行时）；调用方传
+     *   `Runtime.getRuntime().maxMemory()`，≤ 256MB 的机器预算会被
+     *   [MemoryGuard.convergeBudget] 打到 3/5，其余原样。
      */
     fun budgetForProvider(
         providerId: String,
         configured: Int = DEFAULT_BUDGET_TOKENS,
         contextWindow: Int = 0,
+        maxHeapBytes: Long = 0L,
     ): Int {
-        if (providerId == LOCAL_LLAMA_PROVIDER_ID) return minOf(configured, LOCAL_LLAMA_BUDGET_TOKENS)
-        if (contextWindow <= 0) return configured
-        return minOf(configured, contextWindow / 2)
+        val effective = MemoryGuard.convergeBudget(configured, maxHeapBytes)
+        if (providerId == LOCAL_LLAMA_PROVIDER_ID) return minOf(effective, LOCAL_LLAMA_BUDGET_TOKENS)
+        if (contextWindow <= 0) return effective
+        return minOf(effective, contextWindow / 2)
     }
 
     /**
@@ -100,9 +106,10 @@ object ContextBudget {
      */
     fun toolResultLimitChars(
         providerId: String,
-        budgetTokens: Int = DEFAULT_BUDGET_TOKENS
+        budgetTokens: Int = DEFAULT_BUDGET_TOKENS,
+        maxHeapBytes: Long = 0L,
     ): Int {
-        val budget = budgetForProvider(providerId, budgetTokens)
+        val budget = budgetForProvider(providerId, budgetTokens, 0, maxHeapBytes)
         val byBudget = (budget * 6 / 5).coerceAtLeast(1_000)
         return minOf(MAX_TOOL_RESULT_CHARS, byBudget)
     }
