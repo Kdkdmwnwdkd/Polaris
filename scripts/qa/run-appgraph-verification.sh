@@ -113,7 +113,9 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 # 2026-12-19：46 → 47。新增 ActionWindow（动作时间窗单例）——执行器写动作前读它、回合入口清场，
 # 与 TaskDeadline 同构：不清就会带着上一回合的旧窗进下一轮。
 # 2026-12-19：47 → 48。新增 IntentLedger（意图账本单例）——echo_intent 写它、回合入口清指针不清账本。
-check("A1 清单条数为 48", len(entries) == 48, f"实际 {len(entries)}")
+# 2026-12-20：48 → 49。新增 ThermalGuard（过热保护单例）——app 层 ThermalWatcher 喂热状态、
+#   执行器读它拦调用/补等待；不随回合清场，清场只由 resetAll/测试调。
+check("A1 清单条数为 49", len(entries) == 49, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

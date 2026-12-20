@@ -874,4 +874,9 @@
 #   IntentEcho 摘要「要做：」与退路 / 目录登记与角色边界）+ 5 条读源码钉接线
 #   （装配器·字面量·走 IntentLedger.record / AppGraph 登记与 loop 回合入口清指针 /
 #   IntentEcho 分支与不在 SILENT / 不设硬闸（执行器 loop 不读账本）/ 零 Android）。
-226
+# 2026-12-20：226 → 227（新增 run-thermal-guard-verification.sh，§11.17.6 (1) 过热保护）。
+#   10 条：5 条行为（三档映射与升温立即生效 / 降温迟滞 60 秒 / 冷却计时 / 脏值夹紧与人话 /
+#   限速等待与停档拦截）+ 5 条读源码钉接线（执行器先拦后排审批前·执行前 delay·等人不等 /
+#   ThermalWatcher API 29 守卫·注册·启动先读一次·失败留痕 / BootSequence THERMAL_WATCH 步序 /
+#   AppGraph 登记与不随回合清 / 零 Android·不落盘·不加工具）。
+227

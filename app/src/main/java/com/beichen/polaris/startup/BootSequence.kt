@@ -3,6 +3,7 @@ package com.beichen.polaris.startup
 import android.app.Application
 import com.beichen.polaris.automation.adb.AdbSession
 import com.beichen.polaris.backup.AutoBackupRunner
+import com.beichen.polaris.automation.ThermalWatcher
 import com.beichen.polaris.automation.shizuku.ShizukuShell
 import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.AppScope
@@ -42,6 +43,7 @@ import java.io.File
  * | `RUNTIME` | 启动即写日志，必须在 `LOGGER` 之后 |
  * | `LEASE` | 回收的是 runtime 注册的资源，必须在 `RUNTIME` 之后 |
  * | `AUTO_BACKUP` | 只注册「切后台」钩子，但它失败要留痕，所以在 `LOGGER` 之后 |
+ * | `THERMAL_WATCH` | 只注册热状态监听（极廉价，失败留痕），所以也在 `LOGGER` 之后、`DEVICE_PROBE` 之前 |
  * | `DEVICE_PROBE` | 最后，且必须异步——它要起 EGL 上下文，同步会拖慢冷启动 |
  *
  * ## 失败语义
@@ -68,6 +70,7 @@ object BootSequence {
         RUNTIME("运行层"),
         LEASE("租约回收节拍"),
         AUTO_BACKUP("自动备份钩子"),
+        THERMAL_WATCH("过热监听"),
         DEVICE_PROBE("设备画像"),
     }
 
@@ -129,6 +132,10 @@ object BootSequence {
             // §11.21.8 ①：自动备份挂到「切到后台」。这里只注册钩子（判定与写入在
             // AutoBackupRunner 里，有自己的开关与间隔），失败也不挡启动。
             Step.AUTO_BACKUP -> AutoBackupRunner.install(app)
+
+            // §11.17.6 (1)：过热保护——只注册一个系统热状态监听，判定与文案在
+            // core 的 ThermalGuard；注册失败在 install 内留痕，不挡启动。
+            Step.THERMAL_WATCH -> ThermalWatcher.install(app)
 
             Step.LEASE -> LeaseRegistry.start(AppScope.app)
 

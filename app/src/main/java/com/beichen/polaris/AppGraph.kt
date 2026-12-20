@@ -34,6 +34,7 @@ import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.agent.RelayBroker
 import com.beichen.polaris.core.agent.TaskDeadline
+import com.beichen.polaris.core.agent.ThermalGuard
 import com.beichen.polaris.core.build.BuildEngine
 import com.beichen.polaris.core.llm.local.AndroidDeviceProbe
 import com.beichen.polaris.core.llm.local.LlamaJni
@@ -324,6 +325,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "本回合意图句 ↔ 动手前摊开；账本跨回合留",
                 reset = { IntentLedger.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "ThermalGuard",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "系统热状态 ↔ 热限速等待 / 过热停档拦截（不随回合清）",
+                reset = { ThermalGuard.reset() }
             )
         )
 

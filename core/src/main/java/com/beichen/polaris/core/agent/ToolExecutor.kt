@@ -21,6 +21,7 @@ import com.beichen.polaris.core.pit.PitSite
 import com.beichen.polaris.core.time.Monotonic
 import com.beichen.polaris.core.truncateToolResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -417,6 +418,18 @@ class RegistryToolExecutor(
         }
 
         val readOnly = ToolBudget.readOnlyOf(tool)
+        // §11.17.6 (1)：机身过热到停止档（危急/紧急/关机临界）——一切工具调用都拦下，
+        // 读屏也在烧 CPU。排在审批与时间窗之前，不白弹卡；回执要说清「不是模型不行」，
+        // 否则模型会当成普通失败换个工具再试，反而继续把手机烧热。
+        ThermalGuard.intercept()?.let { block ->
+            AgentLogger.w("Tool", "过热停档，拦截 ${call.name}：${block.code}")
+            return ToolCallOutcome.Completed(
+                toolMessageOf(call, ToolResult.fail(block.code, block.message, block.hint)),
+                emptyList(),
+                code = block.code
+            )
+        }
+
         // §11.17.7 第 3 条：上一个动作结果不明（写超时）且尚未核实时，写调用一律拦——
         // 原样重试、换工具、换通道都是把同一件事可能做第二遍；只读放行（它就是核实手段）。
         val unknownBlocked = failureGuard.unknownReplay.check(readOnly)
@@ -604,6 +617,13 @@ class RegistryToolExecutor(
                 AgentLogger.i("Tool", "后果预演 ${call.name}：$line（规则 $rules）")
             }
         return try {
+            // §11.17.6 (1)：热限速——中/重度过热时每次真正执行前补一段等待，给 CPU 喘口气。
+            // 等待在计时之前（不算进工具耗时），也在审批之后（没批准的不白等）；
+            // 等人回答的 ask_user / plan_propose 不限速——等的是人，不是 CPU。
+            if (!ToolBudget.awaitsUserOf(tool)) {
+                val paceMs = ThermalGuard.paceMs()
+                if (paceMs > 0L) delay(paceMs)
+            }
             val start = System.currentTimeMillis()
             // R2 第二层：工具级预算。null = 本层超时（工具内部自己抛的
             // TimeoutCancellationException 也会被这里吞成 null，同样按超时处理）；

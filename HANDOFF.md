@@ -2164,6 +2164,40 @@ harness `run-undoresume-verification.sh` 18 条（新增 2 行为 + 2 读源码�
 （先删掉备份内容），再说一句要改同一个文件——审批卡正文前应出现「上次撤销没成功：…」；
 换一个同名文件（另一个目录）则不应出现这行。
 
+**2026-12-20 第六十一轮**：§11.17.6 (1) 过热保护——「它突然变笨了」是热，不是模型不行。
+
+系统热状态（`PowerManager` 0–6 档）第一次被接进运行层：升温立即生效，降温要连续低档满 60 秒（防来回翻）。
+
+| 生效档 | 系统状态 | 做什么 |
+|---|---|---|
+| 正常 | NONE(0) / LIGHT(1) | 照常 |
+| 限速 | MODERATE(2) / SEVERE(3) | 每次真正执行工具前等 400ms / 1500ms（`delay`，审批后、计时前） |
+| 停止 | CRITICAL(4) / EMERGENCY(5) / SHUTDOWN(6) | 一切工具调用都拦下（读屏也在烧 CPU），回执 `thermal_too_hot` |
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| 升温立即生效；降温要低档连续保持 `COOL_MS`=60 秒，差 1 毫秒不降 | 刚离开危急就放行、下一秒又冲回去；或永远降不下来（永远停工） |
+| 冷却期间回升到原档清零计时；同一低档重复上报不重置 | 按旧计时提前放行；或温度没回升却一次次从头算 |
+| 停档拦截排在审批与动作时间窗之前，读写一律拦 | 白弹审批卡；热不管只读还是写 |
+| 回执明说「不是模型不行」「不要重试、不要换工具」 | 模型当成普通失败换工具再试，反而继续烧 CPU |
+| 限速等待在审批之后、计时之前；`ask_user` / `plan_propose` 不等 | 没批准的白等、等待被算进工具耗时；等的是人，不是 CPU |
+| 热是设备状态，不随回合清场（只有 `AppGraph.resetAll`/测试清） | 回合入口清了保护就断了 |
+| app 层 `ThermalWatcher`：API 29 守卫、注册监听、启动当下先读一次、失败留痕不挡启动 | Android 10 以下没有接口；手机已热着却等下一次变化才上报；注册失败拖垮启动 |
+
+写点：`core/agent/ThermalGuard.kt`（零 Android、零依赖、进程级单例：`clampStatus` / `tierOf` / `observe` /
+`effectiveStatus` / `tier` / `paceMs` / `intercept` → `Block` / `describeStatus` / `reset`）；
+`app/automation/ThermalWatcher.kt`（`ThermalWatcher.install(app)`）；`ToolExecutor.kt`（拦截翻成
+`ToolResult.fail(block.code, ...)`、执行前 `delay(paceMs)`）；`BootSequence.kt` 增 `THERMAL_WATCH` 步
+（`AUTO_BACKUP` 后、`DEVICE_PROBE` 前）；`AppGraph` 注册 `ThermalGuard`（48 → 49）。
+
+判据：10 条 `ThermalGuardTest` + harness `run-thermal-guard-verification.sh` 10 条（5 行为 + 5 读源码）
++ 变异组 `thermal` TH1–TH19 全捕获（基线 10 条断言全绿）；单测 1760 → 1770（140 文件）、
+harness 基线 226 → 227、文本断言 2024 未增、工具面 66 未变。
+真机验证：把手机跑热（或 `adb shell cmd thermalservice override-status 4` 模拟危急档），下一次工具调用
+应收到 `thermal_too_hot`、不弹审批卡、模型停下说「手机太热，先歇一歇」；取消 overrides 后 60 秒内仍拦
+（冷却迟滞），满 60 秒才恢复；中度过热时每步之间应有可感知的停顿。
+
+
 
 ## 1. 上手三条命令
 

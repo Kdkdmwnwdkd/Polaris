@@ -1740,6 +1740,74 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p><strong>（1）手机会热。</strong></p>
 <p>IRIDIS 的"为手机调校"那一栏写着：<strong>温度限速与过热停止</strong>、空闲卸载、低内存机型自动收敛、KV 缓存复用。</p>
 <p>一个 agent 连续跑二十分钟，CPU 和 NPU 一起烧，机身烫手，然后系统降频——<strong>表现就是"它突然变笨了"</strong>。用户不会认为是散热问题，会认为是模型不行。</p>
+<p><strong>已做（2026-12-20）：过热保护——「它突然变笨了」是热，不是模型不行。</strong></p>
+<p>系统热状态（<code>PowerManager</code> 的 0–6 档）被翻成三档动作，判定全在零 Android 的 <code>ThermalGuard</code>：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>生效档</th>
+<th>系统状态</th>
+<th>做什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>正常</td>
+<td>NONE(0) / LIGHT(1)</td>
+<td>照常</td>
+</tr>
+<tr>
+<td>限速</td>
+<td>MODERATE(2) / SEVERE(3)</td>
+<td>每次真正执行工具前多等 400ms / 1500ms，给 CPU 喘口气</td>
+</tr>
+<tr>
+<td>停止</td>
+<td>CRITICAL(4) / EMERGENCY(5) / SHUTDOWN(6)</td>
+<td>一切工具调用都拦下（读屏也在烧 CPU）</td>
+</tr>
+</tbody>
+</table></div>
+<p>口径都钉死：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>升温立即生效，降温要连续低档满 60 秒</td>
+<td>刚离开「危急」就放行、下一秒又冲回去，来回翻会让工具一会儿拦一会儿放行</td>
+</tr>
+<tr>
+<td>冷却期间回升到原档清零计时；同一低档重复上报不重置计时</td>
+<td>前者漏降温（按旧计时提前放行）、后者永降不下来（永远停工）</td>
+</tr>
+<tr>
+<td>停档拦截排在审批与动作时间窗之前，读写一律拦</td>
+<td>不白弹审批卡；热不管只读还是写</td>
+</tr>
+<tr>
+<td>回执写 <code>thermal_too_hot</code>，明说「不是模型不行」「不要重试、不要换工具」</td>
+<td>模型当成普通失败换个工具再试，反而继续把手机烧热</td>
+</tr>
+<tr>
+<td>限速等待在审批之后、计时之前；<code>ask_user</code> / <code>plan_propose</code> 不等</td>
+<td>没批准的不白等、等待不算进工具耗时；等的是人，不是 CPU</td>
+</tr>
+<tr>
+<td>热是设备状态，不随回合清场（只有 <code>AppGraph.resetAll</code> / 测试清）</td>
+<td>回合入口清了保护就断了</td>
+</tr>
+<tr>
+<td>系统监听 <code>ThermalWatcher</code> 装在 <code>BootSequence</code> 的 <code>THERMAL_WATCH</code> 步</td>
+<td>API 29 以下没有接口（留日志不启用）；注册当下先读一次（手机可能已热着）；注册失败留痕不挡启动</td>
+</tr>
+</tbody>
+</table></div>
+<p>判据：10 条 <code>ThermalGuardTest</code> + harness <code>run-thermal-guard-verification.sh</code> 10 条（5 行为 + 5 读源码）+ 变异组 <code>thermal</code> TH1–TH19 全捕获；单测 1760 → 1770（140 文件）、harness 基线 226 → 227、文本断言 2024 未增、工具面 66 未变、AppGraph 48 → 49。</p>
 <p><strong>（2）跑久了会漏内存。</strong></p>
 <p>这条 §11.14 已经记过（AutoX.js 的 Bitmap 没 recycle）。IRIDIS 的"空闲卸载"是同一个问题的另一种解法：不用就卸掉，别指望 GC。</p>
 <p><strong>（3）后台一定会被杀，而且各家 ROM 杀法不一样。</strong></p>

@@ -1140,6 +1140,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.IntentLedgerTest"],
     },
+    # §11.17.6 (1) 过热保护：ThermalGuard（零依赖纯规则）可直编进 JUnit。
+    # 组里的坏法都是「不报错、只是把保护做歪」：档位边界错 / 降温无迟滞 / 冷却不按 60 秒 /
+    # 回升不清计时 / 同低档重复上报重置 / 限速值错 / 停档也慢放 / 限速也拦 / 永不拦 / 文案说错。
+    "thermal": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/ThermalGuardTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.ThermalGuardTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -6661,6 +6671,177 @@ MUTATIONS = [
         "old": "        entries.add(e)\n        currentSeq = e.seq\n",
         "new": "        entries.add(e)\n",
         "expect": ["第一次记下"],
+    },
+    {
+        # 负值不夹到 0：脏输入拼出负状态，说法/边界对不上。
+        "id": "TH1 负状态不夹到零",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'    fun clampStatus(raw: Int): Int = raw.coerceIn(0, MAX_STATUS)',
+        "new": r'    fun clampStatus(raw: Int): Int = raw.coerceIn(-5, MAX_STATUS)',
+        "expect": ["脏状态被夹到"],
+    },
+    {
+        # 上限不夹到 6：超限值原样生效（描述/比较都拿 99 算）。
+        "id": "TH2 超限状态不夹到六",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'    fun clampStatus(raw: Int): Int = raw.coerceIn(0, MAX_STATUS)',
+        "new": r'    fun clampStatus(raw: Int): Int = raw.coerceIn(0, Int.MAX_VALUE)',
+        "expect": ["脏状态被夹到"],
+    },
+    {
+        # 停止档边界错：4（危急）被当成限速档，危急还在慢慢做。
+        "id": "TH3 危急被当成限速档",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        status >= STOP_AT -> Tier.STOP',
+        "new": r'        status > STOP_AT -> Tier.STOP',
+        "expect": ["受热立即升档"],
+    },
+    {
+        # 限速档边界错：2（中度）被当成正常档，中度过热还在全速烧。
+        "id": "TH4 中度被当成正常档",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        status >= THROTTLE_AT -> Tier.THROTTLE',
+        "new": r'        status > THROTTLE_AT -> Tier.THROTTLE',
+        "expect": ["受热立即升档"],
+    },
+    {
+        # 降温无迟滞：回落第二次上报就立刻降，刚离开危急就放行。
+        "id": "TH5 降温没有迟滞",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        } else if (nowMonoMs - lowerSinceMono >= COOL_MS) {',
+        "new": r'        } else if (true) {',
+        "expect": ["降档要等冷却期满"],
+    },
+    {
+        # 差 1 毫秒也算满：冷却少等 1 毫秒。
+        "id": "TH6 冷却差一毫秒也降",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        } else if (nowMonoMs - lowerSinceMono >= COOL_MS) {',
+        "new": r'        } else if (nowMonoMs - lowerSinceMono >= COOL_MS - 1) {',
+        "expect": ["降档要等冷却期满"],
+    },
+    {
+        # 冷却期翻倍：60 秒到了也不降，保护变成永远停工。
+        "id": "TH7 冷却期翻倍永不降",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        } else if (nowMonoMs - lowerSinceMono >= COOL_MS) {',
+        "new": r'        } else if (nowMonoMs - lowerSinceMono >= COOL_MS * 2) {',
+        "expect": ["降档要等冷却期满"],
+    },
+    {
+        # 回升不清冷却计时：中间冲回原档后，还会按旧的计时提前降档。
+        "id": "TH8 回升不清冷却计时",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": "        if (raw >= effective) {\n            effective = raw\n            lowerSinceMono = -1L\n        } else if (lowerSinceMono < 0L) {",
+        "new": "        if (raw >= effective) {\n            effective = raw\n        } else if (lowerSinceMono < 0L) {",
+        "expect": ["冷却期间回升到原档会重置计时"],
+    },
+    {
+        # 同一低档重复上报也重置计时：温度没回升，计时却一次次从头算。
+        "id": "TH9 同低档重复上报重置计时",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        } else if (lowerSinceMono < 0L) {',
+        "new": r'        } else if (lowerSinceMono < 0L || nowMonoMs >= lowerSinceMono) {',
+        "expect": ["同一低档重复上报不重置冷却计时"],
+    },
+    {
+        # 严重档按中度等待：最热的时候反而只等 400ms。
+        "id": "TH10 严重档只等中度的时间",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        effective >= 3 -> PACE_SEVERE_MS',
+        "new": r'        effective >= 3 -> PACE_MODERATE_MS',
+        "expect": ["限速等待只给限速档"],
+    },
+    {
+        # 停档也给等待：拦都拦了还先睡一段（慢放而非拦截）。
+        "id": "TH11 停档也给限速等待",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        effective >= STOP_AT -> 0L',
+        "new": r'        effective >= STOP_AT -> PACE_SEVERE_MS',
+        "expect": ["限速等待只给限速档"],
+    },
+    {
+        # 中度档不限速：中度还在全速烧。
+        "id": "TH12 中度档不限速",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        effective >= THROTTLE_AT -> PACE_MODERATE_MS',
+        "new": r'        effective >= THROTTLE_AT -> 0L',
+        "expect": ["限速等待只给限速档"],
+    },
+    {
+        # 限速档也拦：严重过热时一步都不让走（应只限速）。
+        "id": "TH13 限速档也被拦",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        if (status < STOP_AT) return null',
+        "new": r'        if (status < THROTTLE_AT) return null',
+        "expect": ["停止档拦截一切调用"],
+    },
+    {
+        # 永不拦：危急档照样放行，保护形同虚设。
+        "id": "TH14 危急档也不拦",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        if (status < STOP_AT) return null',
+        "new": r'        if (status < STOP_AT + 100) return null',
+        "expect": ["停止档拦截一切调用"],
+    },
+    {
+        # 失败码写错：模型/日志按别的 code 认不出来。
+        "id": "TH15 过热失败码写错",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'            code = "thermal_too_hot",',
+        "new": r'            code = "too_hot",',
+        "expect": ["停止档拦截一切调用"],
+    },
+    {
+        # 提示丢了「不是模型不行」：模型会当成能力/工具故障换工具再试。
+        "id": "TH16 提示丢掉不是模型不行",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'凉下来再继续（不是模型不行）。"',
+        "new": r'凉下来再继续。"',
+        "expect": ["停止档拦截一切调用"],
+    },
+    {
+        # reset 不清生效状态：上一个用例的危急档漏到下一个。
+        "id": "TH17 reset 不清生效状态",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": "        synchronized(this) {\n            effective = 0\n            lowerSinceMono = -1L\n        }",
+        "new": "        synchronized(this) {\n            lowerSinceMono = -1L\n        }",
+        "expect": ["reset 清干净生效状态与冷却计时"],
+    },
+    {
+        # 危急档说法写错：用户看到「严重过热」而不是「危急高温」。
+        "id": "TH18 危急说法写成严重",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        4 -> "危急高温"',
+        "new": r'        4 -> "严重过热"',
+        "expect": ["状态人话"],
+    },
+    {
+        # 关机临界写成紧急：两个不同的档说成同一句。
+        "id": "TH19 关机临界写成紧急",
+        "group": "thermal",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ThermalGuard.kt",
+        "old": r'        else -> "关机临界高温"',
+        "new": r'        else -> "紧急高温"',
+        "expect": ["状态人话"],
     },
 ]
 
