@@ -90,13 +90,15 @@ class PendingUndoBook(
      * 按钮比原来晚 1ms 消失。差别小到测不出来，但「内存与落盘是同一份事实」这件事
      * 一旦破了，后面每次加字段都会再破一次。
      */
-    fun open(backupId: String, label: String, openedAtMs: Long): UndoRecord {
+    fun open(backupId: String, label: String, openedAtMs: Long, path: String = ""): UndoRecord {
         val r = UndoRecord(
             backupId = backupId,
             label = label,
             openedAtMs = openedAtMs,
             expiresAtMs = openedAtMs + spanMs,
-            conversationId = conversation().orEmpty()
+            conversationId = conversation().orEmpty(),
+            // 2026-12-20：恢复出来的窗口按撤销失败时，靠它补问同一个文件（不从 label 反推）。
+            path = path
         )
         record = r
         // 已经从磁盘读到过 / 刚写过，之后不必再读：否则 clear 掉一条之后，

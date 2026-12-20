@@ -2139,6 +2139,31 @@ IL1–IL15 全捕获；单测 1743 → 1753（139 文件）、harness 基线 225
 真机验证：对手机说「把那个刚下单的退掉」，过程流应先出现一步 `echo_intent / 要做：我要退的是【订单…】`，
 再出现点按钮的动作；用户扫一眼那行就能判断对象对不对。
 
+**2026-12-20 第六十轮**：§11.21.3 ④ 续——撤销失败后的补问，跨进程窗口这一半（路径写进撤销记录）。
+
+上一格的已知局限 ①：跨进程恢复出来的窗口按撤销失败时，记录里只有一句给人看的话（「写入 a.txt」），
+拿它反推路径会猜错，所以这种情况不补问。这一格补的就是「要补得先把路径写进记录」：
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| `UndoRecord.path` 是可选字段：老记录没有 `path=` 行 → 空串（不补问），不把整条作废、也不升 `VERSION` | 升级前写下的记录在 15 秒窗口内重启连按钮都没了；旧版本读新记录少一行就丢 |
+| 路径用同一个 `esc` 转义进记录 | 文件名里有换行 / 反斜杠就把记录拆成两行，读出来少半截 |
+| 空 path 不猜：不拿 `label`（「写入 a.txt」）反推 | `shortPath` 把不同目录的同名文件压成一样，补问问到另一个文件上 |
+| 恢复窗口时把记录里的 path 装回 `offeredPath`（`ChatUndoFacade.sync`） | 恢复窗口撤销失败时 `failedPath` 是 null，同一个文件下次写被静默放行 |
+| 失败标记本体仍只在进程内 | 很久以前的一次失败在新进程中又冒出来问一句 |
+
+写点：`core/undo/PendingUndo.kt`（`UndoRecord.path` 默认 `""` + encode/decode 增 `path=` 行）；
+`core/undo/PendingUndoBook.kt`（`open(..., path: String = "")`）；`app/ui/ChatUndoFacade.kt`
+（`record` 把 path 传给 `book?.open`；`sync` 恢复 Live 窗口时 `offeredPath = book?.current()?.path?.takeIf { it.isNotBlank() }`）。
+
+判据：3 条 `PendingUndoTest` + 2 条 `PendingUndoBookTest` + 2 条 `ChatUndoResumeTest` 增补；
+harness `run-undoresume-verification.sh` 18 条（新增 2 行为 + 2 读源码）；变异组 `resume` 增 UR12–UR17
+6 条全捕获（基线 55 条断言全绿）；单测 1753 → 1760（139 文件）、文本断言 2024 未增；
+工具面 / AppGraph / harness 基线均不变（不新增工具与 runner）。
+真机验证：agent 改了 `notes/a.txt` 后立刻杀掉进程重开，15 秒内气泡回来；此时按撤销故意让它失败
+（先删掉备份内容），再说一句要改同一个文件——审批卡正文前应出现「上次撤销没成功：…」；
+换一个同名文件（另一个目录）则不应出现这行。
+
 
 ## 1. 上手三条命令
 

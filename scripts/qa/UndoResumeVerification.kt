@@ -105,6 +105,23 @@ fun main() {
             PendingUndoBook(FileUndoPersistence(f), span, { t0 }, { "c1" }, { true }).resume())
     }
 
+    check("路径写进记录 重启后读得回来") {
+        val f = File(tmpDir(), "pending.tab")
+        val full = "/data/user/0/com.beichen.polaris/files/agent_workspace/notes/a.txt"
+        PendingUndoBooks.file(f, { true }, { "c1" }).open("b1", "写入 notes/a.txt", t0, full)
+        val b = PendingUndoBook(FileUndoPersistence(f), span, { t0 + 1_000L }, { "c1" }, { true })
+        assertTrue("重启后应仍可撤", b.resume() is UndoResume.Live)
+        assertEquals("恢复出来的窗口要知道它写的是哪个文件", full, b.current()?.path)
+    }
+
+    check("升级前的旧记录仍能恢复 但路径为空") {
+        val f = File(tmpDir(), "pending.tab")
+        f.writeText("v=1\nbackupId=b1\nlabel=写入 notes/a.txt\nopenedAtMs=$t0\nexpiresAtMs=${t0 + span}\nconversationId=c1\n")
+        val b = PendingUndoBook(FileUndoPersistence(f), span, { t0 + 1_000L }, { "c1" }, { true })
+        assertTrue("旧记录也要给出按钮", b.resume() is UndoResume.Live)
+        assertEquals("旧记录没有路径：空串，不是从文案猜", "", b.current()?.path)
+    }
+
     println("== 2. 切会话 ==")
 
     check("别的会话收起，但不许清记录") {
@@ -166,6 +183,19 @@ fun main() {
         assertTrue("没有 book?.open：内存有按钮、磁盘没记录，重启就没了", openAt >= 0)
         assertTrue("落盘必须在开窗之后，且沿用 o.openedAtMs", openAt > offerAt)
         assertTrue("落盘不能自己再取一次时间", rec.contains("o.openedAtMs"))
+    }
+
+    check("记录落盘要带上路径") {
+        val rec = bodyAfter(facade, "fun record(", "@Synchronized")
+        assertTrue("book?.open 必须收到 path：否则恢复窗口失败时没据可查",
+            "o.openedAtMs, path)" in rec)
+    }
+
+    check("恢复窗口时把路径装回 offeredPath 不拿文案反推") {
+        val sy = bodyAfter(facade, "fun sync(", "fun peek(")
+        assertTrue("恢复分支必须从记录取 path", "book?.current()?.path" in sy)
+        val live = bodyAfter(sy, "if (v is UndoResume.Live)", "return")
+        assertTrue("恢复时不能从 label / 文案反推路径", "label" !in live)
     }
 
     check("窗口一结束，磁盘记录也要清") {

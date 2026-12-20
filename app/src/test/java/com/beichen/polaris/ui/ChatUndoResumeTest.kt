@@ -175,6 +175,37 @@ class ChatUndoResumeTest {
     }
 
     @Test
+    fun `恢复出来的窗口撤销失败 同一个文件下次仍会补问`() {
+        val s = MemStore()
+        facade(s).record("write_file", "notes/a.txt", "b1")
+        now += 2_000
+
+        // 新进程：从磁盘恢复出那颗按钮，用户按下去却失败（备份/内容对不上）
+        val again = facade(s, ok = false)
+        again.sync()
+        assertTrue(again.take() is UndoTake.Failed)
+        assertNotNull(
+            "恢复窗口的失败也要留下「哪个文件没退回去」——路径在记录里",
+            again.askNote("write_file", "notes/a.txt")
+        )
+        assertNull("别的文件不补问", again.askNote("write_file", "notes/b.txt"))
+    }
+
+    @Test
+    fun `旧记录没有路径 恢复窗口失败也不补问 不拿文案反推`() {
+        val s = MemStore()
+        // 升级前写下的记录：有 label「写入 notes/a.txt」，但没有 path 行
+        s.record = UndoRecord("b1", "写入 notes/a.txt", now, now + 15_000L, "c1")
+        val again = facade(s, ok = false)
+        again.sync()
+        assertTrue(again.take() is UndoTake.Failed)
+        assertNull(
+            "只有一句给人看的话，不能拿它当路径去补问",
+            again.askNote("write_file", "notes/a.txt")
+        )
+    }
+
+    @Test
     fun `没有存根时行为与以前一致`() {
         val f = ChatUndoFacade(restore = { true }, now = { now })
         f.record("write_file", "a.txt", "b1")

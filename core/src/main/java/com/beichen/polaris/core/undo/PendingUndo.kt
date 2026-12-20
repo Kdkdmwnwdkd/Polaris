@@ -37,7 +37,15 @@ data class UndoRecord(
     /** 截止时刻；**必须**是 `openedAtMs + span`，不接受别的值。 */
     val expiresAtMs: Long,
     /** 写入发生在哪个会话；空串 = 未知（与空串的当前会话互相匹配）。 */
-    val conversationId: String = ""
+    val conversationId: String = "",
+    /**
+     * 写的是哪个文件（工具层送进来的原样路径）；空串 = 不知道（旧记录 / 未提供）。
+     *
+     * 2026-12-20 补：恢复出来的窗口按撤销失败时，要靠它回答「哪个文件没退回去」。
+     * 不能从 [label] 反推——`shortPath` 把不同深度的同名文件压成一样的「…/notes/a.txt」，
+     * 按文案猜就会把补问问到另一个文件上。空串只表示「不知道」，不补问。
+     */
+    val path: String = ""
 )
 
 /** 一条记录在「现在」这个时刻的判决。 */
@@ -80,8 +88,10 @@ object PendingUndo {
 
     // —— 编码：key=value 行，与 FileBackupStore 的 meta 同一种形状 ——
     //
-    // 不用 JSON 的原因：这条记录只有五个字段，而 JSON 解析失败时的异常路径要额外
+    // 不用 JSON 的原因：这条记录只有六个字段，而 JSON 解析失败时的异常路径要额外
     // 包一层；行协议的坏法只有「少一行」，decode 返回 null 就结束了。
+    // path 是 2026-12-20 新增的可缺省行：旧记录没有它 → 空串（不补问），
+    // 旧版本读到带 path 的新记录也会忽略这行——所以不升 VERSION。
 
     fun encode(r: UndoRecord): String = buildString {
         append("v=").append(VERSION).append('\n')
@@ -90,6 +100,7 @@ object PendingUndo {
         append("openedAtMs=").append(r.openedAtMs).append('\n')
         append("expiresAtMs=").append(r.expiresAtMs).append('\n')
         append("conversationId=").append(esc(r.conversationId)).append('\n')
+        append("path=").append(esc(r.path)).append('\n')
     }
 
     fun decode(text: String): UndoRecord? {
@@ -106,7 +117,9 @@ object PendingUndo {
         // 空 id / 空文案在开窗那一刻就不该存在（见 UndoWindow.offer）；它们出现在记录里
         // 只可能是文件被改过或写坏了——这种记录不能变成按钮。
         if (id.isEmpty() || label.isEmpty()) return null
-        return UndoRecord(id, label, opened, expires, unesc(props["conversationId"] ?: ""))
+        // 旧记录没有 path 行：当作不知道（空串），不拒绝整条——15 秒窗口内还该给撤销按钮。
+        val path = unesc(props["path"] ?: "")
+        return UndoRecord(id, label, opened, expires, unesc(props["conversationId"] ?: ""), path)
     }
 
     /**

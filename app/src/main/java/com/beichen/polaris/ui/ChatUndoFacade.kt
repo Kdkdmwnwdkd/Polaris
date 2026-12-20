@@ -69,8 +69,9 @@ class ChatUndoFacade(
     /**
      * 上一次撤销没成功、还欠用户一句「这文件没退回去」的那个文件（§11.21.3 ④）。
      *
-     * 只在本进程内记录：跨进程恢复出来的窗口按撤销失败时，记录里只有一句给人看的
-     * 话（「写入 a.txt」），拿它反推路径会猜错，所以宁可不问——见总表的已知局限。
+     * 只在本进程内记录（撤销失败后进程再被杀，那一次失败不带进下一次启动）。
+     * 跨进程恢复出来的窗口按撤销失败时：2026-12-20 起记录里带着 `path`，
+     * [sync] 恢复窗口时把它装回 [offeredPath]；旧记录没有 path 就不补问，不拿文案反推。
      */
     private var failedPath: String? = null
 
@@ -127,7 +128,7 @@ class ChatUndoFacade(
         offeredPath = if (o != null) path else null
         // 与窗口用同一个 t：内存与落盘必须是同一份事实（差 1ms 在重启后就是「晚 1ms 消失」，
         // 差别小到测不出来，但「两处各自取时间」这个写法每加一个字段就会再错一次）。
-        if (o != null) book?.open(backupId.orEmpty(), label, o.openedAtMs)
+        if (o != null) book?.open(backupId.orEmpty(), label, o.openedAtMs, path)
         _extra.value = WriteUndo.noteWithHistory(total, history)
     }
 
@@ -153,6 +154,9 @@ class ChatUndoFacade(
             _offer.value = o
             if (o != null) {
                 restored = true
+                // §11.21.3 ④ 的跨进程补全（2026-12-20）：恢复的窗口也认得它写的是哪个文件。
+                // 旧记录 / 空 path → null（不补问），绝不从 label 那句「写入 a.txt」反推。
+                offeredPath = book?.current()?.path?.takeIf { it.isNotBlank() }
                 _extra.value = null
             }
             return

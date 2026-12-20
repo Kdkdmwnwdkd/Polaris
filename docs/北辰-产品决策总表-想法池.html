@@ -2017,8 +2017,50 @@ URI 失效与本机删除在系统层是同一件事，文案只能把两种可�
 审批链真调 <code>askNote</code> 且传 path / 跳过判定带 <code>undoNote == null</code> / 弹卡后 <code>acknowledgeFailed</code> /<br />
 卡片与浮层同源 / <code>record</code> 记 <code>offeredPath</code> / <code>take</code> 只失败留待办）；变异组 <code>undoask</code> 6 条全捕获<br />
 （只判工具不判文件 / 用显示格式判定 / 读工具也算写 / 后缀不看段边界 / 大小写归一 / 文案不说是哪个文件）。</p>
+<p><strong>已做（2026-12-20）：撤销失败后的补问，跨进程窗口这一半——把路径写进记录。</strong></p>
+<p>上一格的已知局限 ① 写着「跨进程恢复出来的窗口按撤销失败时，磁盘记录里只有一句给人看的话<br />
+（「写入 a.txt」），拿它反推路径会猜错，所以这种情况不补问」。这一格补的就是那半句<br />
+「要补得先把路径写进记录」：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong><code>UndoRecord.path</code> 是可选字段</strong>：老记录没有 <code>path=</code> 行 → 空串（不补问），不把整条作废、也不升 <code>VERSION</code></td>
+<td>升级前写下的记录在 15 秒窗口内重启连按钮都没了；旧版本读新记录少一行就丢</td>
+</tr>
+<tr>
+<td><strong>路径用同一个 <code>esc</code> 转义进记录</strong>（与 label 一样）</td>
+<td>文件名里有换行 / 反斜杠就把记录拆成两行，读出来少半截</td>
+</tr>
+<tr>
+<td><strong>空 path 不猜</strong>：不拿 <code>label</code>（「写入 a.txt」这种短化显示文案）反推</td>
+<td><code>shortPath</code> 把不同目录的同名文件压成一样，补问问到另一个文件上</td>
+</tr>
+<tr>
+<td><strong>恢复窗口时把记录里的 path 装回 <code>offeredPath</code></strong>（<code>ChatUndoFacade.sync</code>）</td>
+<td>恢复出来的窗口按撤销失败时 <code>failedPath</code> 是 null，同一个文件下一次写就被静默放行</td>
+</tr>
+<tr>
+<td>失败标记本体仍只在进程内：撤销失败后进程再被杀，那一次失败不带进下一次启动</td>
+<td>很久以前的一次失败在新进程里又冒出来问一句</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>core/undo/PendingUndo.kt</code>（<code>UndoRecord.path</code> 默认 <code>""</code>，encode/decode 增 <code>path=</code> 行）；<br />
+<code>core/undo/PendingUndoBook.kt</code>（<code>open(..., path: String = "")</code>）；<code>app/ui/ChatUndoFacade.kt</code><br />
+（<code>record</code> 把 path 传给 <code>book?.open</code>；<code>sync</code> 恢复 Live 窗口时<br />
+<code>offeredPath = book?.current()?.path?.takeIf { it.isNotBlank() }</code>）。</p>
+<p>判据：3 条 <code>PendingUndoTest</code> + 2 条 <code>PendingUndoBookTest</code> + 2 条 <code>ChatUndoResumeTest</code> 增补；<br />
+harness <code>run-undoresume-verification.sh</code> 18 条（新增 2 行为 + 2 读源码）；变异组 <code>resume</code><br />
+增 UR12–UR17 6 条全捕获（基线 55 条断言全绿）；单测 1753 → 1760（139 文件）、文本断言 2024 未增；<br />
+工具面 / AppGraph / harness 基线均不变（不新增工具与 runner）。</p>
 <p><strong>这一节到此收口</strong>：① 对话页气泡、② 编辑器的 15 秒窗口、③ 跨会话撤销、⑤ 背景图撤销、<br />
-⑥ 外观三项，都已在 2026-12-10 ~ 12-14 之间落地；④ 随本轮补齐。</p>
+⑥ 外观三项，都已在 2026-12-10 ~ 12-14 之间落地；④ 随本轮补齐（2026-12-20 再补跨进程窗口的路径）。</p>
 <h4>11.21.4 后果预演：这一步会让哪些东西失效</h4>
 <p>手机上一个动作的连带影响，比电脑上大得多——因为同一个账号登了几十个 App、共享一套权限和数据。</p>
 <div class="tblwrap"><table>

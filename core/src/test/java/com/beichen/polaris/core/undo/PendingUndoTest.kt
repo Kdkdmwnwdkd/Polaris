@@ -21,8 +21,9 @@ class PendingUndoTest {
         label: String = "写入 a.txt",
         opened: Long = t0,
         expires: Long = t0 + span,
-        conv: String = "c1"
-    ) = UndoRecord(id, label, opened, expires, conv)
+        conv: String = "c1",
+        path: String = ""
+    ) = UndoRecord(id, label, opened, expires, conv, path)
 
     private fun judge(
         r: UndoRecord?,
@@ -46,6 +47,32 @@ class PendingUndoTest {
         val r = rec(label = "写入 dir\\name\n第二行=带等号")
         val back = PendingUndo.decode(PendingUndo.encode(r))
         assertEquals("写入 dir\\name\n第二行=带等号", back?.label)
+    }
+
+    @Test
+    fun `path 跟着记录往返`() {
+        val r = rec(path = "/data/user/0/com.beichen.polaris/files/agent_workspace/notes/a.txt")
+        val back = PendingUndo.decode(PendingUndo.encode(r))
+        assertEquals(r, back)
+        assertEquals(
+            "/data/user/0/com.beichen.polaris/files/agent_workspace/notes/a.txt",
+            back?.path
+        )
+    }
+
+    @Test
+    fun `path 里的换行与反斜杠不会被拆成两行`() {
+        val r = rec(path = "/tmp/dir\\name/a\nb.txt")
+        assertEquals(r, PendingUndo.decode(PendingUndo.encode(r)))
+    }
+
+    @Test
+    fun `旧记录没有 path 行也能读 路径为空`() {
+        // 升级前写下的记录（15 秒窗口内重启）：仍要能恢复成按钮，只是不知道路径、不补问。
+        val text = "v=1\nbackupId=b1\nlabel=写入 a.txt\nopenedAtMs=$t0\nexpiresAtMs=${t0 + span}\nconversationId=c1\n"
+        val r = PendingUndo.decode(text)
+        assertEquals("b1", r?.backupId)
+        assertEquals("", r?.path)
     }
 
     @Test

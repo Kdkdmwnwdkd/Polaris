@@ -156,6 +156,25 @@ class PendingUndoBookTest {
     }
 
     @Test
+    fun `open 把路径写进记录 重启后读得回来`() {
+        val s = MemStore()
+        val full = "/data/user/0/com.beichen.polaris/files/agent_workspace/notes/a.txt"
+        book(s).open("b1", "写入 notes/a.txt", t0, full)
+        assertEquals(full, s.record?.path)
+
+        val again = book(s, now = { t0 + 1_000L })
+        assertTrue(again.resume() is UndoResume.Live)
+        assertEquals("恢复窗口后要知道它写的是哪个文件", full, again.current()?.path)
+    }
+
+    @Test
+    fun `不传路径时记录里的路径为空`() {
+        val s = MemStore()
+        book(s).open("b1", "写入 a.txt", t0)
+        assertEquals("", s.record?.path)
+    }
+
+    @Test
     fun `没有存根时一切照旧`() {
         val b = book(null)
         assertEquals(UndoResume.None, b.resume())

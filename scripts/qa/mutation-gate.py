@@ -4558,6 +4558,61 @@ MUTATIONS = [
         }""",
         "expect": ["进程启动只读一次盘"],
     },
+    # -------- ±±±±± 撤销记录的路径（§11.21.3 ④ 续，2026-12-20） --------
+    {
+        # 落盘不写 path 行：往返后路径丢了，恢复窗口撤销失败时没据可查、不补问。
+        "id": "UR12 记录不写路径",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": r'''        append("path=").append(esc(r.path)).append('\n')''',
+        "new": r'''        // 不写 path''',
+        "expect": ["path 跟着记录往返"],
+    },
+    {
+        # 路径不转义：文件名里带换行/反斜杠就把记录拆成两行，读出来少半截。
+        "id": "UR13 路径不转义",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": r'''        append("path=").append(esc(r.path)).append('\n')''',
+        "new": r'''        append("path=").append(r.path).append('\n')''',
+        "expect": ["path 里的换行与反斜杠不会被拆成两行"],
+    },
+    {
+        # 解码不读 path：换进程后 path 永远为空，恢复窗口的失败不补问。
+        "id": "UR14 读记录时丢掉路径",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": r'''        val path = unesc(props["path"] ?: "")''',
+        "new": r'''        val path = ""''',
+        "expect": ["path 跟着记录往返"],
+    },
+    {
+        # 缺 path 行就把整条记录作废：升级前写下的记录在 15 秒内重启时连按钮都没了。
+        "id": "UR15 旧记录缺 path 行就作废",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": r'''        val path = unesc(props["path"] ?: "")''',
+        "new": r'''        val path = unesc(props["path"] ?: return null)''',
+        "expect": ["旧记录没有 path 行也能读 路径为空"],
+    },
+    {
+        # 没 path 行时拿 label 顶层文案反推：`shortPath` 把同名不同目录压成一样，补问会问错文件。
+        "id": "UR16 旧记录拿文案当路径",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndo.kt",
+        "old": r'''        val path = unesc(props["path"] ?: "")''',
+        "new": r'''        val path = unesc(props["path"] ?: label)''',
+        "expect": ["旧记录没有 path 行也能读 路径为空"],
+    },
+    {
+        # open 收下 path 却不放进记录：内存里知道、磁盘上没有，重启后补问断线。
+        "id": "UR17 记录簿不存路径",
+        "group": "resume",
+        "file": "core/src/main/java/com/beichen/polaris/core/undo/PendingUndoBook.kt",
+        "old": r'''            path = path''',
+        "new": r'''            path = ""''',
+        "expect": ["open 把路径写进记录"],
+    },
     # -------- ±±±±± 坑图按页面分小节（§11.21.2 未做项，2026-12-13） --------
     {
         # 应用整体不排最后：99 次的「跑了条命令」顶到第一屏，用户点进「想看支付页」
