@@ -902,4 +902,10 @@
 #   停止回调·不再 clickable / Canvas 画两条弧走 sweepDegrees / 未按满只 Toast 不动作 /
 #   rememberUpdatedState + pointerInput(Unit) 防重组打断 / ChatScreen 改用组件·旧内联已删 /
 #   零 Android 零依赖零 import、不落盘、不加工具）。
-231
+# 2026-12-21：231 → 232（新增 run-idle-watch-verification.sh，§11.17.4 (4) 连续 3 分钟没有新操作自动结束）。
+#   10 条：5 条行为（阈值整 3 分钟·差 1ms 不算 / 无锚点不算空闲 / 时钟回拨按 0 / 空闲差值 /
+#   自动结束文案说清原因·不是模型出错·怎么继续）+ 5 条读源码钉接线（IdleWatch 事件起停表与 reset /
+#   5 秒心跳·等用户四态重置·只调一次 onIdle 再 break / ChatViewModel wrap 包 production()、
+#   停止文案认领 autoEnded 拼 notice / GenerationRunController 正文与思考各 touch 一次 /
+#   IdleEnd 零依赖零 import·不落盘·不加工具·AppGraph 登记）。
+232

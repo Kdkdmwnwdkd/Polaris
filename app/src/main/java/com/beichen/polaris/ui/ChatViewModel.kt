@@ -891,7 +891,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     private val generation: GenerationRunController = GenerationRunController(
         scope = viewModelScope,
         onCancelGeneration = { runtime.cancel(RuntimeSessions.UI_MAIN) },
-        activeId = { _activeConversationId.value },
+        activeId = { _activeConversationId.value }, onDelta = { com.beichen.polaris.core.agent.IdleWatch.touch() },
         onStarted = {
             _truncationNotice.value = null
             receipt.begin().also { chatUndo.beginTurn() }.also { turnGauge.reset() }
@@ -1583,7 +1583,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // 修掉「AI 干完什么都在黑盒里、跑完才甩结果」的体验缺陷
         onEvent = ::handleAgentEvent,
         // R5+P5-1：回合事件 → 文本行（给人看，定位未配对 end 的 tool.start）+ NDJSON 流水（给脚本算）
-        observer = TurnObservers.production(),
+        observer = com.beichen.polaris.core.agent.IdleWatch.wrap(TurnObservers.production(), viewModelScope, { pendingApproval.value != null || askUserPending.value != null || planPending.value != null || relayPending.value != null }, { stop() }),
         // Phase 2 DoD②：T01 流式文本增量 → 打字机草稿气泡（重新生成的新变体流式填入）
         onTextDelta = ::handleTextDelta,
         // 功能五（P1-9）：推理过程增量 → handleReasoningDelta（与正文分流，UI 折叠块）
@@ -2242,7 +2242,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                         // 已流式生成的正文本都被丢了——用户看到"保留"却找不到内容，比丢内容更糟。
                         val partial = partialDraft?.trim()
                         val notice = StopNotice.notice(messages.value.takeLastWhile { it !is UiItem.User }) { n -> registry.get(n)?.let { com.beichen.polaris.core.agent.ToolBudget.readOnlyOf(it) } }
-                        val stopText = (if (!partial.isNullOrBlank()) { emitTo(UiItem.Assistant(partial, timeMs = System.currentTimeMillis())); "⏹ 已停止。以上是停止前已生成的部分，可基于它继续提问。" } else { "⏹ 已停止。本次没有生成任何内容。" }) + "\n" + notice.text
+                        val stopText = (if (!partial.isNullOrBlank()) { emitTo(UiItem.Assistant(partial, timeMs = System.currentTimeMillis())); "⏹ 已停止。以上是停止前已生成的部分，可基于它继续提问。" } else { "⏹ 已停止。本次没有生成任何内容。" }) + (if (com.beichen.polaris.core.agent.IdleWatch.consumeAutoEnded()) "\n" + com.beichen.polaris.core.agent.IdleEnd.notice() else "") + "\n" + notice.text
                         val stopItem = UiItem.Assistant(stopText, timeMs = System.currentTimeMillis(), synthetic = true, action = if (notice.canRetreat) com.beichen.polaris.core.UiAction.OPEN_FILE_BACKUP else "")
                         // hotfix30：停止气泡只上屏当前显示的正是 owner 会话时（切走期间只落盘）
                         emitTo(stopItem)

@@ -2341,6 +2341,33 @@ harness 基线 228 → 229、文本断言 2024 未增、工具面 66 未变、Ap
 再按住不放 → 圈转满一秒才停；按住半秒松手 → 继续说、圈消失、任务不停。
 
 
+**2026-12-21 第六十六轮**：§11.17.4 (4) 连续 3 分钟没有新操作，任务自动结束——不是提示，是收掉并说清原因。
+
+DSH-Go 对卡住的任务给的是阈值 3 分钟的**终止**，不是再弹一句提示。本轮把它做成：
+一轮里 3 分钟没有任何新动静 → 自动调既有 `stop()` 收掉本轮，并在停止文案里说清原因与后路。
+
+| 规则 | 写歪了会怎样 |
+|---|---|
+| 阈值整整 3 分钟（`IdleEnd.LIMIT_MS=180000`），`shouldEnd` 差 1 毫秒不算 | 刚停一下就被掐；或等满 3 分钟还不收 |
+| 没有锚点按 0、时钟回拨按 0（`idleMs` 不出负数） | 首轮还没开始就被收掉；时间往前调一次任务就没了 |
+| 新操作 = 回合事件 + 流式正文/思考增量（`GenerationRunController.onDelta` → `IdleWatch.touch()`） | 模型正连续吐字被当成卡住；纯对话被 3 分钟掐断 |
+| 审批卡 / 提问卡 / 计划卡 / 接力卡任一挂着 → `waitingForUser` 每拍重置计时 | 用户在看审批页，3 分钟后任务自己没了 |
+| 5 秒一拍问纯判定（`TICK_MS=5000`）；到点先置 `ending` 再回调、只调一次后 `break` | 收尾还没完又触发第二遍；回合结束表还在空转 |
+| 到点走既有 `stop()`；停止文案认领 `consumeAutoEnded()` 拼 `IdleEnd.notice()` | 只有冷冰冰一句「已停止」，用户以为模型坏了或不知进度还在 |
+| `IdleWatch.wrap` 包在 `TurnObservers.production()` 外面；`TurnEnded` 立刻停表 | 两轮之间空转；为接看门把纯状态机拖进 core 依赖 |
+| 不落盘、不加工具、单例登记 `AppGraph`（52 → 53） | 测试间残留计时器，下一个用例被凭空收掉 |
+
+边界：只对主对话循环生效（子代理不走本看门）；§7 的「20 秒无新内容提示」仍是独立一条（未做）。
+写点：`core/agent/IdleEnd.kt`（新，零 Android、零依赖、零 import）；`core/agent/IdleWatch.kt`（新：
+观察者包装 + 5 秒心跳 + `consumeAutoEnded` + `reset`）；`GenerationRunController.kt` 增 `onDelta` 回调
+（正文/思考增量各调一次，仍只依赖协程与 stdlib）；`ChatViewModel.kt` wrap 包 production()、`onDelta`
+接 `IdleWatch.touch()`、停止文案拼 notice（行数仍 2785）；`AppGraph.kt` 登记 IdleWatch。
+
+判据：6 条 `IdleEndTest` + 新 harness `run-idle-watch-verification.sh` 10 条（5 行为 + 5 读源码钉接线）+
+变异组 `idleend` IE1–IE11 全捕获；单测 1816 → 1822（145 → 146 文件）、harness 基线 231 → 232、
+文本断言 2024 未增、工具面 66 未变。真机验证：让模型停在一条很慢的请求上 → 3 分钟（±5 秒）后
+本轮自动收掉，气泡带「3 分钟没有任何新操作…不是模型出错…说继续可从断点接着做」；流式长回答超过 3 分钟
+不会被打断；审批卡挂着超过 3 分钟不会自动结束，回答后重新计 3 分钟。
 ## 1. 上手三条命令
 
 ```bash

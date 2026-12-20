@@ -76,6 +76,8 @@ internal class GenerationRunController(
      * 还有一段窗口，其间旧回合的迟到事件仍会被事件闸门当成当前回合透传。
      */
     private val onCancelGeneration: () -> Unit = {},
+    /** §11.17.4 (4)：流式增量（正文/思考）也算新动静——留成回调，控制器仍只依赖协程与 stdlib。 */
+    private val onDelta: () -> Unit = {},
 ) {
 
     private val draftLock = Any()
@@ -132,12 +134,14 @@ internal class GenerationRunController(
     }
 
     fun appendText(delta: String) = synchronized(draftLock) {
+        onDelta() // §11.17.4 (4)：正在吐字不算卡住
         val buf = draftBuffer ?: StringBuilder().also { draftBuffer = it }
         buf.append(delta)
         if (isOwnerActive()) _draft.value = buf.toString()
     }
 
     fun appendReasoning(delta: String) = synchronized(draftLock) {
+        onDelta() // §11.17.4 (4)：想的过程也在动
         val buf = reasoningBuffer ?: StringBuilder().also { reasoningBuffer = it }
         buf.append(delta)
         if (isOwnerActive()) _reasoning.value = buf.toString()

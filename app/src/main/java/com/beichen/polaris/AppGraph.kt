@@ -38,6 +38,7 @@ import com.beichen.polaris.core.agent.RelayBroker
 import com.beichen.polaris.core.agent.ApprovalInbox
 import com.beichen.polaris.core.agent.TaskDeadline
 import com.beichen.polaris.core.agent.ThermalGuard
+import com.beichen.polaris.core.agent.IdleWatch
 import com.beichen.polaris.core.build.BuildEngine
 import com.beichen.polaris.core.llm.local.AndroidDeviceProbe
 import com.beichen.polaris.core.llm.local.LlamaJni
@@ -360,6 +361,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "审批超时无人回应 → 待办箱（回到对话重试 / 不用了），只在内存里",
                 reset = { ApprovalInbox.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "IdleWatch",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "一轮的新动静（回合事件 + 流式增量）↔ 连续 3 分钟没动静自动结束的计时器",
+                reset = { IdleWatch.reset() }
             )
         )
 

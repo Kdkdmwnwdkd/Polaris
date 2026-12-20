@@ -1698,6 +1698,51 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p>小米超级岛、ColorOS 流体云、荣耀 MagicOS，三家都吃。这比自己画悬浮窗省事，而且<strong>系统级的位置最不容易被忽略</strong>。</p>
 <p><strong>（4）连续 3 分钟没有新操作，任务自动结束。</strong></p>
 <p>我们 §7 待验证里挂着"20 秒无新内容提示"。它给的是另一条：<strong>不是提示，是终止</strong>，阈值 3 分钟。两条不冲突，可以都要：20 秒提示、3 分钟终止。</p>
+<p><strong>已做（2026-12-21）：连续 3 分钟没有新操作，任务自动结束——不是提示，是收掉并说清原因。</strong></p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>阈值整整 3 分钟</strong>（<code>IdleEnd.LIMIT_MS=180000</code>），<code>shouldEnd</code> 差 1 毫秒不算</td>
+<td>刚停一下就被掐；或等满 3 分钟还不收</td>
+</tr>
+<tr>
+<td><strong>没有锚点不算空闲</strong>（<code>lastActivityMs&lt;=0</code> 按 0）；<strong>时钟回拨也按 0</strong>（<code>now&lt;=last</code> 不出现负数）</td>
+<td>首轮还没开始就被收掉；时间往前调一次任务就没了</td>
+</tr>
+<tr>
+<td><strong>什么算新操作</strong>：回合事件（开始 / LLM 调用 / 工具开始结束 / 步收口 / 结束）+ 流式正文与思考增量（<code>onDelta</code> → <code>IdleWatch.touch()</code>）</td>
+<td>模型正在连续吐字被当成卡住；或只认工具、纯对话被 3 分钟掐断</td>
+</tr>
+<tr>
+<td><strong>等用户不算卡住</strong>：审批卡 / 提问卡 / 计划卡 / 接力卡任一挂着，每拍重置计时（<code>waitingForUser</code>）</td>
+<td>用户在看审批页，3 分钟后任务自己没了</td>
+</tr>
+<tr>
+<td><strong>5 秒一拍问纯判定</strong>（<code>TICK_MS=5000</code>），到点先置 <code>ending</code> 再回调、<strong>只调一次</strong>后 <code>break</code></td>
+<td>收尾还没完又触发第二遍；回合结束表还在空转</td>
+</tr>
+<tr>
+<td><strong>到点走既有 <code>stop()</code> 收尾</strong>，停止文案认领 <code>consumeAutoEnded()</code> 拼 <code>IdleEnd.notice()</code>（说清原因、不是模型出错、说「继续」可接着做）</td>
+<td>只有一句冷冰冰的「已停止」，用户以为模型坏了、或不知道进度还在</td>
+</tr>
+<tr>
+<td><strong>观察者外面包一层 <code>IdleWatch.wrap</code></strong>，<code>TurnEnded</code> 立刻停表；控制器只留 <code>onDelta</code> 回调（仍只依赖协程与 stdlib）</td>
+<td>两轮之间空转；为接看门把纯状态机拖进 core 依赖</td>
+</tr>
+<tr>
+<td><strong>不落盘、不加工具、单例登记 <code>AppGraph</code>（52 → 53）</strong></td>
+<td>测试间残留计时器，下一个用例被凭空收掉</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：只对主对话循环生效（子代理不走本看门）；本看门负责「静止 3 分钟」这一条，§7 的「20 秒无新内容提示」仍是独立的一条（未做）。写点：<code>core/agent/IdleEnd.kt</code>（新，零 Android、零依赖、零 import）、<code>core/agent/IdleWatch.kt</code>（新，核心计时器）、<code>GenerationRunController.kt</code>（+<code>onDelta</code> 回调）、<code>ChatViewModel.kt</code>（wrap 包观察者 + 停止文案认领，行数仍 2785）、<code>AppGraph.kt</code>（登记）。</p>
+<p>判据：6 条 <code>IdleEndTest</code> + harness <code>run-idle-watch-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+ 变异组 <code>idleend</code> IE1–IE11 全捕获；单测 1816 → 1822（145 → 146 文件）、harness 基线 231 → 232、文本断言 2024 未增、工具面 66 未变。</p>
 <h4>11.17.5 唯一在解决"脑子"的：从做过的事里学</h4>
 <p>六个项目里，五個都在做"手"和"看得见的界面"。只有 DSH-Go 这一节在解决 §11 的主线——<strong>让第二十次比第一次更准</strong>。</p>
 <p>它的机制完整得可以直接抄，而且每一处判定都有理由：</p>

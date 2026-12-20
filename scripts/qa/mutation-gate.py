@@ -1207,6 +1207,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.HoldStopTest"],
     },
+    # §11.17.4 (4) 连续 3 分钟没有新操作自动结束（2026-12-21）：IdleEnd 纯规则（零 Android、零依赖、零 import）。
+    # 坏法都是「不报错、只是把空闲判定做歪」：阈值不是整 3 分钟 / 差 1 毫秒就到点 /
+    # 无锚点当闲了很久 / 时钟回拨算成负数或按一半算 / 文案丢原因·丢不是模型出错·丢怎么继续。
+    "idleend": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/IdleEndTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.IdleEndTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -7604,6 +7614,106 @@ MUTATIONS = [
         "old": r'    fun hint(): String = "按住 1 秒才会停止（松手取消）"',
         "new": r'    fun hint(): String = "点一下即可停止"',
         "expect": ["短按提示写清按住一秒与松手取消"],
+    },
+
+    {
+        # 阈值改成 2 分钟：用户看个通知回来任务已经没了。
+        "id": "IE1 阈值改成 2 分钟",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'    const val LIMIT_MS: Long = 3 * 60_000L',
+        "new": r'    const val LIMIT_MS: Long = 2 * 60_000L',
+        "expect": ["阈值整整 3 分钟"],
+    },
+    {
+        # 阈值多 1 毫秒：满 3 分钟那一瞬间还不算，口径与文档差一笔。
+        "id": "IE2 阈值多加 1 毫秒",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'    const val LIMIT_MS: Long = 3 * 60_000L',
+        "new": r'    const val LIMIT_MS: Long = 3 * 60_000L + 1L',
+        "expect": ["阈值整整 3 分钟"],
+    },
+    {
+        # 到点边界丢等号：正好满 3 分钟反而不结束。
+        "id": "IE3 到点边界改成严格大于",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        idleMs(lastActivityMs, nowMs) >= LIMIT_MS',
+        "new": r'        idleMs(lastActivityMs, nowMs) > LIMIT_MS',
+        "expect": ["差 1 毫秒不算到点"],
+    },
+    {
+        # 到点边界多 1 毫秒：按满 3 分钟还要再等 1 毫秒才收。
+        "id": "IE4 到点判定多 1 毫秒",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        idleMs(lastActivityMs, nowMs) >= LIMIT_MS',
+        "new": r'        idleMs(lastActivityMs, nowMs) >= LIMIT_MS + 1L',
+        "expect": ["差 1 毫秒不算到点"],
+    },
+    {
+        # 判定提前一半：差 90 秒就当闲满 3 分钟。
+        "id": "IE5 到点判定提前到一半阈值",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        idleMs(lastActivityMs, nowMs) >= LIMIT_MS',
+        "new": r'        idleMs(lastActivityMs, nowMs) >= LIMIT_MS / 2L',
+        "expect": ["差 1 毫秒不算到点"],
+    },
+    {
+        # 没有锚点当成闲了很久：首轮还没开始就被收掉。
+        "id": "IE6 锚点 0 当成有效",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        if (lastActivityMs <= 0L || nowMs <= lastActivityMs) 0L else nowMs - lastActivityMs',
+        "new": r'        if (lastActivityMs < 0L || nowMs <= lastActivityMs) 0L else nowMs - lastActivityMs',
+        "expect": ["没有锚点不算空闲"],
+    },
+    {
+        # 时钟回拨不按 0：空闲时长算出负数，--print 与界面都见鬼。
+        "id": "IE7 时钟回拨不按 0",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        if (lastActivityMs <= 0L || nowMs <= lastActivityMs) 0L else nowMs - lastActivityMs',
+        "new": r'        if (lastActivityMs <= 0L) 0L else nowMs - lastActivityMs',
+        "expect": ["时钟回拨不算空闲"],
+    },
+    {
+        # 空闲时长算成一半：满 3 分钟时只算 90 秒，永远到不了点。
+        "id": "IE8 空闲时长算成一半",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        if (lastActivityMs <= 0L || nowMs <= lastActivityMs) 0L else nowMs - lastActivityMs',
+        "new": r'        if (lastActivityMs <= 0L || nowMs <= lastActivityMs) 0L else (nowMs - lastActivityMs) / 2L',
+        "expect": ["差 1 毫秒不算到点", "空闲时长就是差值"],
+    },
+    {
+        # 文案丢「不是模型出错」：用户以为模型炸了，去重发一遍。
+        "id": "IE9 文案丢掉不是模型出错",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        "已连续 3 分钟没有任何新操作，这一轮已自动结束（不是模型出错）。说「继续」可从断点接着做。"',
+        "new": r'        "已连续 3 分钟没有任何新操作，这一轮已自动结束。说「继续」可从断点接着做。"',
+        "expect": ["自动结束文案说清"],
+    },
+    {
+        # 文案不说怎么继续：用户不知道该说「继续」，以为只能重来。
+        "id": "IE10 文案丢掉如何继续",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        "已连续 3 分钟没有任何新操作，这一轮已自动结束（不是模型出错）。说「继续」可从断点接着做。"',
+        "new": r'        "已连续 3 分钟没有任何新操作，这一轮已自动结束（不是模型出错）。"',
+        "expect": ["自动结束文案说清"],
+    },
+    {
+        # 文案时间写错：说 2 分钟，与判定的 3 分钟对不上账。
+        "id": "IE11 文案时间写成 2 分钟",
+        "group": "idleend",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/IdleEnd.kt",
+        "old": r'        "已连续 3 分钟没有任何新操作，这一轮已自动结束（不是模型出错）。说「继续」可从断点接着做。"',
+        "new": r'        "已连续 2 分钟没有任何新操作，这一轮已自动结束（不是模型出错）。说「继续」可从断点接着做。"',
+        "expect": ["自动结束文案说清"],
     },
 
 ]

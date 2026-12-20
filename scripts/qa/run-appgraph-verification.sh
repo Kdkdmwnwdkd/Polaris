@@ -121,7 +121,9 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 #   不登记则 resetAll 后上一个用例的节拍与回调残留。
 # 2026-12-20：51 → 52。新增 ApprovalInbox（审批待办箱：审批超时落一条待办，用户回来重试/不用了）——
 #   不登记则 resetAll 后上一个用例的待办残留，下一个用例一进待办页就看到别人的确认。
-check("A1 清单条数为 52", len(entries) == 52, f"实际 {len(entries)}")
+# 2026-12-20：52 → 53。新增 IdleWatch（空闲看门：一轮 3 分钟没新操作自动结束，有计时器 job）——
+#   不登记则 resetAll 后上一轮的计时器还在跑，下一个用例被凭空收掉。
+check("A1 清单条数为 53", len(entries) == 53, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})
