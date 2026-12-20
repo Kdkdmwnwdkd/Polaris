@@ -1185,6 +1185,18 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.MemoryGuardTest"],
     },
+    # §11.17.8 (2) 审批待办箱（2026-12-20）：ApprovalInbox 纯规则（只依赖 coroutines 的 StateFlow）。
+    # 坏法都是「不报错、只是把待办做歪」：时效/上限/摘要常量放大 / 过期边界差等号 /
+    # 合并只看工具不看摘要、不累计次数、不顺延时限 / 满了挤最新 / 历史不裁剪 /
+    # 已裁决可改判 / 过期还能批 / 未知 id 不报 Missing / 倒计时向下取整 /
+    # 重试话术丢摘要·空摘要编话 / reset 不清 id 与待处理流。
+    "approvalinbox": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/ApprovalInboxTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.ApprovalInboxTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -7330,6 +7342,186 @@ MUTATIONS = [
         "old": "            history.clear()\n            currentPressure = Pressure.NORMAL\n            lowerStreak = 0",
         "new": "            history.clear()\n            lowerStreak = 0",
         "expect": ["summary 说人话"],
+    },
+    {
+        # 时限从 10 分钟缩到 5 分钟：用户刚离开一会儿回来就发现待办没了。
+        "id": "AI1 待办时限改成 5 分钟",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'    const val TTL_MS: Long = 10 * 60_000L',
+        "new": r'    const val TTL_MS: Long = 5 * 60_000L',
+        "expect": ["超时进待办"],
+    },
+    {
+        # 待办上限砍半：20 条里后 10 条全被挤掉。
+        "id": "AI2 待办上限改成 10 条",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'    const val MAX_OPEN: Int = 20',
+        "new": r'    const val MAX_OPEN: Int = 10',
+        "expect": ["待办满 20"],
+    },
+    {
+        # 历史上限砍半：最近 10 条之前的处理记录全丢。
+        "id": "AI3 历史上限改成 10 条",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'    const val MAX_DONE: Int = 20',
+        "new": r'    const val MAX_DONE: Int = 10',
+        "expect": ["已处理历史只留最近 20"],
+    },
+    {
+        # 摘要上限砍成 100 字：卡片后段的事看不清，用户认不出是哪次。
+        "id": "AI4 摘要上限改成 100 字",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'    const val MAX_SUMMARY: Int = 300',
+        "new": r'    const val MAX_SUMMARY: Int = 100',
+        "expect": ["摘要去换行"],
+    },
+    {
+        # 过期边界丢等号：恰好到点那一下还能补批。
+        "id": "AI5 过期边界改成严格大于",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'            if (t.status == Status.PENDING && nowMs >= t.expiresAtMs) {',
+        "new": r'            if (t.status == Status.PENDING && nowMs > t.expiresAtMs) {',
+        "expect": ["过期边界", "refresh 扫过期"],
+    },
+    {
+        # 进待办前不先扫过期：过期的那条还挂着「待处理」，新的一次被并进去。
+        "id": "AI6 记待办前不先扫过期",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": "    ): Ticket = synchronized(lock) {\n        sweep(nowMs)\n        val clean = summary.trim()",
+        "new": "    ): Ticket = synchronized(lock) {\n        val clean = summary.trim()",
+        "expect": ["同一件事过期后再发生"],
+    },
+    {
+        # 合并不累计次数：同一件事三次没人理也显示 1 次。
+        "id": "AI7 合并不累计次数",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'            val next = same.copy(repeats = same.repeats + 1, expiresAtMs = nowMs + TTL_MS)',
+        "new": r'            val next = same.copy(repeats = same.repeats, expiresAtMs = nowMs + TTL_MS)',
+        "expect": ["同一件事重复无人回应合并"],
+    },
+    {
+        # 合并顺延写错：过期时刻保留第一次的，第三次反而比第一次先过期。
+        "id": "AI8 合并不顺延时限",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'            val next = same.copy(repeats = same.repeats + 1, expiresAtMs = nowMs + TTL_MS)',
+        "new": r'            val next = same.copy(repeats = same.repeats + 1, expiresAtMs = same.expiresAtMs)',
+        "expect": ["同一件事重复无人回应合并"],
+    },
+    {
+        # 合并只看工具名不看摘要：同一工具两种不同操作并成一张待办，点允许重试错事。
+        "id": "AI9 合并只看工具不看摘要",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'            it.status == Status.PENDING && it.toolName == toolName && it.summary == clean',
+        "new": r'            it.status == Status.PENDING && it.toolName == toolName',
+        "expect": ["工具或摘要不同各记一条"],
+    },
+    {
+        # 上限判定差一：满 20 条还继续加，待办箱无界增长。
+        "id": "AI10 上限判定少等号",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'        if (items.count { it.status == Status.PENDING } >= MAX_OPEN) {',
+        "new": r'        if (items.count { it.status == Status.PENDING } > MAX_OPEN) {',
+        "expect": ["待办满 20"],
+    },
+    {
+        # 满了挤最新的：最该被处理的（最老的）永远挤不掉。
+        "id": "AI11 满了挤掉最新的",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'            val oldest = items.firstOrNull { it.status == Status.PENDING }',
+        "new": r'            val oldest = items.lastOrNull { it.status == Status.PENDING }',
+        "expect": ["待办满 20"],
+    },
+    {
+        # 已处理历史不裁剪：待办箱自己变成内存泄漏。
+        "id": "AI12 历史不裁剪",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'        if (done <= MAX_DONE) return',
+        "new": r'        if (done <= MAX_DONE + 100) return',
+        "expect": ["已处理历史只留最近 20"],
+    },
+    {
+        # 已裁决还能改判：拒绝过的点允许就变成允许。
+        "id": "AI13 已裁决可改判",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'            else -> Take.AlreadyDecided(t)',
+        "new": r'            else -> if (action == Action.ALLOW) Take.Allowed(t) else Take.Denied(t)',
+        "expect": ["拒绝同样收口"],
+    },
+    {
+        # 过期还能批：一小时前的确认补批成允许。
+        "id": "AI14 过期也能批",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'            Status.EXPIRED -> Take.Expired(t)',
+        "new": r'            Status.EXPIRED -> Take.Allowed(t)',
+        "expect": ["过期边界"],
+    },
+    {
+        # 未知 id 返回一个假记录而不是 Missing：界面以为处理成功。
+        "id": "AI15 未知 id 不报 Missing",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'        if (idx < 0) return Take.Missing',
+        "new": r'        if (idx < 0) return Take.AlreadyDecided(Ticket(0, "", "", "", 0, 0))',
+        "expect": ["未知 id"],
+    },
+    {
+        # 倒计时向下取整：差 1 毫秒显示 0 秒，看着像已经失效。
+        "id": "AI16 倒计时向下取整",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'        return ((left + 999L) / 1_000L).toInt()',
+        "new": r'        return (left / 1_000L).toInt()',
+        "expect": ["剩余秒数向上取整"],
+    },
+    {
+        # 重试话术丢摘要：模型收到一句「同意了 ui_tap」，不知道要做什么。
+        "id": "AI17 重试话术丢摘要",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'            "${ticket.toolName}：${ticket.summary.take(120)}"',
+        "new": r'            ticket.toolName',
+        "expect": ["retryMessage"],
+    },
+    {
+        # 空摘要分支写反：没有摘要时硬拼一个冒号（或反过来替用户编一句）。
+        "id": "AI18 空摘要分支失效",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": r'        val what = if (ticket.summary.isBlank()) {',
+        "new": r'        val what = if (ticket.summary.length > 9999) {',
+        "expect": ["retryMessage"],
+    },
+    {
+        # reset 不重置 id：上一个用例的 id 漏到下一个。
+        "id": "AI19 reset 不重置 id",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": "            items.clear()\n            nextId = 1L\n            _open.value = emptyList()",
+        "new": "            items.clear()\n            _open.value = emptyList()",
+        "expect": ["reset 清空"],
+    },
+    {
+        # reset 不清待处理流：界面还挂着已清掉的旧待办。
+        "id": "AI20 reset 不清待处理流",
+        "group": "approvalinbox",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt",
+        "old": "            items.clear()\n            nextId = 1L\n            _open.value = emptyList()",
+        "new": "            items.clear()\n            nextId = 1L",
+        "expect": ["reset 清空"],
     },
 ]
 

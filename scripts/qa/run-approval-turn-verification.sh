@@ -28,6 +28,7 @@ echo "[1/2] compiling approval-turn harness ..."
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/ApprovalGrouping.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/tool/ToolCatalog.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/DenyMessage.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/ApprovalInbox.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/ApprovalTurn.kt" \
   "$ROOT/scripts/qa/ApprovalTurnVerification.kt"
 

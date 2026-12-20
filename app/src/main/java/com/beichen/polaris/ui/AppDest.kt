@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
@@ -111,6 +112,13 @@ enum class AppDest(
      * 不是工作页。
      */
     NOT_DONE("not-done", "没做的事", "没做的事", Icons.Outlined.History),
+    /**
+     * 审批待办（§11.17.8 (2)）：错过的确认卡不再只留一行日志——回来能逐条「让它重试 / 不用了」。
+     *
+     * 与「没做的事」同一组（都记「这次没做」），差别是这一页**能处理**：只读记录之外，
+     * 用户还能把那次无人回应的确认补一次同意。不进抽屉，从设置 → 数据进入。
+     */
+    APPROVAL_INBOX("approval-inbox", "审批待办", "审批待办", Icons.Outlined.Inbox),
     BOOKMARKS("bookmarks", "收藏", "收藏", Icons.Outlined.Bookmark),
     /** W-69：全部对话——抽屉只留最近 8 条，旧的按标题找不到了，补一个完整列表页。 */
     CONVERSATIONS("conversations", "全部对话", "全部对话", Icons.Outlined.History),

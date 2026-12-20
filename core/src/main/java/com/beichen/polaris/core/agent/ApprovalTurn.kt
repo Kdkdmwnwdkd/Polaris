@@ -8,7 +8,8 @@ package com.beichen.polaris.core.agent
  *  - **截图缓存**：本回合批准过 `ui_screenshot` 后不再问（W-8 P1-C）。W-23 之前的真机
  *    日志里「看一眼点一下」被对话框反复打断。
  *  - **超时后不再弹卡**：本回合已经有一张卡没人回应时，后续需要审批的调用直接拒，
- *    30 秒都不让人等第二遍。
+ *    30 秒都不让人等第二遍。超时那一下同时把事件交进 [ApprovalInbox]（§11.17.8 (2)），
+ *    让错过的确认变成回来后还能处理的待办（只记日志和 NotDone 等于没问过）。
  *
  * ## 为什么这段要从 ViewModel 搬出来
  *
@@ -68,8 +69,16 @@ class ApprovalTurn(
      * @param toolName 工具名（用于判断是否读屏组、以及日志措辞）
      * @param outcome 审批结果：允许 / 拒绝 / **null = 时限内无人回应**
      * @param screenshotGroup 本次是否为截图组（只有它享受回合缓存）
+     * @param summary 审批卡正文（§11.17.8 (2)：超时时带进待办，用户回来认得出是哪件事）
+     * @param conversationId 当时所在对话（空 = 未知；待办重试时回到它）
      */
-    fun record(toolName: String, outcome: Boolean?, screenshotGroup: Boolean): String = when (outcome) {
+    fun record(
+        toolName: String,
+        outcome: Boolean?,
+        screenshotGroup: Boolean,
+        summary: String = "",
+        conversationId: String = ""
+    ): String = when (outcome) {
         true -> {
             if (screenshotGroup) screenshotApproved = true
             // 只要中间允许过一次，「连续拒绝」就断了，计数归零。
@@ -88,6 +97,9 @@ class ApprovalTurn(
         null -> {
             timedOut = true
             screenReadDenials = 0
+            // §11.17.8 (2)：只记日志和 NotDone 等于没问过——落一条待办，用户回来还能处理。
+            // 只在这一个分支记：允许/拒绝都不该在待办里留下「待处理」的假象。
+            ApprovalInbox.miss(toolName, summary, conversationId)
             "超时（时限内无人回应），本轮后续不再弹卡"
         }
     }

@@ -2178,11 +2178,88 @@ harness 基线 209 → 210。</p>
 </blockquote>
 <p>§11 的反面清单里有一条"别做多 Agent 编队"。这条要修正一下：<strong>编队（多 agent 协商决策）确实别做，但子代理做上下文隔离是有价值的</strong>——把一次长调研扔进子上下文，只回一句结论，主上下文一点不涨。这是省上下文的手段，不是分工的手段。</p>
 <p>区别在于：编队要<strong>合并判断</strong>，隔离只要<strong>传递结果</strong>。前者难，后者简单且收益确定。</p>
+<p><strong>现状（已做，W-31，本轮未改）：</strong> 子代理上下文隔离早就在仓库里——<code>core/agent/SubAgentLogic.kt</code> +<br />
+<code>SubAgentRunner.kt</code>：每个子任务一个独立消息栈的 <code>RealAgentLoop</code>，只把结论摘要交回主对话；<br />
+硬边界是<code>NO_SIDE_EFFECT_TOOLS</code> 白名单（无副作用）、白名单里没有 <code>spawn_agents</code>（不递归）、<br />
+单任务超时 / 最多步数 / 12k 上下文预算、审批回调可达（<code>Consent</code>）、并发向运行时借 cloud 许可。<br />
+<strong>不抄的只有「多代理协商编队」</strong>，隔离这一半已在。</p>
 <p><strong>（2）Coomi 的"协作工作室"——看，但别做。</strong></p>
 <blockquote>
 <p>创建工作室、配置成员和模型，通过群聊分配任务，并在<strong>工单看板</strong>中跟进和审批。</p>
 </blockquote>
 <p>工单看板这个形态本身很好（审批从"弹窗"变成"待办列表"），但它绑在"多角色协作"上。对我们来说，<strong>"待办列表式审批"值得单独拿出来</strong>，多角色那部分不值。</p>
+<p><strong>已做（2026-12-20）：待办列表式审批——超时无人回应的确认不再蒸发，进「审批待办」待办箱，10 分钟内可逐条「让它重试」或「不用了」。</strong></p>
+<p>原状：确认卡 30 秒无人回应时，只留下日志一行与「没做的事」里一条只读记录；用户回来<br />
+既不知道刚才问了什么，也没法让它再做一次，只能自己重新说一遍。现在超时那一刻同时落一张<br />
+待办（<code>core/agent/ApprovalInbox.kt</code>，零 Android，只依赖 coroutines 的 StateFlow）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>10 分钟过期</strong>（<code>TTL_MS = 600000</code>）：<code>now &gt;= expiresAt</code> 即过期；差 1ms 仍可批</td>
+<td>一小时前的确认还能补批（页面、金额、上下文全变）；或恰好到点那一下批不了</td>
+</tr>
+<tr>
+<td><strong>只能「让它重试」或「不用了」</strong>，待办里没有「本次会话始终允许」</td>
+<td>从过期待办追认一条长期豁免，等于替用户同意他当时没看到的东西；审批记忆必须当场作</td>
+</tr>
+<tr>
+<td><strong>同一工具 + 同一摘要仍在待处理 → 合并</strong>：<code>repeats + 1</code>，过期时刻从最近一次重算；不同摘要各记一条</td>
+<td>同一件事数十条；第三次反而比第一次先过期；同一工具两种操作并成一张，点允许重试错事</td>
+</tr>
+<tr>
+<td><strong>待办上限 20 条</strong>（满了先让最老的过期）、<strong>已处理只留最近 20 条</strong></td>
+<td>待办箱自己变成内存泄漏；或最该处理的那条永远挤不掉</td>
+</tr>
+<tr>
+<td><strong><code>take</code> 先扫过期再判状态</strong>：已裁决不可改判（<code>AlreadyDecided</code>）、过期不可批（<code>Expired</code>）、未知 id（<code>Missing</code>）</td>
+<td>拒绝过的点允许就变成允许；过期还被放行；界面对已消失的 id 假成功</td>
+</tr>
+<tr>
+<td><strong>摘要去换行、截 300 字</strong>；重试话术带工具名 + 摘要并说「请重新执行这一步」，空摘要只说工具名不编</td>
+<td>长正文撑爆列表；模型收到「同意了 ui_tap」不知道做什么；编造「刚才那个操作」</td>
+</tr>
+<tr>
+<td><strong>只在 <code>ApprovalTurn.record</code> 的超时（<code>null</code>）分支落待办</strong>，允许/拒绝不落</td>
+<td>用户明明拒绝了，待办页还挂着一条能点「让它重试」的假待办</td>
+</tr>
+<tr>
+<td><strong>只在内存里</strong>（不落盘、不进备份）</td>
+<td>重启后对着另一屏补做旧确认</td>
+</tr>
+<tr>
+<td><strong>重试前拦两件事</strong>：有任务在跑不处理；输入框有没发的内容不覆盖；重试回原对话、仍会再弹一次确认卡</td>
+<td>抢跑打断当前任务；覆盖用户打了一半的字；跳过审批直接把动作做出去</td>
+</tr>
+<tr>
+<td>倒计时<strong>向上取整</strong>（差 1ms 算 1 秒，到点归零）</td>
+<td>差 1 毫秒显示「0 秒」，看着像已经失效</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>core/agent/ApprovalInbox.kt</code>（新：<code>miss</code> / <code>refresh</code> / <code>count</code> / <code>take</code>（五态）/ <code>retryMessage</code> /<br />
+<code>remainingSeconds</code> / <code>open</code> StateFlow / <code>reset</code>）；<code>ApprovalTurn.kt</code>（<code>record</code> 增 <code>summary</code>、<code>conversationId</code><br />
+两个默认参数，超时分支调 <code>ApprovalInbox.miss</code>）；<code>ChatViewModel.kt</code> 两处记账调用带上摘要与当前对话<br />
+（普通确认卡传 <code>body</code>、外发确认传 <code>ApprovalPreview.of(args)</code>，行数仍 2785）；<code>AppDest.kt</code> 增<br />
+<code>APPROVAL_INBOX</code> 路由；<code>ApprovalInboxScreen.kt</code>（新：每秒扫过期 + 倒计时、每张卡两个动作、空态说清门槛）；<br />
+<code>AppScaffold.kt</code> 加页面分支；<code>SettingsScreen.kt</code> 数据组加「审批待办」入口；<code>AppGraph.kt</code> 登记<br />
+<code>ApprovalInbox</code>（51 → 52）。</p>
+<p>边界：只在内存、只留 10 分钟、只留 20 条待办 + 20 条历史；不从待办里写白名单；<br />
+「让它重试」只把一句用户消息发回原对话（模型重走一遍、仍会再弹确认卡），不是直接执行；<br />
+不覆盖已有草稿、运行中不处理；过期后不能补批；待办没有编辑/删除入口（到期自清、重启即无）。</p>
+<p>判据：15 条 <code>ApprovalInboxTest</code> + 新 harness <code>run-approval-inbox-verification.sh</code> 12 条<br />
+（6 行为：合并顺延 / 上限挤老 / 过期边界与倒计时 / 裁决不可改判与历史上限 / 只有超时落待办 /<br />
+话术与 reset + 6 条读源码钉接线：零 Android 不落盘 / 超时分支唯一 / ChatViewModel 两处传参 /<br />
+路由与设置入口 / 页面两动作与草稿·在跑保护 / AppGraph 登记）+ 变异组 <code>approvalinbox</code> AI1–AI20 全捕获；<br />
+单测 1797 → 1812（143 → 144 文件）、harness 基线 229 → 230、文本断言 2024 未增、工具面 66 未变。<br />
+真机验证：让 Agent 触发一张确认卡、30 秒不点 → 设置 → 数据 →「审批待办」看到一张卡（带摘要与倒计时）；<br />
+点「让它重试」→ 回到对话发出那句重试消息、确认卡再弹一次、点允许后原动作执行；等 10 分钟 →<br />
+待办自己消失；期间点「不用了」→ 条目收口且不会出现「以后别问」。</p>
 <h4>11.17.9 净结论</h4>
 <ol>
 <li>

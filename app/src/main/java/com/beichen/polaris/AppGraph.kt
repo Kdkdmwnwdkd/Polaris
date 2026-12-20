@@ -35,6 +35,7 @@ import com.beichen.polaris.automation.MemoryWatcher
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.agent.RelayBroker
+import com.beichen.polaris.core.agent.ApprovalInbox
 import com.beichen.polaris.core.agent.TaskDeadline
 import com.beichen.polaris.core.agent.ThermalGuard
 import com.beichen.polaris.core.build.BuildEngine
@@ -351,6 +352,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.automation",
                 link = "60 秒内存采样节拍 ↔ 告急/自净化时卸空闲租约（停表并断开回调）",
                 reset = { MemoryWatcher.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "ApprovalInbox",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "审批超时无人回应 → 待办箱（回到对话重试 / 不用了），只在内存里",
+                reset = { ApprovalInbox.reset() }
             )
         )
 

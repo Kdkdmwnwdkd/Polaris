@@ -890,4 +890,10 @@
 #   MemoryWatcher 60 秒底拍·告急与自净化调 LeaseRegistry.releaseIdleNow()·reset 清回调 /
 #   releaseIdleNow 尊重禁用与安全闸门 / BootSequence MEMORY_WATCH 步与 AppGraph 登记 /
 #   不随回合清场、零 Android 零依赖零 import、不加工具）。
-229
+# 2026-12-20：229 → 230（新增 run-approval-inbox-verification.sh，§11.17.8 (2) 审批待办箱）。
+#   12 条：6 条行为（超时进待办+同类合并顺延 / 满 20 挤最老 / 过期边界与倒计时向上取整 /
+#   裁决不可改判·历史留 20 / 只有超时分支落待办并带工具名摘要对话 / 重试话术与 reset）+
+#   6 条读源码钉接线（零 Android·不落盘·有 reset / ApprovalTurn 只在超时分支记 /
+#   ChatViewModel 两处记账带摘要与对话 / 路由与设置入口 / 待办页两动作与草稿·在跑保护 /
+#   AppGraph 登记）。
+230

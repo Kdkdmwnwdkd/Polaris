@@ -2280,6 +2280,38 @@ harness 基线 228 → 229、文本断言 2024 未增、工具面 66 未变、Ap
 `memory_too_low` 且不弹审批卡；`adb shell dumpsys meminfo` 里进程被杀前应先看到这条回执；
 `LeaseRegistry` 的日志应出现「提前卸载空闲租约」而非等 30 分钟。
 
+---
+
+**2026-12-20 第六十四轮**：§11.17.8 (2) 待办列表式审批——超时无人回应的确认不再蒸发，进「审批待办」箱，10 分钟内可逐条「让它重试」或「不用了」。
+
+§11.17.8 的两个「看起来该抄、其实不该」：(1) 子代理上下文隔离早已在（W-31：`SubAgentLogic` + `SubAgentRunner`，独立消息栈 + 只读白名单 + 不递归 + 超时/步数/预算 + 审批可达 + 运行时 cloud 许可）；(2) Coomi 的工单看板只抽「待办列表式审批」这一半：
+
+| 规则 | 写歪了会怎样 |
+|---|---|
+| 10 分钟过期（`TTL_MS=600000`），`now >= expiresAt` 即过期、差 1ms 还是可批 | 一小时前的确认还能补批；或到点那一下批不了 |
+| 只能「让它重试 / 不用了」，不从待办里学「以后别问」 | 从过期待办追认长期豁免，等于替用户同意他当时没看到的东西 |
+| 同工具 + 同摘要仍在待处理 → 合并（`repeats+1`、时限从最近一次重算）；不同摘要各一条 | 同一件事堆几十条；第三次比第一次先过期；同工具两种操作并成一张点错 |
+| 上限 20 条待办（满了先让最老的过期）+ 已处理只留最近 20 条 | 待办箱自己变成内存泄漏；最该处理的被挤掉 |
+| `take` 先扫过期再判状态：已裁决不可改判、过期不可批、未知 id 报 Missing | 拒绝过的点允许变允许；过期被放行；假成功 |
+| 只在 `ApprovalTurn.record` 的超时（`null`）分支落待办 | 用户拒绝了，待办页还挂着一条假待办 |
+| 摘要去换行截 300 字；重试话术带工具名+摘要并说「重新执行」、空摘要只说工具名不编 | 长正文撑爆列表；模型收到「同意了 ui_tap」不知道做什么 |
+| 只在内存（不落盘、不进备份）；倒计时向上取整（差 1ms 算 1 秒、到点 0） | 重启后对另一屏补做旧确认；差 1 毫秒显示 0 秒 |
+| 重试前：任务在跑不处理、输入框有草稿不覆盖、回原对话且仍会再弹确认卡 | 抢跑打断当前任务；吞掉用户打了一半的字；跳过审批直接执行 |
+
+写点：`core/agent/ApprovalInbox.kt`（新：`miss` / `refresh` / `count` / `take` 五态 / `retryMessage` /
+`remainingSeconds` / `open` StateFlow / `reset`）；`ApprovalTurn.kt`（`record` 增 `summary`、`conversationId`
+默认参数，超时分支调 `ApprovalInbox.miss`）；`ChatViewModel.kt` 两处 `record` 带上摘要与当前对话
+（行数仍 2785）；`AppDest.APPROVAL_INBOX` + `ApprovalInboxScreen.kt`（新：每秒扫过期+倒计时、
+每卡两动作、空态）+ `AppScaffold` 分支 + `SettingsScreen` 数据组入口；`AppGraph` 登记 `ApprovalInbox`
+（51 → 52）。
+
+判据：15 条 `ApprovalInboxTest` + 新 harness `run-approval-inbox-verification.sh` 12 条（6 行为 +
+6 读源码钉接线）+ 变异组 `approvalinbox` AI1–AI20 全捕获；`run-approval-turn-verification.sh` 仍 12/12
+（编译清单补 `ApprovalInbox.kt`）；单测 1797 → 1812（143 → 144 文件）、harness 基线 229 → 230、
+文本断言 2024 未增、工具面 66 未变。真机验证：让 Agent 触发确认卡、30 秒不点 → 设置 → 数据 →
+「审批待办」看到条目（摘要 + 倒计时）→ 点「让它重试」回到对话发出重试消息并再弹一次确认卡；
+等 10 分钟条目自己消失；「不用了」只收口，不出现「以后别问」。
+
 
 
 ## 1. 上手三条命令

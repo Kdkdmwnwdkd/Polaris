@@ -119,7 +119,9 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 #   MemoryWatcher 定时采样/卸空闲租约；不随回合清场，清场只由 resetAll/测试调（reset 保留回调）。
 # 2026-12-20：50 → 51。新增 MemoryWatcher（app 层内存采样节拍与卸载回调，有可变 job 字段）——
 #   不登记则 resetAll 后上一个用例的节拍与回调残留。
-check("A1 清单条数为 51", len(entries) == 51, f"实际 {len(entries)}")
+# 2026-12-20：51 → 52。新增 ApprovalInbox（审批待办箱：审批超时落一条待办，用户回来重试/不用了）——
+#   不登记则 resetAll 后上一个用例的待办残留，下一个用例一进待办页就看到别人的确认。
+check("A1 清单条数为 52", len(entries) == 52, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -752,6 +753,14 @@ fun SettingsScreen(
                     title = "没做的事",
                     description = "你拒绝过的、没人回应的、放弃了的",
                     onClick = { onNavigate(AppDest.NOT_DONE) }
+                )
+                // 审批待办（§11.17.8 (2)）：与「没做的事」成对——那个只记不办，
+                // 这个让错过的确认回来还能逐条处理（让它重试 / 不用了）。
+                AkListItem(
+                    icon = Icons.Outlined.Inbox,
+                    title = "审批待办",
+                    description = "错过的确认卡，回来还能逐条处理",
+                    onClick = { onNavigate(AppDest.APPROVAL_INBOX) }
                 )
                 // 出了边界的事（§11.20.5）：与「踩过的坑」同一组——都是「发生过什么」，
                 // 差别是这里记的动作**撤不回来**，所以每一条都带补救路子。

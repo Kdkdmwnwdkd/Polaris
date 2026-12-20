@@ -1427,7 +1427,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             _pendingApproval.value = null
         }
         // 日志说真话：超时写「无人回应」，不写「拒绝」（真机用户原话：「我没点拒绝」）
-        val note = approvalTurn.record(toolName, outcome, grant.key == ApprovalGrouping.GROUP_UI_SCREENSHOT)
+        val note = approvalTurn.record(toolName, outcome, grant.key == ApprovalGrouping.GROUP_UI_SCREENSHOT, body, _activeConversationId.value.orEmpty())
         AgentLogger.w("Approval", "$toolName $note")
         outcome
     }
@@ -1553,7 +1553,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
             val grant = ApprovalGrant("egress:$toolName", "对外发送（本回合读过私有内容）", memorizable = false)
             _pendingApproval.value = ApprovalRequest(toolName, ApprovalPreview.of(args.toString()), d, grant)
             val outcome: Boolean? = try { awaitApprovalDecision(d) } finally { _pendingApproval.value = null }
-            AgentLogger.w("Approval", "egress $toolName ${approvalTurn.record(toolName, outcome, false)}")
+            AgentLogger.w("Approval", "egress $toolName ${approvalTurn.record(toolName, outcome, false, ApprovalPreview.of(args.toString()), _activeConversationId.value.orEmpty())}")
             outcome == true
         }
 

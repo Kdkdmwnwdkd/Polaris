@@ -666,6 +666,15 @@ private fun ScreenHost(
                     AppDest.DONE_LIBRARY -> DoneLibraryScreen()
                     AppDest.DEPENDENCY -> DependencyScreen()
                     AppDest.NOT_DONE -> NotDoneScreen()
+                    AppDest.APPROVAL_INBOX -> ApprovalInboxScreen(
+                        isRunning = { vm.isRunning.value },
+                        hasDraft = { vm.input.value.isNotBlank() },
+                        hasConversation = { id -> vm.conversations.value.any { it.id == id } },
+                        onSwitchConversation = { vm.switchConversation(it) },
+                        onSetInput = { vm.setInput(it) },
+                        onSend = { vm.send() },
+                        onOpenChat = { onNavigate(AppDest.CHAT) }
+                    )
                     AppDest.AUTO_BACKUP -> AutoBackupScreen()
                     AppDest.BOUNDARY -> CompensationScreen()
                     AppDest.PROMPTS -> PromptLibraryScreen(vm)
