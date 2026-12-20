@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
@@ -14,6 +15,9 @@ import com.beichen.polaris.automation.DeviceContext
 import com.beichen.polaris.automation.DeviceContextStore
 import com.beichen.polaris.automation.shizuku.ShizukuInstaller
 import com.beichen.polaris.automation.shizuku.ShizukuShell
+import com.beichen.polaris.core.capability.keepAliveHint
+import com.beichen.polaris.core.capability.keepAlivePages
+import com.beichen.polaris.core.capability.vendorOf
 import com.beichen.polaris.model.ModelDownloader
 import com.beichen.polaris.model.ModelSpec
 import kotlinx.coroutines.CancellationException
@@ -193,25 +197,42 @@ internal class PermissionFacade(
     }
 
     /**
-     * 权限引导页：申请电池优化白名单（P0，2026-10-21）。
+     * 权限引导页：按机型直达「省电 / 自启动」放行页（§11.17.6 (3)，2026-12-20）。
      *
-     * 优先弹系统「是否允许后台运行」对话框（`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`，
-     * 清单里已声明该权限）；部分 ROM 没有这个 Activity，退到电池优化列表页让用户自己找本 App。
-     * 两条路都失败时静默返回——引导页的「回来自动复检」会把结果如实显示出来，不编造成功。
+     * 检测到厂商后先弹一句「这一家要开什么」（[keepAliveHint]），再按
+     * [keepAlivePages] 的候选链逐个尝试：小米自启动管理、华为/荣耀应用启动管理、
+     * vivo 自启动、OPPO 自启动在前，系统电池优化弹窗与列表垫底。厂商私有 Activity
+     * 改版 / 不存在时换下一个（都在 runCatching 里，不会把 App 崩掉）；全部打不开时
+     * 静默返回——引导页的「回来自动复检」会把结果如实显示出来，不编造成功。
      */
     fun openBatteryOptimizationSettings(ctx: Context) {
+        val vendor = vendorOf(Build.MANUFACTURER.orEmpty(), Build.BRAND.orEmpty())
+        runCatching { Toast.makeText(ctx, keepAliveHint(vendor), Toast.LENGTH_LONG).show() }
+        for (page in keepAlivePages(vendor)) {
+            val intent = Intent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (page.component.isNotEmpty()) {
+                val parts = page.component.split("/", limit = 2)
+                if (parts.size != 2) continue
+                intent.component = ComponentName(parts[0], parts[1])
+            } else if (page.action.isNotEmpty()) {
+                intent.action = page.action
+                if (page.withPackageData) intent.data = Uri.parse("package:${app.packageName}")
+            } else {
+                continue
+            }
+            if (runCatching { ctx.startActivity(intent) }.isSuccess) return
+        }
+        // 兜底（候选链已含同两项；防的是页面被 ROM 换成别名的极端情况）。
         val direct = Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
             Uri.parse("package:${app.packageName}")
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val launched = runCatching { ctx.startActivity(direct) }.isSuccess
-        if (!launched) {
-            runCatching {
-                ctx.startActivity(
-                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
+        if (runCatching { ctx.startActivity(direct) }.isSuccess) return
+        runCatching {
+            ctx.startActivity(
+                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
     }
 

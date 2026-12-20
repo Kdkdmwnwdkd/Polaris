@@ -1150,6 +1150,28 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.ThermalGuardTest"],
     },
+    # §11.17.6 (3) 自动续跑退避（2026-12-20）：AutoResumePolicy + AgentRunStateStore。
+    # 坏法都是「不报错、只是等错了」：不翻倍 / 不封顶 / 首次就被挡 / 到点不放行 /
+    # 拿 updatedAt 当锚点 / 老数据被废 / 熔断顺序反了 / 退避时还说话。
+    "autoresume": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/AgentRunStateStore.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/AutoResumeBackoffTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.AutoResumeBackoffTest"],
+    },
+    # §11.17.6 (3) 机型放行指引（2026-12-20）：零 Android、纯映射。
+    # 坏法都是「把人导错页」：子品牌没认回母品牌、荣耀/华为混了、私有页顺序反了、
+    # 候选链末尾没垫系统通用页、提示没说清这一家要开什么。
+    "keepalive": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+            "core/src/test/java/com/beichen/polaris/core/capability/KeepAliveGuideTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.capability.KeepAliveGuideTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -6842,6 +6864,251 @@ MUTATIONS = [
         "old": r'        else -> "关机临界高温"',
         "new": r'        else -> "紧急高温"',
         "expect": ["状态人话"],
+    },
+    # ---------------- §11.17.6 (3) 自动续跑退避（autoresume 组） ----------------
+    {
+        # 退避基数改小：首次要等的时间不够，刚被杀就重试。
+        "id": "AR1 退避基数改成 3 秒",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'    const val RETRY_BASE_MS = 30_000L',
+        "new": r'    const val RETRY_BASE_MS = 3_000L',
+        "expect": ["第一次冷启动要等 30 秒"],
+    },
+    {
+        # 上限抬高：退避封顶不再是 10 分钟。
+        "id": "AR2 退避上限改成 20 分钟",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'    const val RETRY_MAX_MS = 600_000L',
+        "new": r'    const val RETRY_MAX_MS = 1_200_000L',
+        "expect": ["重试间隔逐次翻倍并封顶 10 分钟"],
+    },
+    {
+        # 上限压低：退避封顶变成 1 分钟，等不起。
+        "id": "AR3 退避上限改成 1 分钟",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'    const val RETRY_MAX_MS = 600_000L',
+        "new": r'    const val RETRY_MAX_MS = 60_000L',
+        "expect": ["重试间隔逐次翻倍并封顶 10 分钟"],
+    },
+    {
+        # attempts=0 也进移位：首次续跑就被退避（0 次 → 算成负数移位，结果不是 0）。
+        "id": "AR4 首次续跑也被退避",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'        if (attempts <= 0) return 0L',
+        "new": r'        if (attempts <= 0) return RETRY_BASE_MS',
+        "expect": ["未续跑过不设退避"],
+    },
+    {
+        # 翻倍步数夹到 2：第 3 次之后不再翻倍。
+        "id": "AR5 翻倍只翻两次",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'        val steps = (attempts - 1).coerceAtMost(10)',
+        "new": r'        val steps = (attempts - 1).coerceAtMost(2)',
+        "expect": ["重试间隔逐次翻倍并封顶 10 分钟"],
+    },
+    {
+        # 改成线性增长：30s / 60s / 90s… 不是翻倍。
+        "id": "AR6 退避线性增长不翻倍",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'        return (RETRY_BASE_MS shl steps).coerceAtMost(RETRY_MAX_MS)',
+        "new": r'        return (RETRY_BASE_MS * (steps + 1)).coerceAtMost(RETRY_MAX_MS)',
+        "expect": ["重试间隔逐次翻倍并封顶 10 分钟"],
+    },
+    {
+        # 去掉封顶：一直翻倍到远超 10 分钟。
+        "id": "AR7 退避没有封顶",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'        return (RETRY_BASE_MS shl steps).coerceAtMost(RETRY_MAX_MS)',
+        "new": r'        return (RETRY_BASE_MS shl steps)',
+        "expect": ["重试间隔逐次翻倍并封顶 10 分钟"],
+    },
+    {
+        # 边界含等号：正好满 30 秒也继续等（多等 1 毫秒）。
+        "id": "AR8 到点也不放行",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'            input.nowMs - state.lastAutoResumeAt < waitMs',
+        "new": r'            input.nowMs - state.lastAutoResumeAt <= waitMs',
+        "expect": ["第一次冷启动要等 30 秒"],
+    },
+    {
+        # 差值方向写反：永远满足 < waitMs，进退避后再也出不来。
+        "id": "AR9 退避差值方向写反",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'            input.nowMs - state.lastAutoResumeAt < waitMs',
+        "new": r'            state.lastAutoResumeAt - input.nowMs < waitMs',
+        "expect": ["第一次冷启动要等 30 秒"],
+    },
+    {
+        # 不判时间戳 > 0：老数据（attempts=1, last=0）在 now 很小时被退避挡住。
+        "id": "AR10 老数据也被退避挡住",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'        if (waitMs > 0L && state.lastAutoResumeAt > 0L &&',
+        "new": r'        if (waitMs > 0L &&',
+        "expect": ["旧数据无续跑时间戳照常续跑"],
+    },
+    {
+        # 退避时改说话（PROMPT_ONLY）：盖掉本来在教用户说继续的启动提示。
+        "id": "AR11 退避时改成提示",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'            return skip(AutoResumeReason.RETRY_BACKOFF)',
+        "new": r'            return prompt(AutoResumeReason.RETRY_BACKOFF, "稍等片刻再自动继续")',
+        "expect": ["退避期只跳过不说话"],
+    },
+    {
+        # 退避恒为 0：形同虚设，被杀后 1 秒又立刻续。
+        "id": "AR12 退避时间恒为 0",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": r'        val waitMs = retryBackoffMs(state.autoResumeAttempts)',
+        "new": r'        val waitMs = 0L',
+        "expect": ["第一次冷启动要等 30 秒"],
+    },
+    {
+        # 拿 updatedAt 当锚点：每完成一步工具都会刷新，退避时有时无。
+        "id": "AR13 退避改看 updatedAt",
+        "group": "autoresume",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AutoResumePolicy.kt",
+        "old": "        if (waitMs > 0L && state.lastAutoResumeAt > 0L &&\n            input.nowMs - state.lastAutoResumeAt < waitMs",
+        "new": "        if (waitMs > 0L && state.updatedAt > 0L &&\n            input.nowMs - state.updatedAt < waitMs",
+        "expect": ["退避看续跑时间不看 updatedAt"],
+    },
+    # ---------------- §11.17.6 (3) 机型放行指引（keepalive 组） ----------------
+    {
+        # 荣耀映射成华为：荣耀新机型走 hihonor 包，导到华为页会打不开。
+        "id": "KV1 荣耀当成华为",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'        text.contains("honor") -> DeviceVendor.HONOR',
+        "new": r'        text.contains("honor") -> DeviceVendor.HUAWEI',
+        "expect": ["厂商识别：五大家与子品牌都并回母品牌"],
+    },
+    {
+        # Redmi 没并回小米：子品牌落进 OTHER，拿不到自启动页。
+        "id": "KV2 Redmi 没认成小米",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'        listOf("xiaomi", "redmi", "poco").any { text.contains(it) } -> DeviceVendor.XIAOMI',
+        "new": r'        listOf("xiaomi", "poco").any { text.contains(it) } -> DeviceVendor.XIAOMI',
+        "expect": ["厂商识别：五大家与子品牌都并回母品牌", "厂商识别：brand 兜底且大小写无关"],
+    },
+    {
+        # iQOO 没并回 vivo。
+        "id": "KV3 iQOO 没认成 vivo",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'        listOf("vivo", "iqoo").any { text.contains(it) } -> DeviceVendor.VIVO',
+        "new": r'        listOf("vivo").any { text.contains(it) } -> DeviceVendor.VIVO',
+        "expect": ["厂商识别：五大家与子品牌都并回母品牌"],
+    },
+    {
+        # 一加没并回 OPPO。
+        "id": "KV4 一加没认成 OPPO",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'        listOf("oppo", "realme", "oneplus").any { text.contains(it) } -> DeviceVendor.OPPO',
+        "new": r'        listOf("oppo", "realme").any { text.contains(it) } -> DeviceVendor.OPPO',
+        "expect": ["厂商识别：五大家与子品牌都并回母品牌", "厂商识别：brand 兜底且大小写无关"],
+    },
+    {
+        # 去掉转小写：大小写敏感，HONOR / XIAOMI 都认不出。
+        "id": "KV5 厂商匹配大小写敏感",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": '    val text = "${manufacturer.trim().lowercase()} ${brand.trim().lowercase()}"',
+        "new": '    val text = "${manufacturer.trim()} ${brand.trim()}"',
+        "expect": ["厂商识别：五大家与子品牌都并回母品牌", "厂商识别：brand 兜底且大小写无关"],
+    },
+    {
+        # 只看 manufacturer 不兜底 brand。
+        "id": "KV6 不兜底 brand 字段",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": '    val text = "${manufacturer.trim().lowercase()} ${brand.trim().lowercase()}"',
+        "new": '    val text = "${manufacturer.trim().lowercase()} "',
+        "expect": ["厂商识别：brand 兜底且大小写无关"],
+    },
+    {
+        # OTHER 也瞎给私有页：其他品牌被导到小米页（打不开）。
+        "id": "KV7 其他品牌也瞎给私有页",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'    DeviceVendor.OTHER -> emptyList()',
+        "new": r'    DeviceVendor.OTHER -> listOf(KeepAlivePage(label = "小米 自启动管理", component = "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity"))',
+        "expect": ["厂商私有页排在最前"],
+    },
+    {
+        # 荣耀首选改成华为包名：新荣耀机没有这个 Activity。
+        "id": "KV8 荣耀首选写成华为包名",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'            component = "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"',
+        "new": r'            component = "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"',
+        "expect": ["荣耀与华为不混：各跳各自的启动管理页", "所有组件都是包名斜杠类名且不重复"],
+    },
+    {
+        # 荣耀丢了华为系旧页兜底：老荣耀机型私有页全挂后没有厂商页可跳。
+        "id": "KV9 荣耀丢了华为系旧页",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": "        // 较老的荣耀机型仍是华为系包名。\n        KeepAlivePage(\n            label = \"华为系 应用启动管理\",\n            component = \"com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity\"\n        )\n",
+        "new": "        // 较老的荣耀机型仍是华为系包名。\n",
+        "expect": ["荣耀与华为不混：各跳各自的启动管理页"],
+    },
+    {
+        # 请求弹窗的 action 写成列表页：不带 package 数据的普通页，系统不认。
+        "id": "KV10 系统弹窗 action 写成列表页",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'            action = ACTION_REQUEST_IGNORE_BATTERY,',
+        "new": r'            action = ACTION_BATTERY_OPT_LIST,',
+        "expect": ["候选链末尾必须垫两页系统通用入口"],
+    },
+    {
+        # 请求弹窗不带 package 数据：系统弹窗不认目标包。
+        "id": "KV11 系统弹窗不带包名数据",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'            withPackageData = true',
+        "new": r'            withPackageData = false',
+        "expect": ["候选链末尾必须垫两页系统通用入口"],
+    },
+    {
+        # 华为提示撤掉「应用启动管理」：用户进去不知道点哪一项。
+        "id": "KV12 华为提示没说清开哪项",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'        "检测到华为系统：请在「应用启动管理」里关掉自动管理，允许自启动、关联启动和后台活动。"',
+        "new": r'        "检测到华为系统：请允许自启动和后台活动。"',
+        "expect": ["提示文案逐厂商说清这一家要开什么"],
+    },
+    {
+        # 其他品牌提示撤掉「电池优化白名单」：用户不知道去哪儿放行。
+        "id": "KV13 其他品牌提示撤掉白名单",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": r'        "请把本应用加入电池优化白名单；若仍被系统停掉，再到「自启动 / 后台运行」里放行。"',
+        "new": r'        "请在设置里放行后台。"',
+        "expect": ["提示文案逐厂商说清这一家要开什么"],
+    },
+    {
+        # 只把小写用在 manufacturer 上：brand 大小写又影响识别。
+        "id": "KV14 brand 不转小写",
+        "group": "keepalive",
+        "file": "core/src/main/java/com/beichen/polaris/core/capability/KeepAliveGuide.kt",
+        "old": '    val text = "${manufacturer.trim().lowercase()} ${brand.trim().lowercase()}"',
+        "new": '    val text = "${manufacturer.trim().lowercase()} ${brand.trim()}"',
+        "expect": ["厂商识别：brand 兜底且大小写无关"],
     },
 ]
 

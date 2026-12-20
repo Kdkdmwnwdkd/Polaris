@@ -2144,7 +2144,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                         // 熔断计数必须随状态一起搬过去：这行 save 会整体覆盖磁盘上的状态，
                         // 不带这个字段就等于每轮自动续跑都把计数清零，熔断永远不生效，
                         // 一个「一跑就被杀」的任务会无限自动重试。
-                        autoResumeAttempts = priorState?.autoResumeAttempts ?: 0
+                        autoResumeAttempts = priorState?.autoResumeAttempts ?: 0,
+                        // 退避锚点必须一起搬：不带它则每次 send 都把「刚续过」的时间清零，退避形同虚设。
+                        lastAutoResumeAt = priorState?.lastAutoResumeAt ?: 0L
                     )
                 )
                 // W-19：MCP 工具启动后异步注册；首条消息最多等 8 秒，避免模型看不到 MCP 工具。

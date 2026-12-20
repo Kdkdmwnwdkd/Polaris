@@ -2198,6 +2198,55 @@ harness 基线 226 → 227、文本断言 2024 未增、工具面 66 未变。
 （冷却迟滞），满 60 秒才恢复；中度过热时每步之间应有可感知的停顿。
 
 
+**2026-12-20 第六十二轮**：§11.17.6 (3) 后台被杀的放行指引与自动续跑退避。
+
+一、检测到省电策略 → 说清这一家开什么 → 直达对应设置页：
+
+| 厂商（子品牌并回母品牌） | 首选页 | 提示说清 |
+|---|---|---|
+| 小米 / Redmi / POCO | 自启动管理 | 打开「自启动」+ 省电策略「无限制」 |
+| 华为 | 应用启动管理（备选：受保护应用） | 关掉自动管理，允许自启动/关联启动/后台活动 |
+| 荣耀 | 荣耀应用启动管理（备选：华为系旧页） | 改为手动管理，允许自启动和后台活动 |
+| vivo / iQOO | vivo 自启动管理（备选：后台启动管理） | 允许「自启动」+ 后台耗电允许 |
+| OPPO / realme / 一加 | OPPO 自启动管理（备选：oplus 新版/oppo 旧页） | 允许「自启动」和后台运行 |
+| 其他 | （无私有页） | 电池优化白名单，再找「自启动/后台运行」 |
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| `MANUFACTURER` + `BRAND` 都看、先转小写、子品牌并回母品牌 | Redmi / iQOO / realme / 一加 落进 OTHER，拿不到对应页 |
+| 私有页在前；系统请求弹窗（带 `package:`）与电池优化列表永远垫底 | 只弹系统框对小米用户只做了一半；私有页改版时没有兜底 |
+| 每个候选 `runCatching` 逐个试 | 厂商私有 Activity 改版是常态，裸 startActivity 崩 App |
+| 先弹一句这一家要开什么（`keepAliveHint`） | 进了页面面对一堆开关不知道动哪个 |
+| 熔断文案指向「权限引导 → 电池优化白名单」 | 只说要省电，不说去哪儿 |
+
+二、自动续跑退避（重试间隔逐次翻倍、封顶 10 分钟）：
+
+| 口径 | 写歪了会怎样 |
+|---|---|
+| 续跑时落盘 `lastAutoResumeAt`、`send` 写新状态时搬走 | 不搬则每轮清零，退避形同虚设 |
+| `min(30s × 2^(n-1), 10min)`：30s→60s→120s→240s→480s→600s | 被杀后立刻再续 → 后台疯狂自启更容易被系统拉黑；无上限 → 永远等不到 |
+| 差 1 毫秒也跳过、正好满放行；时钟回拨按没等够 | 边界歪了会多等或少等 |
+| 用 `lastAutoResumeAt` 不用 `updatedAt` | 每完成一步都会刷 `updatedAt`，退避时有时无 |
+| 老数据 `0` / `attempts=0` 不设退避 | 升级会把可续进度废掉；或首次续跑就被挡 |
+| 退避期 `SKIP` 不说话；熔断（ATTEMPT_LIMIT）先于退避 | 盖掉「可以说继续」的启动提示；已超限却报稍后再试 |
+| 用户手动说「继续」不走自动续跑 | 退避只拦自动动作 |
+
+写点：`core/capability/KeepAliveGuide.kt`（新，零 Android：`vendorOf` / `vendorPages` / `keepAlivePages` /
+`keepAliveHint` / `ACTION_REQUEST_IGNORE_BATTERY` / `ACTION_BATTERY_OPT_LIST`）；
+`ui/PermissionFacade.kt`（`openBatteryOptimizationSettings` 改为提示 + 候选链逐个 `runCatching`）；
+`core/agent/AutoResumePolicy.kt`（`RETRY_BACKOFF`、`RETRY_BASE_MS=30_000`、`RETRY_MAX_MS=600_000`、
+`retryBackoffMs`、`decide` 退避段、熔断文案）；`core/agent/AgentRunStateStore.kt`（`AgentRunState.lastAutoResumeAt`、
+`markAutoResumeAttempt(nowMs)`）；`ui/ChatViewModel.kt` 随状态搬 `lastAutoResumeAt`（2783 → 2785，未上调冻结上限）。
+
+判据：8 条 `AutoResumeBackoffTest` + 7 条 `KeepAliveGuideTest` + `run-auto-resume-verification.sh`
+68 条（A16/A17、G6/G7、H 端到端退避、K1–K8）+ 新 harness `run-keepalive-guide-verification.sh` 8 条
+（4 行为 + 4 读源码）+ 变异组 `autoresume` AR1–AR13 / `keepalive` KV1–KV14 全捕获；
+单测 1770 → 1785（142 文件）、harness 基线 227 → 228、文本断言 2024 未增、工具面 66 / AppGraph 49 未变。
+真机验证：权限引导页点「电池优化白名单」——小米应直接进自启动管理并看到「打开自启动 + 省电策略无限制」提示，
+华为/荣耀、vivo、OPPO 同理；其他品牌应弹系统电池优化弹窗。自动续跑退避：模拟任务被杀后 1 秒内重开，
+不应立刻发「继续」（日志 `自动续跑未执行：RETRY_BACKOFF`），满 30 秒再开才会续。
+
+
 
 ## 1. 上手三条命令
 

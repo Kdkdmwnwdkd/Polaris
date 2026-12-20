@@ -93,6 +93,15 @@ enum class AutoResumeReason {
     /** 中断太久，自动重跑会让人莫名其妙（也多半早已不该继续）。 */
     TOO_OLD,
 
+    /**
+     * 上一次自动续跑刚试过，还没到下一次允许重试的时间（退避期内）。
+     *
+     * 系统连续杀进程时（或用户反复杀进程重开），立刻再续只会让 App 在后台
+     * 反复自启、更容易被系统拉黑。退避只跳过这一轮自动动作，不阻止用户
+     * 自己说「继续」。
+     */
+    RETRY_BACKOFF,
+
     /** 中断任务所属的会话已被删除。 */
     SESSION_MISSING,
 
@@ -172,6 +181,34 @@ object AutoResumePolicy {
      */
     const val DEFAULT_MAX_AGE_MS = 24L * 60 * 60 * 1000
 
+    /**
+     * 退避基数：第 1 次自动续跑之后，下一次自动续跑至少要等多久。
+     *
+     * 30 秒：刚被杀完立刻重开不马上重试；而等半分钟对用户来说几乎无感。
+     */
+    const val RETRY_BASE_MS = 30_000L
+
+    /**
+     * 退避上限：约 10 分钟。
+     *
+     * 系统连续杀进程时，重试间隔逐次翻倍，但最长约 10 分钟——再长就等于
+     * 「用户回来永远看不到自动续跑」，而且后台长时间反复自启更容易被系统拉黑。
+     */
+    const val RETRY_MAX_MS = 600_000L
+
+    /**
+     * 已自动续跑 [attempts] 次后，下一次自动续跑前要等的毫秒数。
+     *
+     * 0 次 → 0（首次不设退避）；1 次 → 30s；2 次 → 60s；3 次 → 120s；4 次 → 240s；
+     * 5 次 → 480s；6 次及以上封顶 600s（10 分钟）。移位步数夹到 10，防 attempts
+     * 异常大时溢出或死循环。
+     */
+    fun retryBackoffMs(attempts: Int): Long {
+        if (attempts <= 0) return 0L
+        val steps = (attempts - 1).coerceAtMost(10)
+        return (RETRY_BASE_MS shl steps).coerceAtMost(RETRY_MAX_MS)
+    }
+
     /** 一次裁决。纯函数：同样输入永远同样输出，无时间读取、无 IO。 */
     fun decide(input: AutoResumeInput): AutoResumeVerdict {
         val state = input.state
@@ -214,7 +251,8 @@ object AutoResumePolicy {
                 AutoResumeReason.ATTEMPT_LIMIT,
                 "上次任务已经自动续跑 ${state.autoResumeAttempts} 次仍未完成，" +
                     "可能一跑就会被系统回收。为免反复消耗，已停止自动继续；" +
-                    "你可以直接说「继续」再试一次。"
+                    "可到「权限引导 → 电池优化白名单」按机型放行后台（会直达对应设置页），" +
+                    "或直接说「继续」再试一次。"
             )
         }
 
@@ -227,6 +265,18 @@ object AutoResumePolicy {
                 AutoResumeReason.TOO_OLD,
                 "上次任务已中断超过 ${input.maxAgeMs / 3_600_000} 小时，未自动继续。"
             )
+        }
+
+        // 退避：上一轮自动续跑刚发出去就又被杀，说明系统在反复回收——立刻再续
+        // 只会让进程疯狂自启、更容易被系统拉黑。按已续次数等 30s→60s→…→10min；
+        // 到点（含正好满）或用户手动说「继续」都不受影响。
+        // 老数据没有 lastAutoResumeAt（为 0）时不设退避——不能因为升级把可续的进度废掉。
+        val waitMs = retryBackoffMs(state.autoResumeAttempts)
+        if (waitMs > 0L && state.lastAutoResumeAt > 0L &&
+            input.nowMs - state.lastAutoResumeAt < waitMs
+        ) {
+            // SKIP 不覆盖启动提示：那条提示本来就在教用户「可以直接说继续」。
+            return skip(AutoResumeReason.RETRY_BACKOFF)
         }
 
         if (!input.sessionExists) {

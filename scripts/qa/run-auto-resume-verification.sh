@@ -142,6 +142,20 @@ else
   fail "A15 ChatViewModel 没把 unknownWrites 传给 AutoResumeInput"
 fi
 
+# 退避锚点必须随新的 running 状态一起搬：不带它，send 后每次都是 0，退避形同虚设。
+if grep -q 'lastAutoResumeAt = priorState?.lastAutoResumeAt' "$VM"; then
+  pass "A16 send 里把续跑时间戳随状态搬过去（否则退避每轮复位）"
+else
+  fail "A16 send 的 save 没有保留 lastAutoResumeAt —— 退避锚点会丢"
+fi
+
+# 退避必须有上限（约 10 分钟）：没有上限就成了「等不起」的另一种死循环。
+if grep -q 'RETRY_MAX_MS = 600_000L' "$POLICY"; then
+  pass "A17 退避封顶 10 分钟（往上无界会让自动续跑永远等不到）"
+else
+  fail "A17 AutoResumePolicy 缺 RETRY_MAX_MS=600_000L —— 退避可能无界"
+fi
+
 echo ""
 echo "[B] 行为：真编真跑（决策表 + 熔断端到端）"
 

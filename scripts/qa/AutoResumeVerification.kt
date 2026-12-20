@@ -41,6 +41,7 @@ private fun state(
     prompt: String = "把项目里的 README 整理成中文",
     stepIndex: Int = 3,
     attempts: Int = 0,
+    lastAutoResumeAt: Long = 0L,
     updatedAt: Long = NOW - 60_000,
     sessionId: String = "sess-1",
 ) = AgentRunState(
@@ -52,6 +53,7 @@ private fun state(
     updatedAt = updatedAt,
     doneTools = listOf("read_file", "write_file", "shell"),
     autoResumeAttempts = attempts,
+    lastAutoResumeAt = lastAutoResumeAt,
 )
 
 private fun input(
@@ -222,6 +224,17 @@ fun main() {
         legacyState != null && legacyState.autoResumeAttempts == 0,
         "load=${legacyState?.autoResumeAttempts}")
 
+    // 退避锚点：记一次自动续跑必须把「什么时候续的」落盘（否则重启就忘了退避）。
+    val stampFile = File(dir, "stamp.json")
+    val stampStore = AgentRunStateStore(stampFile)
+    stampStore.save(state(attempts = 0))
+    stampStore.markAutoResumeAttempt(NOW - 5_000L)
+    check("G6 续跑时间戳落盘且跨进程可读",
+        AgentRunStateStore(stampFile).load()?.lastAutoResumeAt == NOW - 5_000L,
+        "实际 ${AgentRunStateStore(stampFile).load()?.lastAutoResumeAt}")
+    check("G7 老 JSON（无 lastAutoResumeAt）读出来是 0（不设退避，不能把旧进度废掉）",
+        legacyState?.lastAutoResumeAt == 0L, "load=${legacyState?.lastAutoResumeAt}")
+
     println("")
     println("[H] 端到端：模拟「续跑 → 被杀 → 再续跑」，第三轮必须停")
 
@@ -229,27 +242,54 @@ fun main() {
     val loopStore = AgentRunStateStore(loopFile)
     loopStore.save(state(attempts = 0))
     var resumed = 0
-    repeat(2) { round ->
-        val current = loopStore.load()!!
-        val verdict = AutoResumePolicy.decide(input(st = current, now = NOW))
-        if (verdict.decision == AutoResumeDecision.RESUME) {
-            resumed++
-            loopStore.markAutoResumeAttempt()
-            // send() 的动作：写一份新的 running 状态，计数随状态搬过去。
-            loopStore.save(
-                loopStore.load()!!.copy(
-                    status = AgentRunState.STATUS_RUNNING,
-                    updatedAt = NOW,
-                )
-            )
-            // 进程被杀 → 下次冷启动对账：running 回退成 interrupted。
-            loopStore.reconcile()
-            check("H${round + 1} 第 ${round + 1} 轮确实续跑了", true)
-        }
-    }
-    check("H3 两轮都续了（说明熔断没有提前生效）", resumed == 2, "实际 $resumed")
 
-    val third = AutoResumePolicy.decide(input(st = loopStore.load()!!, now = NOW))
+    // 第 1 轮：冷启动立即续跑；记下续跑时刻，然后「被杀」。
+    val firstRound = AutoResumePolicy.decide(input(st = loopStore.load()!!, now = NOW))
+    if (firstRound.decision == AutoResumeDecision.RESUME) {
+        resumed++
+        loopStore.markAutoResumeAttempt(NOW)
+        // send() 的动作：写一份新的 running 状态，计数与续跑时间随状态搬过去。
+        loopStore.save(
+            loopStore.load()!!.copy(
+                status = AgentRunState.STATUS_RUNNING,
+                updatedAt = NOW,
+            )
+        )
+        // 进程被杀 → 下次冷启动对账：running 回退成 interrupted。
+        loopStore.reconcile()
+    }
+    check("H1 第 1 轮确实续跑了", resumed == 1)
+
+    // 被杀后 1 秒又被拉起：退避没到点，不重试、也不说话（避免疯狂自启被系统拉黑）。
+    val tooSoon = AutoResumePolicy.decide(
+        input(st = loopStore.load()!!, now = NOW + 1_000L)
+    )
+    check("H2 1 秒后冷启动被退避拦住（SKIP 且不说话）",
+        tooSoon.decision == AutoResumeDecision.SKIP &&
+            tooSoon.reason == AutoResumeReason.RETRY_BACKOFF &&
+            tooSoon.message.isEmpty(),
+        "实际 ${tooSoon.decision}/${tooSoon.reason}")
+
+    // 满 30 秒后再冷启动：第 2 轮续跑。
+    val secondAt = NOW + AutoResumePolicy.RETRY_BASE_MS
+    val secondRound = AutoResumePolicy.decide(input(st = loopStore.load()!!, now = secondAt))
+    if (secondRound.decision == AutoResumeDecision.RESUME) {
+        resumed++
+        loopStore.markAutoResumeAttempt(secondAt)
+        loopStore.save(
+            loopStore.load()!!.copy(
+                status = AgentRunState.STATUS_RUNNING,
+                updatedAt = secondAt,
+            )
+        )
+        loopStore.reconcile()
+    }
+    check("H3 满 30 秒后第 2 轮续上（两轮都续了，熔断没提前生效）", resumed == 2, "实际 $resumed")
+
+    // 第 3 轮：次数已满 2 → 熔断（先于退避报 ATTEMPT_LIMIT）。
+    val third = AutoResumePolicy.decide(
+        input(st = loopStore.load()!!, now = secondAt + AutoResumePolicy.RETRY_BASE_MS)
+    )
     check("H4 第三轮必须停手（否则会无限烧 token）",
         third.decision == AutoResumeDecision.PROMPT_ONLY &&
             third.reason == AutoResumeReason.ATTEMPT_LIMIT,
@@ -310,6 +350,43 @@ fun main() {
         StartupRecovery.build(emptyList()).note == null)
     check("J7 anomalies 原样带出（只进诊断，不参与裁决）",
         StartupRecovery.build(emptyList(), 3).anomalies == 3)
+
+    println("")
+    println("[K] 重试退避：逐次翻倍、封顶 10 分钟、到点放行")
+
+    check("K1 退避序列：30s → 60s → 120s → 240s → 480s → 600s 封顶",
+        listOf(0, 1, 2, 3, 4, 5, 6, 7, 100).map { AutoResumePolicy.retryBackoffMs(it) } ==
+            listOf(0L, 30_000L, 60_000L, 120_000L, 240_000L, 480_000L, 600_000L, 600_000L, 600_000L),
+        "实际 ${listOf(0, 1, 2, 3, 5, 6, 100).map { AutoResumePolicy.retryBackoffMs(it) }}")
+
+    val tried = state(attempts = 1, lastAutoResumeAt = NOW)
+    expect("K2 续跑后 29.999 秒冷启动 → 退避跳过（差 1 毫秒也不行）",
+        AutoResumePolicy.decide(input(st = tried, now = NOW + 29_999L)),
+        AutoResumeDecision.SKIP, AutoResumeReason.RETRY_BACKOFF)
+    expect("K3 续跑后正好满 30 秒 → 放行",
+        AutoResumePolicy.decide(input(st = tried, now = NOW + 30_000L)),
+        AutoResumeDecision.RESUME, AutoResumeReason.OK)
+    check("K4 退避跳过不带提示（启动提示本身已教用户说继续）",
+        AutoResumePolicy.decide(input(st = tried, now = NOW + 1_000L)).message.isEmpty())
+
+    // 老数据：有 attempts 但没有续跑时间戳（0）——即使 now 很小也不能被退避挡住。
+    expect("K5 老数据无续跑时间戳 → 照常续跑（不因升级废掉进度）",
+        AutoResumePolicy.decide(input(st = state(attempts = 1, lastAutoResumeAt = 0L), now = 10_000L)),
+        AutoResumeDecision.RESUME, AutoResumeReason.OK)
+    // 时钟回拨：时间戳在未来 → 按没等够处理。
+    expect("K6 时钟回拨（时间戳在未来）→ 仍按退避跳过",
+        AutoResumePolicy.decide(input(st = state(attempts = 1, lastAutoResumeAt = NOW + 60_000L), now = NOW)),
+        AutoResumeDecision.SKIP, AutoResumeReason.RETRY_BACKOFF)
+    // 锚点是续跑时间，不是 updatedAt（后者每完成一步工具都会刷新）。
+    expect("K7 updatedAt 很新但续跑已过 40 秒 → 放行（不以 updatedAt 为锚）",
+        AutoResumePolicy.decide(
+            input(st = state(attempts = 1, lastAutoResumeAt = NOW - 40_000L, updatedAt = NOW), now = NOW)
+        ),
+        AutoResumeDecision.RESUME, AutoResumeReason.OK)
+    // 熔断优先：已满 2 次时，即便在退避期内也先报「停止自动继续」。
+    expect("K8 次数已满且仍在退避期 → 报 ATTEMPT_LIMIT（熔断优先）",
+        AutoResumePolicy.decide(input(st = state(attempts = 2, lastAutoResumeAt = NOW), now = NOW + 1_000L)),
+        AutoResumeDecision.PROMPT_ONLY, AutoResumeReason.ATTEMPT_LIMIT)
 
     println("")
     println("$pass 通过 / $fail 失败")

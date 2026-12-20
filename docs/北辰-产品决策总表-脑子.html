@@ -1821,6 +1821,120 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p>被系统强制停止后，必须重新打开 DSH Go 才能恢复。持续崩溃或系统拦截时会<strong>逐渐延长重试间隔，最长约 10 分钟</strong>。</p>
 </blockquote>
 <p>重试要有退避上限。否则服务被杀一次，App 会在后台疯狂自启，反而更容易被系统拉黑。</p>
+<p><strong>已做（2026-12-20）：后台被杀的放行指引与重试退避——检测到 → 说清开什么 → 直达那一页；重试逐次翻倍、封顶 10 分钟。</strong></p>
+<p>一、<strong>按机型直达放行页</strong>（<code>core/capability/KeepAliveGuide.kt</code>，零 Android，纯映射）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>厂商（含子品牌并回母品牌）</th>
+<th>首选直达页</th>
+<th>提示里说清要开什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>小米 / Redmi / POCO</td>
+<td>小米自启动管理</td>
+<td>打开「自启动」，省电策略选「无限制」</td>
+</tr>
+<tr>
+<td>华为</td>
+<td>华为应用启动管理（备选：受保护应用）</td>
+<td>关掉自动管理，允许自启动 / 关联启动 / 后台活动</td>
+</tr>
+<tr>
+<td>荣耀</td>
+<td>荣耀应用启动管理（备选：华为系旧包名）</td>
+<td>改为手动管理，允许自启动和后台活动</td>
+</tr>
+<tr>
+<td>vivo / iQOO</td>
+<td>vivo 自启动管理（备选：后台启动管理）</td>
+<td>允许「自启动」，后台耗电设为允许</td>
+</tr>
+<tr>
+<td>OPPO / realme / 一加</td>
+<td>OPPO 自启动管理（备选：oplus 新版 / oppo 旧版）</td>
+<td>允许「自启动」和后台运行</td>
+</tr>
+<tr>
+<td>其他</td>
+<td>（无私有页）</td>
+<td>加入电池优化白名单，再找「自启动 / 后台运行」</td>
+</tr>
+</tbody>
+</table></div>
+<p>口径：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>两个字段都看（<code>MANUFACTURER</code> + <code>BRAND</code>）、先转小写，子品牌并回母品牌</td>
+<td>Redmi / iQOO / realme / 一加 / POCO 落进 OTHER 就拿不到对应那页</td>
+</tr>
+<tr>
+<td>私有页在前，系统弹窗（带 <code>package:</code> 数据）与电池优化列表永远垫底</td>
+<td>只弹系统弹窗对小米用户只做了一半；私有页改版不存在时还能兜底</td>
+</tr>
+<tr>
+<td>每个候选都 <code>runCatching</code> 逐个试，全打不开才静默返回</td>
+<td>厂商私有 Activity 改版是常态，裸 startActivity 会把 App 崩掉</td>
+</tr>
+<tr>
+<td>点之前先弹一句这一家要开什么（<code>keepAliveHint</code>）</td>
+<td>只跳到页面、不说改哪一项，用户面对一堆开关</td>
+</tr>
+<tr>
+<td>熔断文案指向「权限引导 → 电池优化白名单」</td>
+<td>检测到被回收 → 告诉用户去哪儿，再直达</td>
+</tr>
+</tbody>
+</table></div>
+<p>二、<strong>自动续跑退避</strong>（<code>AutoResumePolicy</code> + <code>AgentRunStateStore</code>）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>规则</th>
+<th>为什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>记一次自动续跑时落盘 <code>lastAutoResumeAt</code>，<code>send</code> 写新运行态时随状态搬走</td>
+<td>不搬则每次 send 清零，退避形同虚设</td>
+</tr>
+<tr>
+<td>已续 n 次后要等 <code>min(30s × 2^(n-1), 10min)</code>：30s → 60s → 120s → 240s → 480s → 600s 封顶</td>
+<td>被杀后立刻再续会让进程疯狂自启，更容易被系统拉黑；10 分钟封顶不至于永远等不到</td>
+</tr>
+<tr>
+<td>差 1 毫秒也跳过、正好满才放行；时钟回拨按没等够处理</td>
+<td>边界写歪会多等或提前放行</td>
+</tr>
+<tr>
+<td>退避锚点用 <code>lastAutoResumeAt</code>，不用 <code>updatedAt</code></td>
+<td>每完成一步工具都刷新 <code>updatedAt</code>，退避会时有时无</td>
+</tr>
+<tr>
+<td>老数据 <code>lastAutoResumeAt = 0</code> 不设退避；<code>attempts = 0</code> 首次不设退避</td>
+<td>不能因为升级把可续的进度废掉，也不能挡首次续跑</td>
+</tr>
+<tr>
+<td>退避期内返回 <code>SKIP</code>（不说话、不覆盖启动提示）</td>
+<td>启动提示本来就在教用户「说继续」；熔断（ATTEMPT_LIMIT）先于退避报</td>
+</tr>
+<tr>
+<td>用户手动说「继续」不走自动续跑</td>
+<td>退避只拦自动动作，不拦用户</td>
+</tr>
+</tbody>
+</table></div>
+<p>判据：8 条 <code>AutoResumeBackoffTest</code> + 7 条 <code>KeepAliveGuideTest</code> + harness <code>run-auto-resume-verification.sh</code> 68 条（新增 A16/A17、G6/G7、H 端到端退避、K1–K8）+ 新 harness <code>run-keepalive-guide-verification.sh</code> 8 条（4 行为 + 4 读源码）+ 变异组 <code>autoresume</code> AR1–AR13、<code>keepalive</code> KV1–KV14 全捕获；单测 1770 → 1785（142 文件）、harness 基线 227 → 228、文本断言 2024 未增、工具面 66 未变、AppGraph 49 未变、ChatViewModel 2783 → 2785（沿用冻结上限 2785，未上调）。</p>
 <p><strong>（4）还有一条结构性的：它把 agent 挪到了另一块屏上。</strong></p>
 <blockquote>
 <p>任务在<strong>不打扰模式的后台屏</strong>上运行……屏幕边上改为一块小窗，直接显示后台屏的画面（只能看，不能点）</p>

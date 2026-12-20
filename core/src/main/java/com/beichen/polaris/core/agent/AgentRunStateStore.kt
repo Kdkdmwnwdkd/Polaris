@@ -51,7 +51,15 @@ data class AgentRunState(
      * 语义正好是「还没自动续过」。反过来若给它一个非零默认值，老数据一读出来就
      * 直接撞上熔断上限，功能对老用户等于没做。
      */
-    val autoResumeAttempts: Int = 0
+    val autoResumeAttempts: Int = 0,
+    /**
+     * 上一次**自动**续跑开始的时间戳（毫秒）。0 表示还没自动续过（或旧版本数据）。
+     *
+     * 与 `updatedAt` 分开：`updatedAt` 每完成一步工具都会刷新，拿它算退避会让
+     * 「被杀前刚推进过一步」看起来像「刚续过」，退避时有时无。给默认值 0 也是
+     * 前向兼容：老数据读出来就是 0，不设退避。
+     */
+    val lastAutoResumeAt: Long = 0L
 ) {
     companion object {
         const val STATUS_RUNNING = "running"
@@ -211,12 +219,13 @@ class AgentRunStateStore(private val file: File) {
      *
      * @return 更新后的状态；无可续跑状态返回 null
      */
-    fun markAutoResumeAttempt(): AgentRunState? {
+    fun markAutoResumeAttempt(nowMs: Long = System.currentTimeMillis()): AgentRunState? {
         val state = load() ?: return null
         if (state.status != AgentRunState.STATUS_INTERRUPTED) return null
         val updated = state.copy(
             autoResumeAttempts = state.autoResumeAttempts + 1,
-            updatedAt = System.currentTimeMillis()
+            lastAutoResumeAt = nowMs,
+            updatedAt = nowMs
         )
         save(updated)
         return updated
