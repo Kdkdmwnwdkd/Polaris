@@ -908,4 +908,11 @@
 #   5 秒心跳·等用户四态重置·只调一次 onIdle 再 break / ChatViewModel wrap 包 production()、
 #   停止文案认领 autoEnded 拼 notice / GenerationRunController 正文与思考各 touch 一次 /
 #   IdleEnd 零依赖零 import·不落盘·不加工具·AppGraph 登记）。
-232
+# 2026-12-21：232 → 233（新增 run-running-halo-verification.sh，§11.17.4 (1) 屏幕四周亮一圈光带）。
+#   10 条：5 条行为（三态判定·没在跑不亮·等用户常亮·在跑呼吸 / 常量口径·周期 1.6 秒·谷峰与边带 /
+#   OFF 恒 0 且 WAITING 恒谷不呼吸 / 三角波五个相位 / 周期重复·对称·负耗时归零·全周期有界且两端走到）+
+#   5 条读源码钉接线（core 零 Android 零依赖零 import·不落盘·不加工具·不登记单例 / 组件 OFF 早退·
+#   只有 RUNNING 跑帧循环·alpha 必须走 alphaAt / Canvas 四边各两层共 8 个 drawRect·不挂手势·不持 ViewModel /
+#   AppScaffold 五态进 modeOf·光带挂在 BoxWithConstraints 内 BackHandler 之前 / 只在应用界面内画·
+#   不碰系统窗口与通知）。
+233

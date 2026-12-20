@@ -2357,7 +2357,7 @@ DSH-Go 对卡住的任务给的是阈值 3 分钟的**终止**，不是再弹一
 | `IdleWatch.wrap` 包在 `TurnObservers.production()` 外面；`TurnEnded` 立刻停表 | 两轮之间空转；为接看门把纯状态机拖进 core 依赖 |
 | 不落盘、不加工具、单例登记 `AppGraph`（52 → 53） | 测试间残留计时器，下一个用例被凭空收掉 |
 
-边界：只对主对话循环生效（子代理不走本看门）；§7 的「20 秒无新内容提示」仍是独立一条（未做）。
+边界：只对主对话循环生效（子代理不走本看门）。（更正：原写「§7 的『20 秒无新内容提示』仍是独立一条（未做）」，是笔误——它早在 §5.3（2026-12-06 `HeartbeatPolicy`）已落地。）
 写点：`core/agent/IdleEnd.kt`（新，零 Android、零依赖、零 import）；`core/agent/IdleWatch.kt`（新：
 观察者包装 + 5 秒心跳 + `consumeAutoEnded` + `reset`）；`GenerationRunController.kt` 增 `onDelta` 回调
 （正文/思考增量各调一次，仍只依赖协程与 stdlib）；`ChatViewModel.kt` wrap 包 production()、`onDelta`
@@ -2368,6 +2368,33 @@ DSH-Go 对卡住的任务给的是阈值 3 分钟的**终止**，不是再弹一
 文本断言 2024 未增、工具面 66 未变。真机验证：让模型停在一条很慢的请求上 → 3 分钟（±5 秒）后
 本轮自动收掉，气泡带「3 分钟没有任何新操作…不是模型出错…说继续可从断点接着做」；流式长回答超过 3 分钟
 不会被打断；审批卡挂着超过 3 分钟不会自动结束，回答后重新计 3 分钟。
+
+**2026-12-21 第六十七轮**：§11.17.4 (1) 屏幕四周亮一圈光带——「手机正在被操作」的余光可见提示。
+
+DSH-Go 的那条不是代码问题，是产品直觉：**光带是余光可见的**——不用盯着屏幕，眼角扫一下就知道
+「我手机现在被别人拿着」。本轮把它做成 Compose 绘制层 + 纯口径三态：
+
+| 规则 | 写歪了会怎样 |
+|---|---|
+| 三态：没在跑 OFF / 在跑呼吸 RUNNING / 在跑且挂着审批·提问·计划·接力任一卡 WAITING（常亮不呼吸） | 没在跑还亮；等用户时呼吸看着像还在操作；等待时全灭看着像任务结束 |
+| 没在跑一律 OFF（`modeOf(false, true)` 也 OFF——等待标记残留不占屏幕） | 任务已停，屏幕边缘还亮着 |
+| OFF 恒 0 / WAITING 恒谷值 0.28（`alphaAt` 对 WAITING 不读耗时）/ RUNNING 三角波：1600ms 周期，0 谷 0.28、400 中点 0.53、800 峰 0.78、1200 中点、1600 回谷；负耗时按 0；全周期有界 | 等待时忽明忽暗；波形单向涨 / 相位不取模 / 时钟回拨越界 / 亮成一片 |
+| 四边各两层：3dp 实带 + 12dp 外晕（35% alpha），从边缘向内渐隐；渐隐用同色零 alpha（不用 `Color.Transparent`） | 没光晕的硬边 / 12dp 实色带 / 渐隐约出灰边 |
+| 组件 `RunningHaloOverlay` 只接 `RunningHalo.Mode`：OFF 不组合节点、只有 RUNNING 逐帧 `withFrameNanos`、WAITING 不跑帧回调、alpha 走 `alphaAt`、Canvas 不挂手势不持 ViewModel | 全屏空画布 / 等待时后台帧循环空转 / 自己手写波形与判定分家 / 边缘吃掉抽屉右滑 |
+| 组装根读五态（`isRunning` + 四 pending）→ `RunningHalo.modeOf`；光带挂在 `BoxWithConstraints` 根内、`BackHandler` 之前 | 切到设置页就灭（手机仍被操作）；只读运行态把等用户也画成呼吸 |
+| 不落盘、不加工具、不设单例（AppGraph 仍 53）、不新增权限/服务/通知 | 为一条提示挂常驻服务或新单例 |
+
+边界：光带只在应用界面可见时亮（没有悬浮窗，退出 App 自然不可见）；DSH-Go「后台屏跑时不亮」这一条暂无对象——
+§11.17.6 (4) 的「把 agent 挪到另一块屏上」未做，等有第二块屏时按同一 `modeOf(running, waitingForUser)` 加前台判定接入。
+写点：`core/agent/RunningHalo.kt`（新，零 Android、零依赖、零 import）；`ui/RunningHaloOverlay.kt`（新：
+OFF 早退 + 帧循环 + Canvas 四边两层）；`AppScaffold.kt` 读五态算 `haloMode`、根内挂 `RunningHaloOverlay(haloMode)`
+（1422 → 1437 行，上限 1506 内）。
+
+判据：7 条 `RunningHaloTest` + 新 harness `run-running-halo-verification.sh` 10 条（5 行为 + 5 读源码钉接线）+
+变异组 `runninghalo` RH1–RH14 全捕获；单测 1822 → 1829（146 → 147 文件）、harness 基线 232 → 233、
+文本断言 2024 未增、工具面 66 未变。真机验证：任务跑起来 → 屏幕四周一圈呼吸光带；挂着审批卡 / 提问卡 →
+光带常亮不呼吸；点停止 / 任务结束 → 光带立刻消失；切到设置页再切回 → 光带一直亮着；抽屉右滑、顶栏按钮照常能点。
+
 ## 1. 上手三条命令
 
 ```bash

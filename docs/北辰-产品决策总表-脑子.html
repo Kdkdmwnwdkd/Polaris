@@ -1647,6 +1647,56 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p>这时屏幕四周<strong>不亮光带，因为你自己的屏幕没有被操作</strong>。</p>
 </blockquote>
 <p>一条光带的亮与不亮，就把"你的手机被占用"和"它在另一块屏上干活"分清楚了。</p>
+<p><strong>已做（2026-12-21）：屏幕四周亮一圈光带——「手机正在被操作」的余光可见提示。</strong></p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>三态</strong>：没在跑 <code>OFF</code>（不组合任何节点）/ 在跑 <code>RUNNING</code>（呼吸）/ 在跑且挂着审批·提问·计划·接力任一卡 <code>WAITING</code>（常亮不呼吸）</td>
+<td>没在跑还亮，用户以为手机还被占着；等用户时也呼吸，看着像它还在动；等待时全灭，看着像任务已经结束</td>
+</tr>
+<tr>
+<td><strong>没在跑一律 OFF</strong>（<code>modeOf(false, true)</code> 也 OFF——等待标记残留不占屏幕）</td>
+<td>任务已停，屏幕边缘还亮着</td>
+</tr>
+<tr>
+<td><strong>OFF 恒 0、WAITING 恒谷值 0.28</strong>（<code>alphaAt</code> 对 WAITING 不读 <code>elapsedMs</code>，不呼吸）</td>
+<td>等待时忽明忽暗；或 OFF 仍留微光</td>
+</tr>
+<tr>
+<td><strong>RUNNING 三角波</strong>：周期 1600ms，<code>0ms</code> 谷 0.28、<code>400ms</code> 中点 0.53、<code>800ms</code> 峰 0.78、<code>1200ms</code> 回中点、<code>1600ms</code> 回谷；负耗时按 0；全周期有界且两端真能走到</td>
+<td>单向涨不回落、相位不取模锁死、时钟回拨越界、亮成一片盖住内容</td>
+</tr>
+<tr>
+<td><strong>四条边各两层</strong>：3dp 实带（<code>EDGE_DP</code>）+ 12dp 外晕（<code>GLOW_DP</code>、<code>GLOW_ALPHA_RATIO</code>=0.35），从屏幕边缘向内渐隐；渐隐用同色零 alpha 不用 <code>Color.Transparent</code></td>
+<td>只有 3dp 硬边没光晕；或 12dp 一圈实色带；或渐隐约出灰边</td>
+</tr>
+<tr>
+<td><strong>组件只接 <code>RunningHalo.Mode</code></strong>：OFF 早退不组合节点、只有 RUNNING 逐帧（<code>withFrameNanos</code>，不固定 sleep）、WAITING 不跑帧回调（省电）、alpha 必须走 <code>RunningHalo.alphaAt</code></td>
+<td>全屏空画布白开一层；等待时后台帧循环空转；自己手写波形与判定分家</td>
+</tr>
+<tr>
+<td><strong>Canvas 不挂手势</strong>（无 <code>pointerInput</code> / <code>clickable</code>），不抢焦点、不进读屏语义</td>
+<td>一圈 12dp 的边缘把抽屉右滑 / 顶栏按钮吃掉</td>
+</tr>
+<tr>
+<td><strong>组装根读五态</strong>（<code>isRunning</code> + 四 pending StateFlow）→ <code>RunningHalo.modeOf</code>；光带挂在 <code>BoxWithConstraints</code> 根内、<code>BackHandler</code> 之前</td>
+<td>切到设置页就灭（手机仍在操作）；只读运行态把等用户也画成呼吸</td>
+</tr>
+<tr>
+<td><strong>不落盘、不加工具、不设单例（AppGraph 仍 53）、不新增权限/服务/通知</strong></td>
+<td>为一条提示挂常驻服务或新单例</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：光带只在<strong>应用界面可见时</strong>亮（没有悬浮窗，退出 App 自然看不见）；DSH-Go「后台屏跑时不亮」这一条<strong>暂无对象</strong>——§11.17.6 (4) 的「把 agent 挪到另一块屏上」未做，等有第二块屏时按同一个 <code>modeOf(running, waitingForUser)</code> 加前台判定接入。组件不持 <code>ChatViewModel</code>（R14 窄接口）。</p>
+<p>写点：<code>core/agent/RunningHalo.kt</code>（新，零 Android、零依赖、零 import：三态 <code>Mode</code> / <code>PERIOD_MS</code> / <code>MIN_ALPHA</code> / <code>MAX_ALPHA</code> / <code>EDGE_DP</code> / <code>GLOW_DP</code> / <code>GLOW_ALPHA_RATIO</code> / <code>modeOf</code> / <code>alphaAt</code>）；<code>ui/RunningHaloOverlay.kt</code>（新：全屏 Canvas 四边 × 两层 + RUNNING 逐帧呼吸）；<code>AppScaffold.kt</code> 读五态算 <code>haloMode</code>、根内挂 <code>RunningHaloOverlay(haloMode)</code>（1422 → 1437 行，上限 1506 内）。</p>
+<p>判据：7 条 <code>RunningHaloTest</code> + harness <code>run-running-halo-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+ 变异组 <code>runninghalo</code> RH1–RH14 全捕获；单测 1822 → 1829（146 → 147 文件）、harness 基线 232 → 233、文本断言 2024 未增、工具面 66 未变。</p>
 <p><strong>（2）按住一秒才是停止，而且要画一圈。</strong></p>
 <blockquote>
 <p><strong>按住暂停键或小球 1 秒可直接停止</strong>，会先画一圈，中途松手就取消。</p>
@@ -1741,7 +1791,7 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 </tr>
 </tbody>
 </table></div>
-<p>边界：只对主对话循环生效（子代理不走本看门）；本看门负责「静止 3 分钟」这一条，§7 的「20 秒无新内容提示」仍是独立的一条（未做）。写点：<code>core/agent/IdleEnd.kt</code>（新，零 Android、零依赖、零 import）、<code>core/agent/IdleWatch.kt</code>（新，核心计时器）、<code>GenerationRunController.kt</code>（+<code>onDelta</code> 回调）、<code>ChatViewModel.kt</code>（wrap 包观察者 + 停止文案认领，行数仍 2785）、<code>AppGraph.kt</code>（登记）。</p>
+<p>边界：只对主对话循环生效（子代理不走本看门）。（更正：此处原写「§7 的『20 秒无新内容提示』仍是独立的一条（未做）」，是笔误——它早在 §5.3（2026-12-06，<code>HeartbeatPolicy</code> + <code>StreamHeartbeat</code>）就已落地；两条并不冲突，一条提醒、一条收尾。）写点：<code>core/agent/IdleEnd.kt</code>（新，零 Android、零依赖、零 import）、<code>core/agent/IdleWatch.kt</code>（新，核心计时器）、<code>GenerationRunController.kt</code>（+<code>onDelta</code> 回调）、<code>ChatViewModel.kt</code>（wrap 包观察者 + 停止文案认领，行数仍 2785）、<code>AppGraph.kt</code>（登记）。</p>
 <p>判据：6 条 <code>IdleEndTest</code> + harness <code>run-idle-watch-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+ 变异组 <code>idleend</code> IE1–IE11 全捕获；单测 1816 → 1822（145 → 146 文件）、harness 基线 231 → 232、文本断言 2024 未增、工具面 66 未变。</p>
 <h4>11.17.5 唯一在解决"脑子"的：从做过的事里学</h4>
 <p>六个项目里，五個都在做"手"和"看得见的界面"。只有 DSH-Go 这一节在解决 §11 的主线——<strong>让第二十次比第一次更准</strong>。</p>

@@ -1217,6 +1217,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.IdleEndTest"],
     },
+    # §11.17.4 (1) 屏幕四周亮一圈光带（2026-12-21）：RunningHalo 纯规则（零 Android、零依赖、零 import）。
+    # 坏法都是「不报错、只是把余光提示做歪」：没在跑还亮 / 等用户也被当成在动 / 等待也呼吸 /
+    # 三角波相位或振幅越界 / 负耗时与周期不循环 / 常量漂移。
+    "runninghalo": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/RunningHaloTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.RunningHaloTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -7714,6 +7724,133 @@ MUTATIONS = [
         "old": r'        "已连续 3 分钟没有任何新操作，这一轮已自动结束（不是模型出错）。说「继续」可从断点接着做。"',
         "new": r'        "已连续 2 分钟没有任何新操作，这一轮已自动结束（不是模型出错）。说「继续」可从断点接着做。"',
         "expect": ["自动结束文案说清"],
+    },
+
+    {
+        # 周期变 1.2 秒：实测节奏比定的快一档，用户说「闪得慌」。
+        "id": "RH1 呼吸周期改成 1.2 秒",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'    const val PERIOD_MS: Long = 1_600L',
+        "new": r'    const val PERIOD_MS: Long = 1_200L',
+        "expect": ["常量口径"],
+    },
+    {
+        # 谷值抬到 0.2 以下 / 过暗：余光里看不见。
+        "id": "RH2 谷值透明度改成 0.2",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'    const val MIN_ALPHA: Float = 0.28f',
+        "new": r'    const val MIN_ALPHA: Float = 0.20f',
+        "expect": ["常量口径"],
+    },
+    {
+        # 峰值抬到 0.9：亮起来盖住屏幕内容。
+        "id": "RH3 峰值透明度改成 0.9",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'    const val MAX_ALPHA: Float = 0.78f',
+        "new": r'    const val MAX_ALPHA: Float = 0.90f',
+        "expect": ["常量口径"],
+    },
+    {
+        # 贴边实带变 2dp：太细，眼角看不见。
+        "id": "RH4 贴边实带改成 2dp",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'    const val EDGE_DP: Float = 3f',
+        "new": r'    const val EDGE_DP: Float = 2f',
+        "expect": ["常量口径"],
+    },
+    {
+        # 外晕变 8dp：光晕没了，只剩一条硬边。
+        "id": "RH5 外晕厚度改成 8dp",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'    const val GLOW_DP: Float = 12f',
+        "new": r'    const val GLOW_DP: Float = 8f',
+        "expect": ["常量口径"],
+    },
+    {
+        # 外晕和实带一样亮：整条边变成 12dp 的色带，不是光晕。
+        "id": "RH6 外晕比例拉满到 1.0",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'    const val GLOW_ALPHA_RATIO: Float = 0.35f',
+        "new": r'    const val GLOW_ALPHA_RATIO: Float = 1f',
+        "expect": ["常量口径"],
+    },
+    {
+        # 没在跑还画成呼吸：任务停了屏幕上还一圈光，用户以为它还拿着手机。
+        "id": "RH7 没在跑也判成 RUNNING",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'        !running -> Mode.OFF',
+        "new": r'        !running -> Mode.RUNNING',
+        "expect": ["三态判定"],
+    },
+    {
+        # 等用户被当成还在操作：挂着审批卡还呼吸，用户以为它急着干活。
+        "id": "RH8 等用户也判成 RUNNING",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'        waitingForUser -> Mode.WAITING',
+        "new": r'        waitingForUser -> Mode.RUNNING',
+        "expect": ["三态判定"],
+    },
+    {
+        # 等待时也呼吸：常亮不呼吸的语义没了。
+        "id": "RH9 WAITING 也走呼吸波形",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'        Mode.WAITING -> MIN_ALPHA',
+        "new": r'        Mode.WAITING -> alphaAt(Mode.RUNNING, elapsedMs)',
+        "expect": ["OFF 恒为 0"],
+    },
+    {
+        # OFF 还留一圈微光：任务结束后屏幕边缘还在亮。
+        "id": "RH10 OFF 也亮谷值",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'        Mode.OFF -> 0f',
+        "new": r'        Mode.OFF -> MIN_ALPHA',
+        "expect": ["OFF 恒为 0"],
+    },
+    {
+        # 波形改成单向斜坡：半程峰值消失、四分之三处不回落。
+        "id": "RH11 三角波退化成单向斜坡",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'            val triangle = if (phase < 0.5f) phase * 2f else (1f - phase) * 2f',
+        "new": r'            val triangle = phase',
+        "expect": ["RUNNING 三角波"],
+    },
+    {
+        # 负耗时取绝对值：时钟回拨时亮度跳到别的相位。
+        "id": "RH12 负耗时取绝对值",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'            val e = if (elapsedMs <= 0L) 0L else elapsedMs',
+        "new": r'            val e = if (elapsedMs < 0L) -elapsedMs else elapsedMs',
+        "expect": ["RUNNING 负耗时"],
+    },
+    {
+        # 相位不取模：超过一周期亮度锁死/跳变，不再循环。
+        "id": "RH13 相位不取模",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'            val phase = (e % PERIOD_MS) / PERIOD_MS.toFloat()',
+        "new": r'            val phase = (e / PERIOD_MS).toFloat().coerceIn(0f, 1f)',
+        "expect": ["RUNNING 周期重复"],
+    },
+    {
+        # 振幅超 1：峰值冲出 [MIN, MAX] 区间。
+        "id": "RH14 振幅越界到 1.2 倍",
+        "group": "runninghalo",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/RunningHalo.kt",
+        "old": r'            MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * triangle',
+        "new": r'            MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * triangle * 1.2f',
+        "expect": ["RUNNING 全周期有界"],
     },
 
 ]
