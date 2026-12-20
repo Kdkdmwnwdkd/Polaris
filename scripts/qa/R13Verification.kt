@@ -145,6 +145,7 @@ fun main() {
         Thread.sleep(100)
         store.appendMessage(id, MsgRecord(id = "last", role = "user", content = "窗口内的最后一条"))
         store.flush()
+        assertTrue("flush 后落盘队列必须在 2s 内静默", store.awaitPersist(2000))
         // R-10：落盘改为分片（主文件只存 id 清单），「主文件正文文本匹配」不再成立。
         // 与 R13-4 同律：用新实例读回才是「用户能不能看到这条」的硬证据，
         // 换一次落盘格式也不会假失败。
@@ -166,7 +167,7 @@ fun main() {
         val id = s1.create()
         repeat(5) { i -> s1.appendMessage(id, msg(i)) }
         s1.flush()
-        Thread.sleep(300)
+        assertTrue("flush 后落盘队列必须在 2s 内静默", s1.awaitPersist(2000))
 
         val s2 = ConversationStore(f)
         val rec = s2.load(id)
@@ -182,10 +183,10 @@ fun main() {
         val id = s1.create()
         s1.appendMessage(id, msg(0))
         s1.flush()
-        Thread.sleep(300)
+        assertTrue("flush 后落盘队列必须在 2s 内静默", s1.awaitPersist(2000))
         s1.appendMessage(id, msg(1))
         s1.flush()
-        Thread.sleep(300)
+        assertTrue("第二次 flush 后落盘队列必须在 2s 内静默", s1.awaitPersist(2000))
 
         // 模拟「rename 生效但内容没落盘」
         f.writeText("")
@@ -205,7 +206,7 @@ fun main() {
         waitUntil(1000) { store.persistCount >= 1 }
         val before = store.persistCount
         repeat(10) { store.flush() }
-        Thread.sleep(300)
+        assertTrue("空 flush 队列必须在 2s 内静默", store.awaitPersist(2000))
         assertEquals("空 flush 不应增加写次数", before, store.persistCount)
         dir.deleteRecursively()
     }
