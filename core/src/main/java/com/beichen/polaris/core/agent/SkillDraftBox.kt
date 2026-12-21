@@ -26,8 +26,12 @@ import kotlinx.coroutines.flow.asStateFlow
  *    恢复后 `uses` 清空、重新计数（否则刚恢复下一次又立刻停用）。
  * 3. **满了不收新的**：待收下上限 [SkillDraft.MAX_DRAFTS]=20；满了新来的被拒，**不挤掉
  *    用户还没看过的那 20 张**。挤掉等于替用户做了「哪张更值得看」的决定。
- * 4. **只在内存里**：不落盘、不进备份。草稿带着操作步骤与目标原话（打过码），
- *    进程被杀就没了——重启后对着另一屏点「收下」没有意义。
+ * 4. **落盘跨进程**：接了 [SkillDraftStore] 之后，每次变动整表写盘（过期待收下不单独写，
+ *    读回时同一条件会丢），重启后 [attach] 认回来
+ *    （过期的待收下、坏记录不复活）；没接（单测 / harness）就只在内存。写盘失败只丢这一笔，
+ *    不影响内存态；[reset] 只清内存并断开落盘，不删文件。
+ * 5. **总量封顶**：待收下最多 [SkillDraft.MAX_DRAFTS]=20；试用 / 常用 / 已停用会随日子累积，
+ *    总量封顶 [SkillDraft.MAX_KEPT]=80（超了先丢最旧的已停用，仍超再丢最旧的，见 [capTotal]）。
  *
  * 线程语义：执行器在回合收尾的协程里调用（采集器），界面在同一进程里读；所有读写同锁。
  */
@@ -51,7 +55,7 @@ object SkillDraftBox {
     /**
      * 一张技能草稿。
      *
-     * @param id 自增序号（只在本次进程内唯一；界面按它定位）
+     * @param id 自增序号（attach 时从盘上最大 id 之后继续；界面按它定位）
      * @param title 标题（目标原话打码后截 [SkillDraft.TITLE_MAX] 字）
      * @param goal 目标原话（打码后截 [SkillDraft.GOAL_MAX] 字）
      * @param steps 抽象动作清单（不含参数值、坐标、屏幕文字；见 [SkillDraft.abstractStep]）
@@ -115,6 +119,9 @@ object SkillDraftBox {
 
     private val items = ArrayList<Draft>()
 
+    /** 落盘出口；null = 只在内存（单测 / harness / 还没接线的进程）。 */
+    private var store: SkillDraftStore? = null
+
     private val _drafts = MutableStateFlow<List<Draft>>(emptyList())
 
     /** 界面观察的草稿列表（含试用中 / 常用 / 已停用；待收下到期由 [sweep] 移除）。 */
@@ -123,6 +130,50 @@ object SkillDraftBox {
     /** 列表有变动才重发（避免每次读都触发重组）。调用方必须持锁。 */
     private fun publish() {
         _drafts.value = items.toList()
+    }
+
+    /**
+     * 接到磁盘：读盘并替换内存表，返回认回的张数（过期待收下 / 坏记录已被
+     * [SkillDraftStore.load] 丢掉）。
+     *
+     * 同一个 store 实例重复调幂等（不重新读盘）；换成另一个实例（新 ViewModel 指同一个
+     * 文件）则读盘替换——每次变动都是同步整表写盘，盘上就是最新的，内存里没有未落盘的。
+     * `nextId` 取「盘上最大 id + 1」与现有 nextId 的较大者，不会退回去撞旧 id。
+     */
+    fun attach(store: SkillDraftStore, nowMs: Long): Int = synchronized(lock) {
+        if (this.store === store) return items.size
+        val loaded = store.load(nowMs)
+        items.clear()
+        items.addAll(loaded)
+        nextId = maxOf(nextId, (loaded.maxOfOrNull { it.id } ?: 0L) + 1)
+        this.store = store
+        publish()
+        items.size
+    }
+
+    /** 有变动就整表写盘；没接盘 / 写失败都不影响内存态。调用方必须持锁。 */
+    private fun saveLocked() {
+        val s = store ?: return
+        s.save(items.toList())
+    }
+
+    /**
+     * 总条数封顶：超 [SkillDraft.MAX_KEPT]=80 时先丢最旧的已停用（已证明会腐烂、只等用户
+     * 恢复，价值最低），仍超再丢最旧的那几张。返回按 id 升序的列表；没超返回原样。
+     * 每次新起草之后与读盘时共用这一条（同一口径，不各写一套）。
+     */
+    fun capTotal(drafts: List<Draft>): List<Draft> {
+        if (drafts.size <= SkillDraft.MAX_KEPT) return drafts
+        val keep = drafts.toMutableList()
+        for (d in drafts.filter { it.status == Status.RETIRED }.sortedBy { it.id }) {
+            if (keep.size <= SkillDraft.MAX_KEPT) break
+            keep.remove(d)
+        }
+        if (keep.size > SkillDraft.MAX_KEPT) {
+            val drop = keep.sortedBy { it.id }.take(keep.size - SkillDraft.MAX_KEPT).toSet()
+            keep.removeAll(drop)
+        }
+        return keep.sortedBy { it.id }
     }
 
     /** 把过期的待收下草稿移除；返回移除了几条。调用方必须持锁。 */
@@ -144,7 +195,7 @@ object SkillDraftBox {
         val t = SkillDraft.scrub(title, SkillDraft.TITLE_MAX)
         val cleanSteps = steps.map { SkillDraft.scrub(it, SkillDraft.STEP_MAX) }.filter { it.isNotEmpty() }
         if (t.isEmpty() || cleanSteps.isEmpty()) return Offer.Rejected
-        sweepLocked(nowMs)
+        if (sweepLocked(nowMs) > 0) saveLocked()
         items.firstOrNull { it.status != Status.RETIRED && it.title == t }?.let {
             return Offer.Duplicate(it)
         }
@@ -158,7 +209,13 @@ object SkillDraftBox {
             expiresAtMs = nowMs + SkillDraft.TTL_MS
         )
         items.add(d)
+        val kept = capTotal(items)
+        if (kept.size != items.size) {
+            items.clear()
+            items.addAll(kept)
+        }
         publish()
+        saveLocked()
         Offer.Added(d)
     }
 
@@ -171,11 +228,13 @@ object SkillDraftBox {
         if (nowMs >= d.expiresAtMs) {
             items.removeAt(i)
             publish()
+            saveLocked()
             return Decide.Expired(d)
         }
         val u = d.copy(status = Status.TRIAL)
         items[i] = u
         publish()
+        saveLocked()
         Decide.Accepted(u)
     }
 
@@ -188,9 +247,11 @@ object SkillDraftBox {
         items.removeAt(i)
         if (nowMs >= d.expiresAtMs) {
             publish()
+            saveLocked()
             return Decide.Expired(d)
         }
         publish()
+        saveLocked()
         Decide.Dismissed(d)
     }
 
@@ -217,6 +278,7 @@ object SkillDraftBox {
         )
         items[i] = evolved
         publish()
+        saveLocked()
         evolved
     }
 
@@ -235,10 +297,16 @@ object SkillDraftBox {
         )
         items[i] = back
         publish()
+        saveLocked()
         back
     }
 
-    /** 扫一遍：把过期的待收下移除；返回移除了几条。界面每次进入 / 定时调一次。 */
+    /**
+     * 扫一遍：把过期的待收下移除；返回移除了几条。界面每次进入 / 定时调一次。
+     *
+     * 这里**不单独写盘**：读回时 [SkillDraftStore.load] 用同一条件丢过期的待收下，下一次
+     * 任何变动又会整表写回——为一笔反正读不回来的清除多写一次盘没有意义。
+     */
     fun sweep(nowMs: Long): Int = synchronized(lock) { sweepLocked(nowMs) }
 
     /** 当前全部草稿的只读快照（按起草先后）。 */
@@ -248,14 +316,15 @@ object SkillDraftBox {
     fun find(id: Long): Draft? = synchronized(lock) { items.firstOrNull { it.id == id } }
 
     /**
-     * 清场（测试 / `AppGraph.resetAll`）：列表清空、id 回到 1。
+     * 清场（测试 / `AppGraph.resetAll`）：列表清空、id 回到 1，并**断开落盘**。
      *
-     * 只清内存里的表，不碰磁盘（本对象本来就不落盘）——`AppGraph` 的 reset 用例靠它
-     * 把上一个用例的草稿与 id 清干净。
+     * 只清内存、不碰磁盘文件（重新 [attach] 会把盘上的认回来）——`AppGraph` 的 reset 用例
+     * 靠它把上一个用例的草稿与 id 清干净，又不会替用户删数据。
      */
     fun reset() = synchronized(lock) {
         items.clear()
         nextId = 1L
+        store = null
         publish()
     }
 }

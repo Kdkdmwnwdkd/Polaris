@@ -2045,6 +2045,59 @@ harness 基线 234 → 235、文本断言 2024 未增、工具面 66 未变。</
 <p>判据：17 条 <code>SkillPromptTest</code> + harness <code>run-skill-prompt-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）<br />
 + 变异组 <code>skillprompt</code> SP1–SP14 全捕获；单测 1860 → 1877（150 → 151 文件）、harness 基线 235 → 236、<br />
 文本断言 2024 未增、工具面 66 未变。</p>
+<p><strong>已做（2026-12-23）：技能草稿落盘跨进程（第三格）——重启不丢、坏文件不崩、读回与写盘都再打一遍码。</strong></p>
+<p>前两格把状态机与提示注入立起来了，但草稿只在内存里：进程被杀，待收下的卡没了、试用中的做法<br />
+也不在提示里了——「第二十次比第一次更准」跨不过一次重启。第三格补落盘（<code>core/agent/SkillDraftStore.kt</code>，<br />
+零 Android；文件 <code>filesDir/skill-drafts.json</code>）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做成什么</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>落盘时机</strong></td>
+<td>草稿箱接上 store 后，<code>offer / accept / dismiss / recordUse / restore</code> 每次变动整表原子写（<code>AtomicJsonFile</code>：tmp → fsync → rename）；过期待收下不单独写（读回时同一条件会丢）；写失败吞掉、内存态照常</td>
+<td>重启后待收下没了、试用中的做法悄无声息消失；存不下一张草稿就把对话打挂</td>
+</tr>
+<tr>
+<td><strong>接盘</strong></td>
+<td><code>SkillDraftBox.attach(store, now)</code> 读盘替换内存表、<code>nextId</code> 从盘上最大 id + 1 续发；同一 store 实例重复调幂等（不重读，免得覆盖刚起草的）；<code>reset()</code> 只清内存并断开、不删文件</td>
+<td>新卡 id 撞旧卡；两个 ViewModel 互相覆盖；清测试环境把用户数据删了</td>
+</tr>
+<tr>
+<td><strong>坏文件与坏记录</strong></td>
+<td>读不出 / 版本号对不上 → 当空表（原文件留着不替用户删）；未知状态、id ≤ 0、空标题或空步骤、重复 id（留第一条）逐条丢；读回按 id 排序</td>
+<td>一份坏 JSON 挡住启动；别的状态 / 空卡 / 别人 id 混回状态机</td>
+</tr>
+<tr>
+<td><strong>过期与上限</strong></td>
+<td>到点的待收下读回就丢（差 1ms 仍可读）；试用 / 常用 / 已停用不看过期；<code>uses</code> 只留最近 3 条、待收下的使用记录清空；待收下读回最多 20（留早的）；总量封顶 80（先丢最旧已停用，仍超丢最旧；新起草后同样裁）</td>
+<td>过期卡一重启又冒出来；文件被改大后满屏草稿、已停用挤掉在用的</td>
+</tr>
+<tr>
+<td><strong>双保险打码</strong></td>
+<td>写盘前再 <code>scrub</code> 一遍（内存里万一带了裸字也不进文件），读回也再 <code>scrub</code> 一遍（被改过的文件塞裸卡号进不了内存）</td>
+<td>文件里躺着裸卡号；改过的文件把原文带进提示</td>
+</tr>
+<tr>
+<td><strong>走哪</strong></td>
+<td><code>ChatViewModel</code> 属性初始化期接上 <code>File(app.filesDir, "skill-drafts.json")</code>（构造即接盘，不等打开草稿页；仍 2785 行）；草稿页文案改为「存在本机 / 重启后仍在 / 不进备份」</td>
+<td>没打开过草稿页就重启 → 整轮白记；文案继续说「关掉 App 就没了」</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：草稿落盘但不进备份（<code>BackupUseCase</code> 未包含）；仍无模型润色 /「改一改」、无对话内卡片、无 App 维度；<br />
+待收下过期按时刻判，试用 / 常用 / 已停用不自动清理（只受总量 80 约束）。</p>
+<p>写点：<code>core/agent/SkillDraftStore.kt</code>（新，<code>SkillDraftRecord</code> / <code>SkillDraftFile</code> / <code>class SkillDraftStore</code>）；<br />
+<code>SkillDraft.MAX_KEPT=80</code>；<code>SkillDraftBox</code> 增 <code>attach / saveLocked / capTotal</code> 并在每次变动后写盘、<code>reset</code> 断开；<br />
+<code>ChatViewModel</code> 构造期 attach（仍 2785 行）；<code>ui/SkillDraftScreen.kt</code> 文案；不新增工具 / 服务 / object 单例（AppGraph 仍 55）。</p>
+<p>判据：16 条 <code>SkillDraftStoreTest</code> + harness <code>run-skill-store-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）<br />
++ 变异组 <code>skillstore</code> SK1–SK24 全捕获；单测 1877 → 1893（151 → 152 文件）、harness 基线 236 → 237、<br />
+文本断言 2024 未增、工具面 66 未变。</p>
 <h4>11.17.6 三件只有手机才有的物理问题</h4>
 <p>这三条全部来自 IRIDIS 和 DSH-Go 的实测文档，论文里不会有，因为我们上一轮搜的那些论文都是跑在服务器上的。</p>
 <p><strong>（1）手机会热。</strong></p>

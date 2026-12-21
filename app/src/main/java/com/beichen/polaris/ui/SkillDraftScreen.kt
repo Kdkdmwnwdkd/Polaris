@@ -40,7 +40,8 @@ import com.beichen.polaris.core.agent.SkillDraftBox
  * 1. **卡上是抽象步骤**：只有「点击界面上的一个控件」「在输入框里填【{内容}】」这样的
  *    模板，没有坐标、没有屏幕原文、没有参数值——价值在步骤的形状，不在当时填了什么。
  * 2. **收下不等于有用**：点「收下」只是进试用中，要真办成一次才转常用。
- * 3. **只在内存里**：不落盘、不进备份，关掉 App 就没了（草稿绑着刚跑完的那次上下文）。
+ * 3. **落盘但只在这台设备上**：存在 `filesDir/skill-drafts.json`，重启后待收下 / 试用 / 常用 /
+ *    已停用都还在（存进 / 读出都会再打一遍码）；不进备份、不联网。
  */
 @Composable
 fun SkillDraftScreen() {
@@ -168,7 +169,7 @@ fun SkillDraftScreen() {
 
         Spacer(Modifier.height(26.dp))
         Text(
-            text = "草稿只在这次打开 App 期间存在（不落盘、不进备份）；待收下最多 20 份，满了不再收新的。",
+            text = "草稿存在本机（重启后仍在，但不进备份）；待收下最多 20 份，满了不再收新的；总量最多 80 张，超了先丢最旧的已停用。",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
         )

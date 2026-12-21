@@ -35,6 +35,12 @@ object SkillDraft {
     /** 同时最多 20 份待收下的草稿；满了不收新的（不挤掉用户还没看过的）。 */
     const val MAX_DRAFTS: Int = 20
 
+    /**
+     * 草稿箱总条数上限（第三格落盘后需要，否则试用 / 常用 / 已停用会随日子无限累积）。
+     * 超了先丢最旧的已停用，仍超再丢最旧的——口径见 [SkillDraftBox.capTotal]。
+     */
+    const val MAX_KEPT: Int = 80
+
     /** 待收下的草稿 30 天过期（毫秒）；收下之后不再过期（已经进了「在用」）。 */
     const val TTL_MS: Long = 30L * 24 * 60 * 60 * 1000
 

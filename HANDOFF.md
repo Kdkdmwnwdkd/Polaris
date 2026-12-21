@@ -2452,6 +2452,24 @@ OFF 早退 + 帧循环 + Canvas 四边两层）；`AppScaffold.kt` 读五态算 
 
 判据：17 条 `SkillPromptTest` + harness `run-skill-prompt-verification.sh` 10 条（5 行为 + 5 读源码钉接线）+ 变异组 `skillprompt` SP1–SP14 全捕获；单测 1860 → 1877（150 → 151 文件）、harness 基线 235 → 236、文本断言 2024 未增、工具面 66 未变。真机验证：跑完一个 ≥3 步任务 → 收下一张草稿 →「技能草稿」页显示「已进提示词」；再说同一句目标让它再办一次 → 办成后变「常用」；连续三次不灵 → 变「已停用 · 不进提示词」，之后模型不会再看到这条做法；点「恢复」回到试用/常用。
 
+**2026-12-23 第七十一轮**：§11.17.5 第三格——技能草稿落盘跨进程（重启不丢 / 坏文件不崩 / 读写双保险打码 / 上限）。
+
+前两格把状态机与提示注入立起来了，但草稿只在内存里：进程被杀，待收下的卡没了、试用中的做法也不在提示里了。第三格补落盘（`core/agent/SkillDraftStore.kt`，零 Android；文件 `filesDir/skill-drafts.json`）：
+
+| 环节 | 口径 | 写歪了会怎样 |
+|---|---|---|
+| 落盘时机 | 接上 store 后 `offer / accept / dismiss / recordUse / restore` 每次变动整表原子写（`AtomicJsonFile`）；过期待收下不单独写（读回同条件会丢）；写失败吞掉、内存态照常 | 重启后待收下没了；存不下一张草稿就把对话打挂 |
+| 接盘 | `SkillDraftBox.attach(store, now)` 读盘替换内存表、`nextId` 从盘上最大 id+1 续发；同实例重复调幂等；`reset` 只清内存并断开、不删文件 | 新卡 id 撞旧卡；两个 ViewModel 互相覆盖；清测试环境删了用户数据 |
+| 坏文件与坏记录 | 读不出 / 版本不符 → 当空表（原文件留着）；未知状态、id≤0、空标题或空步骤、重复 id（留第一条）逐条丢；按 id 排序 | 一份坏 JSON 挡住启动；坏记录混回状态机 |
+| 过期与上限 | 到点的待收下读回就丢（差 1ms 仍可读）；试用/常用/已停用不看过期；`uses` 留最近 3 条、待收下清空；待收下读回最多 20（留早的）；总量 80（先丢最旧已停用，仍超丢最旧；新起草后同样裁） | 过期卡一重启又冒出来；已停用挤掉在用的 |
+| 双保险打码 | 写盘前再 `scrub`，读回也再 `scrub` | 文件里躺着裸卡号；改过的文件把原文带进提示 |
+| 走哪 | `ChatViewModel` 属性初始化期接上 `File(app.filesDir, "skill-drafts.json")`（仍 2785 行）；草稿页文案改为「存在本机 / 重启后仍在 / 不进备份」 | 没打开过草稿页就重启 → 整轮白记 |
+
+边界：草稿落盘但不进备份；仍无模型润色 /「改一改」、无对话内卡片、无 App 维度；待收下过期按时刻判，试用/常用/已停用不自动清理（只受总量 80 约束）。
+写点：`core/agent/SkillDraftStore.kt`（新）；`SkillDraft.MAX_KEPT=80`；`SkillDraftBox` 增 `attach / saveLocked / capTotal` 并每次变动写盘、`reset` 断开；`ChatViewModel` 构造期 attach（仍 2785 行）；`ui/SkillDraftScreen.kt` 文案；不新增工具 / 服务 / object 单例（AppGraph 仍 55）。
+
+判据：16 条 `SkillDraftStoreTest` + harness `run-skill-store-verification.sh` 10 条（5 行为 + 5 读源码钉接线）+ 变异组 `skillstore` SK1–SK24 全捕获；单测 1877 → 1893（151 → 152 文件）、harness 基线 236 → 237、文本断言 2024 未增、工具面 66 未变。真机验证：办成一件 ≥3 步任务、收下草稿 → 杀掉 App 重开 →「技能草稿」页那张「试用中」还在；再办成同一目标转「常用」；再杀一次重开 → 仍显示「常用 · 已进提示词」；把 `filesDir/skill-drafts.json` 改成垃圾再开 → 草稿页空态、不闪退。
+
 ## 1. 上手三条命令
 
 ```bash

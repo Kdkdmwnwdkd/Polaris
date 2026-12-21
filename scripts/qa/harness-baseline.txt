@@ -937,4 +937,13 @@
 #   失败记不灵·停止不记·已停用另起一张）+ 5 条读源码钉接线（SkillPrompt 零 Android 不落盘不加工具 /
 #   ChatViewModel memoryProvider 拼记忆与做法段且行数 2785 / 采集器先认领再闸门·recordUse 生产有调用 /
 #   做法段仍走 TURN 段不进 FROZEN 身份段 / 草稿页说清已进提示词且不持 ViewModel）。
-236
+# 2026-12-23：236 → 237（新增 run-skill-store-verification.sh，§11.17.5 第三格 技能草稿落盘跨进程）。
+#   10 条：5 条行为（四种状态落盘后重启认回·目标步骤记录都在·id 接着最大 id 发 / 每次变动即落盘：
+#   offer·accept·recordUse·restore·dismiss 落盘、sweep 的过期项由读回同条件丢 / 30 天边界：过期待收下重启不复活·差 1ms 可读·
+#   试用与常用不看过期 / 坏文件与版本当空表·坏记录逐条丢·重复 id 留第一条·读回重新打码·裸卡号进不了内存 /
+#   待收下读回 20 与总量 80 先丢旧停用·写盘失败照常起草）+ 5 条读源码钉接线（SkillDraftStore 零 Android·
+#   AtomicJsonFile 原子写·无 writeText·版本常量·读写各 3 处 scrub / SkillDraftBox attach 幂等且推进 nextId·
+#   七处 saveLocked·每次变动写盘·reset 只断开不删文件·KDoc 含 AppGraph / ChatViewModel 构造期 attach 到
+#   filesDir/skill-drafts.json 且行数 2785 / 草稿页说清落盘·重启仍在·不进备份·总量 80 且不持 ViewModel /
+#   AppGraph 仍登记两件且 Store 是无状态 class 不进单例）。
+237

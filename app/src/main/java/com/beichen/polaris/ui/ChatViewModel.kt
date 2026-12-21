@@ -486,6 +486,9 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     /** L9 记忆库：跨会话长期记忆，持久化到 filesDir/memory/memory.json。 */
     private val memoryStore = MemoryStore(File(app.filesDir, "memory"))
 
+    /** §11.17.5 第三格：草稿箱接上磁盘（filesDir/skill-drafts.json）——重启后待收下 / 试用 / 常用 / 停用都在；重复构造幂等。 */
+    private val skillDraftLoaded = com.beichen.polaris.core.agent.SkillDraftBox.attach(com.beichen.polaris.core.agent.SkillDraftStore(File(app.filesDir, "skill-drafts.json")), System.currentTimeMillis())
+
     /** 系统 TTS（W-16）。进程级单例，见 [AudioGraph]——桌宠要共用同一个引擎。 */
     private val speaker = AudioGraph.speaker(app)
 
@@ -2151,8 +2154,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                 )
                 // W-19：MCP 工具启动后异步注册；首条消息最多等 8 秒，避免模型看不到 MCP 工具。
                 mcpTools.awaitReady()
-                // Hotfix2：用户消息立即上屏；工具调用过程由 handleAgentEvent 实时渲染
-                // （执行中卡 → 终态卡）；最终历史只补文本回答，工具卡按 call.id 去重
+                // Hotfix2：用户消息立即上屏；工具调用过程由 handleAgentEvent 实时渲染（执行中卡 → 终态卡）；最终历史只补文本回答，工具卡按 call.id 去重
                 val userItem = userBubbleItem(text, images, files.map { it.name }, System.currentTimeMillis())
                 appendUiItem(userItem)
                 appendToStore(userItem) // 功能三：聊天记录同步落盘
@@ -2261,8 +2263,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                     val errItem = UiItem.Assistant(friendlyMessage(it), timeMs = System.currentTimeMillis(), synthetic = true)
                     emitTo(errItem) // 功能三：失败气泡也进聊天记录
                 }
-                // L9：把本轮对话沉淀成低权重 event 记忆，下次会话也能回忆起来
-                // （取消时 finalAnswer 为空，自然跳过）
+                // L9：把本轮对话沉淀成低权重 event 记忆，下次会话也能回忆起来（取消时 finalAnswer 为空，自然跳过）
                 val finalAnswer = outcome.getOrNull()
                     ?.filterIsInstance<AssistantMessage>()
                     ?.lastOrNull()?.content
@@ -2280,8 +2281,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
                     }
                     refreshMemories()
                 }
-                // W-93：主回答已落库、引擎空闲，只补算十几 token。
-                // R-02：传 owner（发起会话）；读当前会话会在用户切走后把标题写错对象。
+                // W-93：主回答已落库、引擎空闲，只补算十几 token。R-02：传 owner（发起会话）；读当前会话会在用户切走后把标题写错对象。
                 maybeGenerateTitle(owner, text)
             } finally {
                 // 本层 finally 只做「本轮专属」的收尾（前台服务、运行态落盘）；

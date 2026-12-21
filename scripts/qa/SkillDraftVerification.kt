@@ -172,11 +172,11 @@ fun main() {
     // ---------------------------------------------------------------- 读源码
     println("--- 读源码 ---")
 
-    check("SD-06 core 契约：三件零 Android / 不落盘 / 不加工具 / 采集器不读参数摘要") {
+    check("SD-06 core 契约：三件零 Android / 状态机不直接碰文件（落盘在 SkillDraftStore）/ 不加工具 / 采集器不读参数摘要") {
         for (f in listOf("SkillDraft.kt", "SkillDraftBox.kt", "SkillDraftCollector.kt")) {
             val src = read("core/src/main/java/com/beichen/polaris/core/agent/$f")
             assertTrue("$f 不得 import Android：有 android. 引用", "import android." !in src && "android.content" !in src)
-            assertTrue("$f 不得落盘：出现 File/SharedPreferences", "java.io.File" !in src && "SharedPreferences" !in src && "java.nio.file" !in src)
+            assertTrue("$f 不得直接碰文件：出现 File/SharedPreferences", "java.io.File" !in src && "SharedPreferences" !in src && "java.nio.file" !in src)
             assertTrue("$f 不得加工具/改注册表", "ToolRegistry" !in src && "ToolCatalog" !in src && "register(" !in src)
             assertTrue("$f 须为零 import 或仅白名单依赖（不引 IntentEcho/tools）", "IntentEcho" !in src)
         }

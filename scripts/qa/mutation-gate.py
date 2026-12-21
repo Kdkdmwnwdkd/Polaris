@@ -1246,11 +1246,13 @@ GROUPS = {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
             "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/journal/RunScope.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/TurnObserver.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/SkillDraftTest.kt",
@@ -1269,17 +1271,44 @@ GROUPS = {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
             "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/journal/RunScope.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/TurnObserver.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/SkillPromptTest.kt",
         ],
         "classes": [
             "com.beichen.polaris.core.agent.SkillPromptTest",
+        ],
+    },
+    # §11.17.5 第三格「技能草稿落盘跨进程」（2026-12-23）：SkillDraftStore 读回校验/打码/上限 +
+    # SkillDraftBox attach/saveLocked/reset。坏法都是「不报错、只是重启后草稿就不对了」：
+    # 不查版本 / 过期待收下复活 / 读回或写盘不打码 / 坏记录照收 / 重复 id / 上限不裁 /
+    # attach 不读盘或每次都重读 / 不推进 nextId / 各变动漏写盘 / reset 断不开落盘。
+    "skillstore": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/journal/RunScope.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/TurnObserver.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/SkillDraftBoxTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/SkillDraftStoreTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.SkillDraftStoreTest",
+            "com.beichen.polaris.core.agent.SkillDraftBoxTest",
         ],
     },
 }
@@ -8189,12 +8218,14 @@ MUTATIONS = [
         "old": r'''        if (nowMs >= d.expiresAtMs) {
             items.removeAt(i)
             publish()
+            saveLocked()
             return Decide.Expired(d)
         }
         val u = d.copy(status = Status.TRIAL)''',
         "new": r'''        if (nowMs > d.expiresAtMs) {
             items.removeAt(i)
             publish()
+            saveLocked()
             return Decide.Expired(d)
         }
         val u = d.copy(status = Status.TRIAL)''',
@@ -8392,6 +8423,199 @@ MUTATIONS = [
             .sortedWith(compareBy<SkillDraftBox.Draft> { it.createdAtMs }.thenBy { it.id })''',
         "new": r'''            .filter { it.status == SkillDraftBox.Status.TRIAL || it.status == SkillDraftBox.Status.COMMON }''',
         "expect": ["active：输入顺序乱了"],
+    },
+
+    {
+        "id": "SK1 读盘不查版本（别的版本也当本版读）",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "        if (parsed.version != VERSION) return emptyList()",
+        "new": "        if (false) return emptyList()",
+        "expect": ["坏文件与版本不对"],
+    },
+    {
+        "id": "SK2 过期待收下重启复活",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "            if (status == SkillDraftBox.Status.PENDING && nowMs >= r.expiresAtMs) continue",
+        "new": "            if (false) continue",
+        "expect": ["30 天边界"],
+    },
+    {
+        "id": "SK3 读回标题不重新打码",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "            val title = SkillDraft.scrub(r.title, SkillDraft.TITLE_MAX)",
+        "new": "            val title = r.title",
+        "expect": ["读回来重新打码"],
+    },
+    {
+        "id": "SK4 读回步骤不重新打码",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "            val steps = r.steps\n                .map { SkillDraft.scrub(it, SkillDraft.STEP_MAX) }",
+        "new": "            val steps = r.steps\n                .map { it }",
+        "expect": ["读回来重新打码"],
+    },
+    {
+        "id": "SK5 写盘前标题不再打码",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "                            title = SkillDraft.scrub(d.title, SkillDraft.TITLE_MAX),",
+        "new": "                            title = d.title,",
+        "expect": ["写盘前再打码"],
+    },
+    {
+        "id": "SK6 未知状态当待收下",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "            val status = SkillDraftBox.Status.entries.firstOrNull { it.name == r.status } ?: continue",
+        "new": "            val status = SkillDraftBox.Status.entries.firstOrNull { it.name == r.status } ?: SkillDraftBox.Status.PENDING",
+        "expect": ["坏记录逐条丢"],
+    },
+    {
+        "id": "SK7 重复 id 不去重",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "            if (!seen.add(r.id)) continue",
+        "new": "            if (false) continue",
+        "expect": ["坏记录逐条丢"],
+    },
+    {
+        "id": "SK8 id 非正照收",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "            if (r.id <= 0L) continue",
+        "new": "            if (false) continue",
+        "expect": ["坏记录逐条丢"],
+    },
+    {
+        "id": "SK9 空标题或空步骤照收",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "            if (title.isEmpty() || steps.isEmpty()) continue",
+        "new": "            if (false) continue",
+        "expect": ["坏记录逐条丢"],
+    },
+    {
+        "id": "SK10 uses 不截最近 3 条",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "                    uses = if (pending) emptyList() else r.uses.takeLast(3),",
+        "new": "                    uses = if (pending) emptyList() else r.uses,",
+        "expect": ["uses 只留最近 3 条"],
+    },
+    {
+        "id": "SK11 待收下读回不清 uses",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "                    uses = if (pending) emptyList() else r.uses.takeLast(3),",
+        "new": "                    uses = r.uses.takeLast(3),",
+        "expect": ["uses 只留最近 3 条"],
+    },
+    {
+        "id": "SK12 待收下读回不裁 20",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "                val ok = pendingLeft > 0\n                if (ok) pendingLeft--\n                ok",
+        "new": "                val ok = true\n                if (ok) pendingLeft--\n                ok",
+        "expect": ["待收下读回上限 20"],
+    },
+    {
+        "id": "SK13 总量上限不先丢已停用",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        for (d in drafts.filter { it.status == Status.RETIRED }.sortedBy { it.id }) {",
+        "new": "        for (d in drafts.filter { false }.sortedBy { it.id }) {",
+        "expect": ["总量上限 80", "capTotal 纯规则"],
+    },
+    {
+        "id": "SK14 总量上限放到 100",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": "    const val MAX_KEPT: Int = 80",
+        "new": "    const val MAX_KEPT: Int = 100",
+        "expect": ["总量上限 80"],
+    },
+    {
+        "id": "SK15 attach 不读盘（重启认不回来）",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        val loaded = store.load(nowMs)",
+        "new": "        val loaded: List<Draft> = emptyList()",
+        "expect": ["落盘往返"],
+    },
+    {
+        "id": "SK16 attach 同实例也重新读盘",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        if (this.store === store) return items.size",
+        "new": "        if (false) return items.size",
+        "expect": ["attach 同一个实例幂等"],
+    },
+    {
+        "id": "SK17 attach 不推进 nextId",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        nextId = maxOf(nextId, (loaded.maxOfOrNull { it.id } ?: 0L) + 1)",
+        "new": "        nextId = maxOf(nextId, 1L)",
+        "expect": ["落盘往返", "attach 有空洞"],
+    },
+    {
+        "id": "SK18 offer 不写盘",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        publish()\n        saveLocked()\n        Offer.Added(d)",
+        "new": "        publish()\n        Offer.Added(d)",
+        "expect": ["每次变动即落盘", "reset 只清内存并断开"],
+    },
+    {
+        "id": "SK19 accept 不写盘",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        items[i] = u\n        publish()\n        saveLocked()\n        Decide.Accepted(u)",
+        "new": "        items[i] = u\n        publish()\n        Decide.Accepted(u)",
+        "expect": ["每次变动即落盘"],
+    },
+    {
+        "id": "SK20 recordUse 不写盘",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        publish()\n        saveLocked()\n        evolved",
+        "new": "        publish()\n        evolved",
+        "expect": ["每次变动即落盘"],
+    },
+    {
+        "id": "SK21 restore 不写盘",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        publish()\n        saveLocked()\n        back",
+        "new": "        publish()\n        back",
+        "expect": ["每次变动即落盘"],
+    },
+    {
+        "id": "SK22 dismiss 不写盘",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        publish()\n        saveLocked()\n        Decide.Dismissed(d)",
+        "new": "        publish()\n        Decide.Dismissed(d)",
+        "expect": ["每次变动即落盘"],
+    },
+    {
+        "id": "SK23 写盘前步骤不再打码",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+        "old": "                            steps = d.steps\n                                .map { SkillDraft.scrub(it, SkillDraft.STEP_MAX) }",
+        "new": "                            steps = d.steps\n                                .map { it }",
+        "expect": ["写盘前再打码"]
+    },
+    {
+        "id": "SK24 reset 不断开落盘",
+        "group": "skillstore",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": "        items.clear()\n        nextId = 1L\n        store = null\n        publish()\n    }",
+        "new": "        items.clear()\n        nextId = 1L\n        publish()\n    }",
+        "expect": ["reset 只清内存并断开"],
     },
 ]
 

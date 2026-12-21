@@ -45,11 +45,13 @@ echo "[1/2] compiling skill-draft harness ..."
 "$KOTLINC_BIN" -Xplugin="$SER_PLUGIN" -classpath "$CP" -d "$OUT" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/journal/RunScope.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/TurnObserver.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt" \
   "$ROOT/scripts/qa/SkillDraftVerification.kt"
