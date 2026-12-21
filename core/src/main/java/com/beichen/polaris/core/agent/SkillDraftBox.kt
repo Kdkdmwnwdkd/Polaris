@@ -1,0 +1,261 @@
+package com.beichen.polaris.core.agent
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * §11.17.5：技能草稿箱——人工关卡、试用期、自动退役一台状态机。
+ *
+ * ## 为什么记「做法」和记「事实」不是一套机制
+ *
+ * 事实会**变质**（换了工作还记着旧公司）——打时间戳、标失效就够。做法会**腐烂**：
+ * App 改版了，「我的 → 订单 → 申请退款」这条路第二天就点不到。所以草稿不能收下就生效：
+ *
+ * ```
+ * 起草 → 待收下（人收下 / 不要，30 天过期）→ 试用中 → 办成一次 → 常用
+ *                                            ↘ 最近 3 次可评价使用里 2 次不灵 → 已停用 →（用户）恢复 → 重新计数
+ * ```
+ *
+ * ## 四条口径（写歪了都会变成事故）
+ *
+ * 1. **收下不等于有用**：收下后是「试用中」，只有在其所属场景被实际采用并办成一次才转
+ *    「常用」（[recordUse] 的 `success = true`）。没办成不算——它可能根本没跑通。
+ * 2. **退役看最近三次、不看总数**：`uses` 只留最近 3 条；3 条里 ≥2 条失败才停用。
+ *    **不够 3 条不判**——第一次没成、第二次也没成，那是没试够，不是腐烂。
+ *    恢复后 `uses` 清空、重新计数（否则刚恢复下一次又立刻停用）。
+ * 3. **满了不收新的**：待收下上限 [SkillDraft.MAX_DRAFTS]=20；满了新来的被拒，**不挤掉
+ *    用户还没看过的那 20 张**。挤掉等于替用户做了「哪张更值得看」的决定。
+ * 4. **只在内存里**：不落盘、不进备份。草稿带着操作步骤与目标原话（打过码），
+ *    进程被杀就没了——重启后对着另一屏点「收下」没有意义。
+ *
+ * 线程语义：执行器在回合收尾的协程里调用（采集器），界面在同一进程里读；所有读写同锁。
+ */
+object SkillDraftBox {
+
+    /** 一张草稿的状态。 */
+    enum class Status(val label: String) {
+        /** 待收下：对话里递出来一张卡，等用户「收下 / 不要」。 */
+        PENDING("待收下"),
+
+        /** 试用中：用户收下了，还没在所属场景里办成过一次。 */
+        TRIAL("试用中"),
+
+        /** 常用：收下之后真的办成过一次。 */
+        COMMON("常用"),
+
+        /** 已停用：最近三次可评价使用里两次不灵（自动退役），等用户决定要不要恢复。 */
+        RETIRED("已停用")
+    }
+
+    /**
+     * 一张技能草稿。
+     *
+     * @param id 自增序号（只在本次进程内唯一；界面按它定位）
+     * @param title 标题（目标原话打码后截 [SkillDraft.TITLE_MAX] 字）
+     * @param goal 目标原话（打码后截 [SkillDraft.GOAL_MAX] 字）
+     * @param steps 抽象动作清单（不含参数值、坐标、屏幕文字；见 [SkillDraft.abstractStep]）
+     * @param createdAtMs 起草时刻
+     * @param expiresAtMs 过期时刻（仅对待收下有效）；`now >= expiresAtMs` 即过期
+     * @param status 当前状态
+     * @param uses 最近三次可评价使用（true 办成 / false 不灵），只留最近 3 条
+     * @param everSucceeded 是否曾办成过（决定恢复时回到试用中还是常用）
+     */
+    data class Draft(
+        val id: Long,
+        val title: String,
+        val goal: String,
+        val steps: List<String>,
+        val createdAtMs: Long,
+        val expiresAtMs: Long,
+        val status: Status = Status.PENDING,
+        val uses: List<Boolean> = emptyList(),
+        val everSucceeded: Boolean = false
+    ) {
+        /** 最近窗口里失败了几次（用于卡片文案与退役判定同源）。 */
+        val failures: Int get() = uses.count { !it }
+    }
+
+    /** [offer] 的四种结果：新收下了 / 已有同名 / 待收下满了 / 内容不合格。 */
+    sealed interface Offer {
+        /** 新起草出来一张待收下的草稿。 */
+        data class Added(val draft: Draft) : Offer
+
+        /** 同一标题的（未停用）草稿已经在了——不重复起一张。 */
+        data class Duplicate(val existing: Draft) : Offer
+
+        /** 待收下已满 [SkillDraft.MAX_DRAFTS]，不收新的。 */
+        data object Full : Offer
+
+        /** 标题空 / 步骤空：不成草稿。 */
+        data object Rejected : Offer
+    }
+
+    /** [accept] / [dismiss] 的结果。 */
+    sealed interface Decide {
+        /** 收下了：进入试用中。 */
+        data class Accepted(val draft: Draft) : Decide
+
+        /** 用户点了「不要」：这张草稿移出列表（不留墓碑）。 */
+        data class Dismissed(val draft: Draft) : Decide
+
+        /** 已经过了 30 天（这次检查时刚发现）：移除并告知过期。 */
+        data class Expired(val draft: Draft) : Decide
+
+        /** 不是待收下的状态（已经收过 / 已停用），不能再次裁决。 */
+        data class NotPending(val draft: Draft) : Decide
+
+        /** 找不到这个 id（重启过、已过期被清、已不要）。 */
+        data object Missing : Decide
+    }
+
+    private val lock = Any()
+
+    private var nextId: Long = 1L
+
+    private val items = ArrayList<Draft>()
+
+    private val _drafts = MutableStateFlow<List<Draft>>(emptyList())
+
+    /** 界面观察的草稿列表（含试用中 / 常用 / 已停用；待收下到期由 [sweep] 移除）。 */
+    val drafts: StateFlow<List<Draft>> = _drafts.asStateFlow()
+
+    /** 列表有变动才重发（避免每次读都触发重组）。调用方必须持锁。 */
+    private fun publish() {
+        _drafts.value = items.toList()
+    }
+
+    /** 把过期的待收下草稿移除；返回移除了几条。调用方必须持锁。 */
+    private fun sweepLocked(nowMs: Long): Int {
+        val before = items.size
+        items.removeAll { it.status == Status.PENDING && nowMs >= it.expiresAtMs }
+        val removed = before - items.size
+        if (removed > 0) publish()
+        return removed
+    }
+
+    /**
+     * 起草一张待收下的草稿。
+     *
+     * 这里**强制**再打一次码（标题、目标、每条步骤都过 [SkillDraft.scrub]）——不靠调用方
+     * 自觉：「忘了打码」的表现是原文被存进草稿箱并出现在卡片上，不报错。
+     */
+    fun offer(title: String, goal: String, steps: List<String>, nowMs: Long): Offer = synchronized(lock) {
+        val t = SkillDraft.scrub(title, SkillDraft.TITLE_MAX)
+        val cleanSteps = steps.map { SkillDraft.scrub(it, SkillDraft.STEP_MAX) }.filter { it.isNotEmpty() }
+        if (t.isEmpty() || cleanSteps.isEmpty()) return Offer.Rejected
+        sweepLocked(nowMs)
+        items.firstOrNull { it.status != Status.RETIRED && it.title == t }?.let {
+            return Offer.Duplicate(it)
+        }
+        if (items.count { it.status == Status.PENDING } >= SkillDraft.MAX_DRAFTS) return Offer.Full
+        val d = Draft(
+            id = nextId++,
+            title = t,
+            goal = SkillDraft.scrub(goal, SkillDraft.GOAL_MAX),
+            steps = cleanSteps.take(SkillDraft.MAX_STEPS),
+            createdAtMs = nowMs,
+            expiresAtMs = nowMs + SkillDraft.TTL_MS
+        )
+        items.add(d)
+        publish()
+        Offer.Added(d)
+    }
+
+    /** 收下：待收下 → 试用中。过期 / 非待收下 / 不存在分别说清。 */
+    fun accept(id: Long, nowMs: Long): Decide = synchronized(lock) {
+        val i = items.indexOfFirst { it.id == id }
+        if (i < 0) return Decide.Missing
+        val d = items[i]
+        if (d.status != Status.PENDING) return Decide.NotPending(d)
+        if (nowMs >= d.expiresAtMs) {
+            items.removeAt(i)
+            publish()
+            return Decide.Expired(d)
+        }
+        val u = d.copy(status = Status.TRIAL)
+        items[i] = u
+        publish()
+        Decide.Accepted(u)
+    }
+
+    /** 不要：这张待收下的草稿移出列表（不留墓碑；同标题之后仍可重新起草）。 */
+    fun dismiss(id: Long, nowMs: Long): Decide = synchronized(lock) {
+        val i = items.indexOfFirst { it.id == id }
+        if (i < 0) return Decide.Missing
+        val d = items[i]
+        if (d.status != Status.PENDING) return Decide.NotPending(d)
+        items.removeAt(i)
+        if (nowMs >= d.expiresAtMs) {
+            publish()
+            return Decide.Expired(d)
+        }
+        publish()
+        Decide.Dismissed(d)
+    }
+
+    /**
+     * 记一次可评价的使用（收下之后的试用 / 常用才记）。
+     *
+     * 口径见类注释：只留最近 3 条；试用中办成一次 → 常用；3 条里 ≥2 条失败 → 停用。
+     * 待收下的（还没收）、已停用的（要用户恢复）不记，返回 null。
+     */
+    fun recordUse(id: Long, success: Boolean): Draft? = synchronized(lock) {
+        val i = items.indexOfFirst { it.id == id }
+        if (i < 0) return null
+        val d = items[i]
+        if (d.status != Status.TRIAL && d.status != Status.COMMON) return null
+        val uses = (d.uses + success).takeLast(3)
+        val evolved = d.copy(
+            uses = uses,
+            everSucceeded = d.everSucceeded || success,
+            status = when {
+                uses.size >= 3 && uses.count { !it } >= 2 -> Status.RETIRED
+                success -> Status.COMMON
+                else -> d.status
+            }
+        )
+        items[i] = evolved
+        publish()
+        evolved
+    }
+
+    /**
+     * 恢复一张已停用的草稿：`uses` 清空重新计数；曾办成过的回「常用」，没办成过的回「试用中」。
+     * 不是已停用的返回 null（不需要 / 不能恢复）。
+     */
+    fun restore(id: Long): Draft? = synchronized(lock) {
+        val i = items.indexOfFirst { it.id == id }
+        if (i < 0) return null
+        val d = items[i]
+        if (d.status != Status.RETIRED) return null
+        val back = d.copy(
+            status = if (d.everSucceeded) Status.COMMON else Status.TRIAL,
+            uses = emptyList()
+        )
+        items[i] = back
+        publish()
+        back
+    }
+
+    /** 扫一遍：把过期的待收下移除；返回移除了几条。界面每次进入 / 定时调一次。 */
+    fun sweep(nowMs: Long): Int = synchronized(lock) { sweepLocked(nowMs) }
+
+    /** 当前全部草稿的只读快照（按起草先后）。 */
+    fun snapshot(): List<Draft> = synchronized(lock) { items.toList() }
+
+    /** 按 id 取一张（不存在返回 null）。 */
+    fun find(id: Long): Draft? = synchronized(lock) { items.firstOrNull { it.id == id } }
+
+    /**
+     * 清场（测试 / `AppGraph.resetAll`）：列表清空、id 回到 1。
+     *
+     * 只清内存里的表，不碰磁盘（本对象本来就不落盘）——`AppGraph` 的 reset 用例靠它
+     * 把上一个用例的草稿与 id 清干净。
+     */
+    fun reset() = synchronized(lock) {
+        items.clear()
+        nextId = 1L
+        publish()
+    }
+}

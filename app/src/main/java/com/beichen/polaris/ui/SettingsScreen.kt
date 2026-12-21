@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
@@ -711,6 +712,14 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Extension,
                     title = "技能中心",
                     onClick = { onNavigate(AppDest.SKILLS) }
+                )
+                // 技能草稿（§11.17.5）：与技能中心并排——那个是「装进来的技能」，
+                // 这个是「从做过的事里起草出来的做法」（收下 / 不要，试用 / 自动停用）。
+                AkListItem(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "技能草稿",
+                    description = "办成过的事，起草成待收下的做法",
+                    onClick = { onNavigate(AppDest.SKILL_DRAFTS) }
                 )
                 AkListItem(
                     icon = Icons.Outlined.Description,

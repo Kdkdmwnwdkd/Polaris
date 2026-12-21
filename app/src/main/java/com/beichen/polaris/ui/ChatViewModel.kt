@@ -1204,15 +1204,13 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         PlanBroker.cancel(); RelayBroker.cancel() // §11.19.2 ②：接力卡同理
         // Phase 2 DoD③/T05：取消立即清「正在恢复」——不等协程收到取消再清，UI 即刻复原
         _retryState.value = null
-        // 停止回合时把播报一起停掉：回答都被取消了，它的朗读没有归属。
-        // 不停的话用户点了「停止」，机器还在念上一句——这是「停不下来」的典型投诉。
+        // 停止回合时把播报一起停掉（回答都取消了，朗读没有归属；不停就是「点停止还在念」）。
         voiceArbiter.stopSpeech()
     }
 
     // —— 语音仲裁（MicClaim）——
 
-    // 2026-11-16：beginVoiceCapture / endVoiceCapture 随系统识别一起删除。
-    // 聊天页的录音改由 LocalSpeechInput 自己向仲裁申请与释放租约。
+    // 2026-11-16：beginVoiceCapture / endVoiceCapture 随系统识别删除；录音改由 LocalSpeechInput 向仲裁申请与释放租约。
 
     // —— Phase 2 DoD②：消息分支（重新生成 / 左右切换 / 从中间轮重新发问）——
 
@@ -1231,6 +1229,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         if (turnIndex < 0) return
         val userText = turns[turnIndex].user.content
         if (userText.isBlank()) return
+        com.beichen.polaris.core.agent.SkillDraftCollector.noteGoal(userText) // §11.17.5：重来也算一次目标
 
         // hotfix30：同 send——捕获在途归属会话，切走再切回不写串（appendVariant 按 owner）
         val owner = _activeConversationId.value
@@ -1998,6 +1997,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun send() {
         if (!composer.canSend()) return // 纯附件也能发：判据与发送键同源（ComposerState.canSend）
         val text = composer.text.trim().ifBlank { "［已发送附件］" } // 占位：空气泡没高度，落盘后看不出
+        com.beichen.polaris.core.agent.SkillDraftCollector.noteGoal(text) // §11.17.5：递目标原话（起草技能用，不改行为）
         if (isRunning.value) {
             // 打断仲裁（core/voice/InterruptPolicy）。
             //

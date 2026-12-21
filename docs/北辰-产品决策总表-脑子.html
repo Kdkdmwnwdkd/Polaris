@@ -1933,6 +1933,65 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 </table></div>
 <p><strong>这是两种不同的东西，需要两套机制。</strong> 我们 §11.5 只设计了前一套。</p>
 <p>而且它给了一个我们没想到的判据：<strong>"被采用一次 + 三次里两次不灵就停用"</strong>——这是把 pass^k 的思路落到了单个技能上。技能不是写完就完，是<strong>要一直考</strong>。</p>
+<p><strong>已做（2026-12-21）：技能自动起草（第一格）——触发闸门、抽象动作清单、落盘前打码、人工关卡 + 试用 + 自动退役。</strong></p>
+<p>DSH-Go 那套五段（触发 → 输入 → 打码 → 人工关卡 → 试用 / 淘汰）里，这一格先把<strong>不依赖模型</strong>的<br />
+骨架立起来：<code>core/agent/SkillDraft.kt</code>（纯规则）+ <code>SkillDraftBox.kt</code>（状态机）+ <code>SkillDraftCollector.kt</code><br />
+（挂在回合事件上的采集器）。起草本身<strong>不是模型写的文案</strong>，是动作模板 + 目标原话——没有文案生成这一步。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做成什么</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>触发</strong></td>
+<td>正常结束（<code>completed</code>）+ ≥3 步成功动作（主执行线）+ 没照已有技能办（没 <code>use_skill</code>）+ 没被拒过确认（无 <code>approval_denied</code>）才起草；<code>cancelled</code>/<code>stopped</code>/<code>failed</code>/<code>max_steps</code>/<code>budget_exceeded</code> 一律不起</td>
+<td>半截回合的几步被记成做法；照技能办成再起草 → 无限自我繁殖；一步就成的事没有可复用性</td>
+</tr>
+<tr>
+<td><strong>抽象动作</strong></td>
+<td>只由<strong>工具名</strong>翻译一句模板（<code>ui_tap</code> → 「点击界面上的一个控件」、<code>ui_input</code> → 「在输入框里填【{内容}】」）；看一眼就走 / 等用户表态 / <code>echo_intent</code> / <code>plan_propose</code> 返回 null 不算步；不认识的工具给「调用工具「…」」兜底</td>
+<td>草稿里带坐标、屏幕原文、订单号、收款人——参数在这一层<strong>看不到</strong>，不是「记得脱敏」而是结构上没有地方放</td>
+</tr>
+<tr>
+<td><strong>落盘前打码</strong></td>
+<td><code>offer</code> 里强制再过一遍 <code>SkillDraft.scrub</code>：卡号 / 身份证走 <code>PiiMask</code> 同一口径、金额 → <code>{金额}</code>、引号里的值 → <code>{值}</code>、4 位以上数字串 → <code>{数字}</code>；空白折叠、超长截断留 <code>…</code>、幂等</td>
+<td>用户打的目标原话带着卡号、订单号进草稿箱和卡片；打两遍变样 / 直接不遮</td>
+</tr>
+<tr>
+<td><strong>人工关卡</strong></td>
+<td>草稿是「待收下」：收下 → 试用中；不要 → 移出列表（不留墓碑）；30 天过期（差 1ms 仍可收，到点移除）；同时最多 20 份，满了<strong>不收新的</strong>、不挤掉还没看过的</td>
+<td>起草即生效；同标题重复刷屏；挤掉用户还没看的那张；过期一个月的卡还能收下</td>
+</tr>
+<tr>
+<td><strong>试用 / 退役</strong></td>
+<td>收下只进「试用中」，<strong>办成一次</strong>才转「常用」；<code>uses</code> 只留最近 3 条，3 条里 ≥2 条失败 → 自动停用；<strong>不够 3 条不判</strong>；恢复后清空计数、曾办成过的回常用</td>
+<td>收下即常用（根本没跑通）；没试够就退役；刚恢复下一次又立刻退役</td>
+</tr>
+<tr>
+<td><strong>采集器</strong></td>
+<td><code>TurnObserver</code> 只认主执行线（<code>RunScope.MAIN</code>）：子作用域不算步、<code>isError</code> 不算、<code>use_skill</code> 与 <code>approval_denied</code> 各记一笔否决；目标原话由 <code>send</code> / <code>regenerate</code> 在起跑前 <code>noteGoal</code> 递进来，回合开始取走（只用一次）；「继续」不算任务目标；步骤由草稿箱封顶 24 条</td>
+<td>技能脚本 / 子代理的几十次调用当成用户步骤；续跑口令起草出一张叫「继续」的卡；自动续跑借用上一次的目标</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：<strong>起草没有模型参与</strong>（没有「改一改」编辑，也没有让模型润色的输入输出）；草稿只在内存里——不落盘、不进备份；<br />
+没有「所属 App」这一维（回合事件不带前台包名，「在哪个 App 办成」只在 <code>SkillDraftBox</code> 里按使用结果记）；<br />
+收下的草稿还没有注入系统提示当「做法」用的通道（收下只是状态变了）；不新增工具、不登记服务、不写文件。</p>
+<p>写点：<code>core/agent/SkillDraft.kt</code>（新，零 Android，仅依赖 <code>PiiMask</code>）/ <code>SkillDraftBox.kt</code>（新，StateFlow + 内存）/<br />
+<code>SkillDraftCollector.kt</code>（新，<code>TurnObserver</code>）；<code>TurnObservers.production()</code> 把采集器装进复合观察者（第三个）；<br />
+<code>ChatViewModel.send()</code> / <code>regenerate()</code> 各递一次目标原话（2785 行不变，靠合并两处旧注释）；<br />
+<code>ui/SkillDraftScreen.kt</code>（新：待收下卡「收下 / 不要」、试用 / 常用 / 已停用 + 「恢复」、空态说明门槛）+<br />
+<code>AppDest.SKILL_DRAFTS</code> + <code>AppScaffold</code> 分支 + 设置 → 数据「技能草稿」入口；<code>AppGraph</code> 登记 <code>SkillDraftBox</code> 与<br />
+<code>SkillDraftCollector</code>（53 → 55）。</p>
+<p>判据：24 条单测（<code>SkillDraftTest</code> 9 + <code>SkillDraftBoxTest</code> 15）+ harness <code>run-skill-draft-verification.sh</code><br />
+10 条（5 行为 + 5 读源码钉接线）+ 变异组 <code>skilldraft</code> SD1–SD26 全捕获；单测 1836 → 1860（148 → 150 文件）、<br />
+harness 基线 234 → 235、文本断言 2024 未增、工具面 66 未变。</p>
+<p><strong>未做</strong>：让模型润色 / 「改一改」、草稿的对话内卡片（现在在设置页）、「在所属 App 里被采用」的 App 维度、<br />
+把收下的技能注入系统提示当「做法」用、草稿落盘跨进程、合并 / 删除入口。</p>
 <h4>11.17.6 三件只有手机才有的物理问题</h4>
 <p>这三条全部来自 IRIDIS 和 DSH-Go 的实测文档，论文里不会有，因为我们上一轮搜的那些论文都是跑在服务器上的。</p>
 <p><strong>（1）手机会热。</strong></p>

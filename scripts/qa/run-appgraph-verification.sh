@@ -123,7 +123,10 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 #   不登记则 resetAll 后上一个用例的待办残留，下一个用例一进待办页就看到别人的确认。
 # 2026-12-20：52 → 53。新增 IdleWatch（空闲看门：一轮 3 分钟没新操作自动结束，有计时器 job）——
 #   不登记则 resetAll 后上一轮的计时器还在跑，下一个用例被凭空收掉。
-check("A1 清单条数为 53", len(entries) == 53, f"实际 {len(entries)}")
+# 2026-12-21：53 → 55。新增 SkillDraftBox（技能草稿箱：人工关卡 + 试用 + 自动退役，只在内存）与
+#   SkillDraftCollector（回合事件采集器：办成了就递一张草稿）——不登记则 resetAll 后上一轮的草稿
+#   与在途目标原话残留，下一个用例一进草稿页就看到别人的做法。
+check("A1 清单条数为 55", len(entries) == 55, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

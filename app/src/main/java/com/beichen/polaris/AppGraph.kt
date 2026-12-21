@@ -39,6 +39,8 @@ import com.beichen.polaris.core.agent.ApprovalInbox
 import com.beichen.polaris.core.agent.TaskDeadline
 import com.beichen.polaris.core.agent.ThermalGuard
 import com.beichen.polaris.core.agent.IdleWatch
+import com.beichen.polaris.core.agent.SkillDraftBox
+import com.beichen.polaris.core.agent.SkillDraftCollector
 import com.beichen.polaris.core.build.BuildEngine
 import com.beichen.polaris.core.llm.local.AndroidDeviceProbe
 import com.beichen.polaris.core.llm.local.LlamaJni
@@ -369,6 +371,22 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "一轮的新动静（回合事件 + 流式增量）↔ 连续 3 分钟没动静自动结束的计时器",
                 reset = { IdleWatch.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "SkillDraftBox",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "技能草稿箱（待收下 / 试用中 / 常用 / 已停用）：人工关卡 + 试用 + 自动退役，只在内存",
+                reset = { SkillDraftBox.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "SkillDraftCollector",
+                packageName = "com.beichen.polaris.core.agent",
+                link = "回合事件 → 办成了（完成 + ≥3 步动作 + 没照技能 + 没被拒）就递一张草稿",
+                reset = { SkillDraftCollector.reset() }
             )
         )
 

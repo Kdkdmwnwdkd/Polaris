@@ -119,6 +119,11 @@ enum class AppDest(
      * 用户还能把那次无人回应的确认补一次同意。不进抽屉，从设置 → 数据进入。
      */
     APPROVAL_INBOX("approval-inbox", "审批待办", "审批待办", Icons.Outlined.Inbox),
+    /**
+     * 技能草稿（§11.17.5）：正常办成过的事被起草成一张待收下的「做法」——收下 / 不要，
+     * 收下后试用、办成一次转常用、三次里两次不灵自动停用。不进抽屉，从设置 → 数据进入。
+     */
+    SKILL_DRAFTS("skill-drafts", "技能草稿", "技能草稿", Icons.Outlined.AutoAwesome),
     BOOKMARKS("bookmarks", "收藏", "收藏", Icons.Outlined.Bookmark),
     /** W-69：全部对话——抽屉只留最近 8 条，旧的按标题找不到了，补一个完整列表页。 */
     CONVERSATIONS("conversations", "全部对话", "全部对话", Icons.Outlined.History),

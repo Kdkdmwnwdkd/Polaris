@@ -1237,6 +1237,29 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.ProgressNoteTest"],
     },
+    # §11.17.5 第一格「从办成的事里起草技能」（2026-12-21）：SkillDraft 规则 + SkillDraftBox 状态机 +
+    # SkillDraftCollector 采集器（零 Android、不落盘、不加工具；Box 用协程 StateFlow，Collector 挂 TurnObserver）。
+    # 坏法都是「不报错、只是把「从做过的事里学」做歪」：半截/拒过/照技能的回合也起草 / 打码漏项 /
+    # 同名重复或满了挤旧卡 / 30 天边界歪 / 收下即常用 / 两次就停用或不够三次也停用 / 恢复不清计数 /
+    # 采集器把子作用域或失败调用算成步 / 目标原话不消费或不封顶。
+    "skilldraft": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/journal/RunScope.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/TurnObserver.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/SkillDraftTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/SkillDraftBoxTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.SkillDraftTest",
+            "com.beichen.polaris.core.agent.SkillDraftBoxTest",
+        ],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -8009,6 +8032,225 @@ MUTATIONS = [
         "expect": ["只在该发时重发"],
     },
 
+    {
+        "id": "SD1 至少三步门槛降到 2",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'    const val MIN_ACCEPTED_STEPS: Int = 3',
+        "new": r'    const val MIN_ACCEPTED_STEPS: Int = 2',
+        "expect": ["口径常量", "触发闸门"],
+    },
+    {
+        "id": "SD2 不看结束状态（半截回合也起草）",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'        status == STATUS_COMPLETED &&',
+        "new": r'        status != "never" &&',
+        "expect": ["除 completed 外"],
+    },
+    {
+        "id": "SD3 忽略「照已有技能办」",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'            !followedSkill &&',
+        "new": r'            true &&',
+        "expect": ["触发闸门"],
+    },
+    {
+        "id": "SD4 忽略「被拒过确认」",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'            !denied',
+        "new": r'            !true',
+        "expect": ["触发闸门"],
+    },
+    {
+        "id": "SD5 过期改成 15 天",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'    const val TTL_MS: Long = 30L * 24 * 60 * 60 * 1000',
+        "new": r'    const val TTL_MS: Long = 15L * 24 * 60 * 60 * 1000',
+        "expect": ["口径常量", "起草即待收下"],
+    },
+    {
+        "id": "SD6 待收下上限改成 10",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'    const val MAX_DRAFTS: Int = 20',
+        "new": r'    const val MAX_DRAFTS: Int = 10',
+        "expect": ["口径常量", "待收下上限 20"],
+    },
+    {
+        "id": "SD7 放行「继续」当目标",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'        return g.isNotEmpty() && g != RESUME_WORD',
+        "new": r'        return g.isNotEmpty()',
+        "expect": ["目标原话可用性"],
+    },
+    {
+        "id": "SD8 ui_tree 被算成动作",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'        "ui_tree", "ui_screenshot", "ocr_image", "app_list", "shell_jobs",',
+        "new": r'        "ui_screenshot", "ocr_image", "app_list", "shell_jobs",',
+        "expect": ["抽象动作"],
+    },
+    {
+        "id": "SD9 输入模板丢了占位符",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'        "ui_input" -> "在输入框里填【{内容}】"',
+        "new": r'        "ui_input" -> "在输入框里填【文本】"',
+        "expect": ["抽象动作"],
+    },
+    {
+        "id": "SD10 打码跳过卡号/身份证",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'        s = PiiMask.mask(s)',
+        "new": r'        s = s',
+        "expect": ["打码"],
+    },
+    {
+        "id": "SD11 打码跳过成组数字",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'        s = DIGIT_RUN.replace(s, "{数字}")',
+        "new": r'        s = s',
+        "expect": ["打码"],
+    },
+    {
+        "id": "SD12 截断不留省略号",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'        return if (s.length <= max) s else s.take(max - 1) + "…"',
+        "new": r'        return if (s.length <= max) s else s.take(max)',
+        "expect": ["打码的收边"],
+    },
+    {
+        "id": "SD13 标题不走打码",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+        "old": r'        val t = scrub(goal, TITLE_MAX)',
+        "new": r'        val t = goal.trim().take(TITLE_MAX)',
+        "expect": ["标题"],
+    },
+    {
+        "id": "SD14 offer 不对目标强制打码",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'            goal = SkillDraft.scrub(goal, SkillDraft.GOAL_MAX),',
+        "new": r'            goal = goal.trim(),',
+        "expect": ["offer 强制打码"],
+    },
+    {
+        "id": "SD15 同名去重把已停用的也挡",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'        items.firstOrNull { it.status != Status.RETIRED && it.title == t }?.let {',
+        "new": r'        items.firstOrNull { it.title == t }?.let {',
+        "expect": ["同名去重"],
+    },
+    {
+        "id": "SD16 待收下满了不拒新卡",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'        if (items.count { it.status == Status.PENDING } >= SkillDraft.MAX_DRAFTS) return Offer.Full',
+        "new": r'        if (false) return Offer.Full',
+        "expect": ["待收下上限 20"],
+    },
+    {
+        "id": "SD17 过期边界差一毫秒（用 >）",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'''        if (nowMs >= d.expiresAtMs) {
+            items.removeAt(i)
+            publish()
+            return Decide.Expired(d)
+        }
+        val u = d.copy(status = Status.TRIAL)''',
+        "new": r'''        if (nowMs > d.expiresAtMs) {
+            items.removeAt(i)
+            publish()
+            return Decide.Expired(d)
+        }
+        val u = d.copy(status = Status.TRIAL)''',
+        "expect": ["30 天过期边界"],
+    },
+    {
+        "id": "SD18 办成一次不转常用",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'                success -> Status.COMMON',
+        "new": r'                success -> d.status',
+        "expect": ["收下之后不急用"],
+    },
+    {
+        "id": "SD19 退役改成三次全败才停用",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'                uses.size >= 3 && uses.count { !it } >= 2 -> Status.RETIRED',
+        "new": r'                uses.size >= 3 && uses.count { !it } >= 3 -> Status.RETIRED',
+        "expect": ["退役窗口"],
+    },
+    {
+        "id": "SD20 不够三次也判退役",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'                uses.size >= 3 && uses.count { !it } >= 2 -> Status.RETIRED',
+        "new": r'                uses.count { !it } >= 2 -> Status.RETIRED',
+        "expect": ["退役窗口"],
+    },
+    {
+        "id": "SD21 恢复不清使用计数",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'            uses = emptyList()',
+        "new": r'            uses = d.uses',
+        "expect": ["恢复"],
+    },
+    {
+        "id": "SD22 窗口不裁剪（留最近五条）",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'        val uses = (d.uses + success).takeLast(3)',
+        "new": r'        val uses = (d.uses + success).takeLast(5)',
+        "expect": ["退役窗口"],
+    },
+    {
+        "id": "SD23 采集器不滤子作用域",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+        "old": r'        if (event.scope != RunScope.MAIN) return',
+        "new": r'        if (event.scope == "never") return',
+        "expect": ["采集器：子作用域不计"],
+    },
+    {
+        "id": "SD24 照技能办也不否决",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+        "old": r'            followedSkill = true',
+        "new": r'            followedSkill = false',
+        "expect": ["采集器：子作用域不计"],
+    },
+    {
+        "id": "SD25 失败调用也算一步",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+        "old": r'        if (e.isError) {',
+        "new": r'        if (false) {',
+        "expect": ["采集器：子作用域不计"],
+    },
+    {
+        "id": "SD26 目标原话不一次性消费",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+        "old": r'''        goal = pendingGoal
+        pendingGoal = ""''',
+        "new": r'''        goal = pendingGoal''',
+        "expect": ["采集器：目标原话只用一次"],
+    },
 ]
 
 

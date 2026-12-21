@@ -693,6 +693,7 @@ private fun ScreenHost(
                         onOpenChat = { onNavigate(AppDest.CHAT) }
                     )
                     AppDest.AUTO_BACKUP -> AutoBackupScreen()
+                    AppDest.SKILL_DRAFTS -> SkillDraftScreen()
                     AppDest.BOUNDARY -> CompensationScreen()
                     AppDest.PROMPTS -> PromptLibraryScreen(vm)
                     AppDest.BOOKMARKS -> BookmarkScreen(vm)
