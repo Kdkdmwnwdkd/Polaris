@@ -8252,8 +8252,10 @@ MUTATIONS = [
         "id": "SD24 照技能办也不否决",
         "group": "skilldraft",
         "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
-        "old": r'            followedSkill = true',
-        "new": r'            followedSkill = false',
+        "old": r'''        if (e.tool == SkillDraft.SKILL_TOOL) {
+            followedSkill = true''',
+        "new": r'''        if (e.tool == SkillDraft.SKILL_TOOL) {
+            followedSkill = false''',
         "expect": ["采集器：子作用域不计"],
     },
     {
