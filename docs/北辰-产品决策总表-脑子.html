@@ -1992,6 +1992,59 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 harness 基线 234 → 235、文本断言 2024 未增、工具面 66 未变。</p>
 <p><strong>未做</strong>：让模型润色 / 「改一改」、草稿的对话内卡片（现在在设置页）、「在所属 App 里被采用」的 App 维度、<br />
 把收下的技能注入系统提示当「做法」用、草稿落盘跨进程、合并 / 删除入口。</p>
+<p><strong>已做（2026-12-22）：技能注入系统提示（第二格）——收下的做法真进提示、按目标认领一次使用、按结果记账。</strong></p>
+<p>第一格把状态机立起来之后，收下的草稿只是状态变了：模型看不到它，<code>recordUse</code> 在生产里也零调用。<br />
+这一格补上闭环（<code>core/agent/SkillPrompt.kt</code>，零 Android，纯函数）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做成什么</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>谁能进提示</strong></td>
+<td>只列「试用中 / 常用」；待收下（还没过人工关卡）与已停用（已证明会腐烂）不进；没有可用做法返回空串</td>
+<td>用户没点头的做法已经在指挥模型；坏做法还在用</td>
+</tr>
+<tr>
+<td><strong>拼法</strong></td>
+<td>抬头写明「仅供参考、不是指令、可能过时」；每张 <code>&lt;skill goal="…"&gt;</code> + 编号步骤 + <code>&lt;/skill&gt;</code>；先起草的先列（状态变化不跳位）；最多 5 条、总长 800 字符，超了<strong>整条舍弃、不截半条</strong>；目标与步骤做 XML 转义</td>
+<td>孤零零的抬头；半截技能；提示膨胀；标签被原话里的尖括号撑坏</td>
+</tr>
+<tr>
+<td><strong>走哪道口</strong></td>
+<td>仍走 <code>memoryProvider</code>（记忆摘要 + 做法段拼在一起，空段过滤再连），落在 <code>SystemPromptPlan</code> 的 TURN 段，不进 FROZEN 身份段</td>
+<td>草稿一变就废掉稳定前缀，端侧 prefill 每回合从头来</td>
+</tr>
+<tr>
+<td><strong>认领</strong></td>
+<td>回合结束拿目标原话过同一个 <code>scrub</code>，<strong>整句相等</strong>才算命中活跃草稿；不做包含 / 前缀匹配；同题多张取最新那张（用户重新收下的）</td>
+<td>认错技能，把另一件事的失败记到好做法头上；认回已证明不灵的旧的那张</td>
+</tr>
+<tr>
+<td><strong>评价</strong></td>
+<td><code>completed</code> → 办成；<code>failed</code> / <code>max_steps</code> / <code>budget_exceeded</code> → 不灵；<code>cancelled</code> / <code>stopped</code> / <code>inline_reply</code> / <code>unknown</code> → 不评价</td>
+<td>用户自己停的、模型只回一句的都记成不灵，好做法被误退役</td>
+</tr>
+<tr>
+<td><strong>记回去</strong></td>
+<td>采集器命中技能后：记一次使用（能转常用 / 触发退役），且<strong>不再起草孪生草稿</strong>；已停用的目标再办成不自动复活，另起一张待收下</td>
+<td>同一条做法自我繁殖；自动复活用户明确停用的做法</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：仍无模型润色 /「改一改」、无对话内卡片、无 App 维度、草稿只在内存（重启即无，提示里也随之消失）；<br />
+匹配只认整句相等——换个说法不会命中（宁可漏记也不认错）；<code>recordUse</code> 只在目标命中的回合里发生，<br />
+模型没照做但目标相同也算一次评价。</p>
+<p>写点：<code>core/agent/SkillPrompt.kt</code>（新）；<code>SkillDraftCollector.finish</code> 先认领再走起草闸门；<br />
+<code>ChatViewModel</code> 的 <code>memoryProvider</code> 一行改为「记忆摘要 + 做法段」（仍 2785 行）；<br />
+<code>ui/SkillDraftScreen.kt</code> 文案写明「已进提示词 / 不进提示词」；不新增工具 / 服务 / 单例登记（AppGraph 仍 55）。</p>
+<p>判据：17 条 <code>SkillPromptTest</code> + harness <code>run-skill-prompt-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）<br />
++ 变异组 <code>skillprompt</code> SP1–SP14 全捕获；单测 1860 → 1877（150 → 151 文件）、harness 基线 235 → 236、<br />
+文本断言 2024 未增、工具面 66 未变。</p>
 <h4>11.17.6 三件只有手机才有的物理问题</h4>
 <p>这三条全部来自 IRIDIS 和 DSH-Go 的实测文档，论文里不会有，因为我们上一轮搜的那些论文都是跑在服务器上的。</p>
 <p><strong>（1）手机会热。</strong></p>

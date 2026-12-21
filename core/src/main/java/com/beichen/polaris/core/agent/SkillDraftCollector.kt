@@ -112,6 +112,14 @@ object SkillDraftCollector : TurnObserver {
 
     private fun finish(e: TurnEvent.TurnEnded) {
         if (e.turnId != turnId) return
+        // 第二格：目标命中一条活跃做法（试用中 / 常用）→ 这一回合就是「照着它办」：
+        // 记一次可评价的使用（办成 / 不灵 / 不评价见 SkillPrompt.outcome），并且不再起草
+        // 新草稿——否则同一条做法会自己繁殖出一张孪生草稿。
+        val matched = SkillPrompt.match(SkillDraftBox.snapshot(), goal)
+        if (matched != null) {
+            followedSkill = true
+            SkillPrompt.outcome(e.status)?.let { ok -> SkillDraftBox.recordUse(matched.id, ok) }
+        }
         if (SkillDraft.shouldDraft(e.status, steps.size, followedSkill, denied) &&
             SkillDraft.usableGoal(goal)
         ) {

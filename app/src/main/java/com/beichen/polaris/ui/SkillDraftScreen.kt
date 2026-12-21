@@ -79,7 +79,8 @@ fun SkillDraftScreen() {
         Spacer(Modifier.height(12.dp))
         Text(
             text = "每次正常办完一件事，它会记下「这类事怎么走」的抽象步骤——不含坐标、屏幕原文和" +
-                "参数值。收下只是进试用；顺手办成一次才算常用；最近三次里两次不灵会自动停用，可随时恢复。",
+                "参数值。收下只是进试用，此后会作为参考做法进系统提示（不是指令）；再办成一次才算常用；" +
+                "最近三次里两次不灵会自动停用并撤出提示，可随时恢复。",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 21.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -134,9 +135,9 @@ fun SkillDraftScreen() {
 
         others.forEach { d ->
             val note = when (d.status) {
-                SkillDraftBox.Status.TRIAL -> "试用中 · 办成一次转常用"
-                SkillDraftBox.Status.COMMON -> "常用 · 最近三次里 ${d.failures} 次不灵"
-                SkillDraftBox.Status.RETIRED -> "已停用 · 最近三次里 ${d.failures} 次不灵"
+                SkillDraftBox.Status.TRIAL -> "试用中 · 已进提示词 · 办成一次转常用"
+                SkillDraftBox.Status.COMMON -> "常用 · 已进提示词 · 最近三次里 ${d.failures} 次不灵"
+                SkillDraftBox.Status.RETIRED -> "已停用 · 不进提示词 · 最近三次里 ${d.failures} 次不灵"
                 else -> d.status.label
             }
             AkSectionCard(title = d.title, description = note) {

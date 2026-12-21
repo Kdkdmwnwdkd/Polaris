@@ -930,4 +930,11 @@
 #   过期边界·满了不收新的·同名去重）+ 5 条读源码钉接线（core 三件零 Android 不落盘不加工具·采集器不读
 #   argsSummary·只认 MAIN·offer 强制打码 / TurnObservers 装第三观察者 / ChatViewModel send+regenerate 递目标且在起跑前 /
 #   路由+组装根分支+设置入口+页面三动作+不持 ViewModel / AppGraph 登记两件）。
-235
+# 2026-12-22：235 → 236（新增 run-skill-prompt-verification.sh，§11.17.5 第二格 把收下的技能注入系统提示当做法）。
+#   10 条：5 条行为（只列试用中·常用·待收下与已停用不进·无可用返回空串 / 抬头+目标标签+编号步骤·最多 5 条·
+#   超 800 字符整条舍弃·XML 转义 / 打码后整句相同才认领·待收下与已停用不命中·同题取最新 /
+#   评价口径 completed 办成·failed/max_steps/budget_exceeded 不灵·其余不评价 / 采集器同目标完成转常用且不起草·
+#   失败记不灵·停止不记·已停用另起一张）+ 5 条读源码钉接线（SkillPrompt 零 Android 不落盘不加工具 /
+#   ChatViewModel memoryProvider 拼记忆与做法段且行数 2785 / 采集器先认领再闸门·recordUse 生产有调用 /
+#   做法段仍走 TURN 段不进 FROZEN 身份段 / 草稿页说清已进提示词且不持 ViewModel）。
+236

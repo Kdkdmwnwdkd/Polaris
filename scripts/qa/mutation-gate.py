@@ -1252,12 +1252,34 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/SkillDraftTest.kt",
             "core/src/test/java/com/beichen/polaris/core/agent/SkillDraftBoxTest.kt",
         ],
         "classes": [
             "com.beichen.polaris.core.agent.SkillDraftTest",
             "com.beichen.polaris.core.agent.SkillDraftBoxTest",
+        ],
+    },
+    # §11.17.5 第二格「把收下的技能注入系统提示当做法」（2026-12-22）：SkillPrompt 过滤 / 拼装 /
+    # 认领 / 评价口径 + 采集器把成败记回去。坏法都是「不报错、只是把做法用歪」：
+    # 待收下或已停用的也进提示 / 孤零零的抬头 / 截半条或超长不截 / 不转义 / 不按起草先后 /
+    # 认领不打码或认旧不认新 / 停止与一句话回复也算评价 / 命中后照样起草孪生草稿或不记使用。
+    "skillprompt": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/journal/RunScope.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/TurnObserver.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/SkillPromptTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.SkillPromptTest",
         ],
     },
 }
@@ -8250,6 +8272,124 @@ MUTATIONS = [
         pendingGoal = ""''',
         "new": r'''        goal = pendingGoal''',
         "expect": ["采集器：目标原话只用一次"],
+    },
+
+    {
+        "id": "SP1 一次最多列 10 条",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'    const val MAX_SKILLS: Int = 5',
+        "new": r'    const val MAX_SKILLS: Int = 10',
+        "expect": ["最多列 5 条"],
+    },
+    {
+        "id": "SP2 总长上限放到 8000",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'    const val MAX_CHARS: Int = 800',
+        "new": r'    const val MAX_CHARS: Int = 8000',
+        "expect": ["超 800 字符"],
+    },
+    {
+        "id": "SP3 待收下的也进提示",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'            .filter { it.status == SkillDraftBox.Status.TRIAL || it.status == SkillDraftBox.Status.COMMON }',
+        "new": r'            .filter { it.status != SkillDraftBox.Status.RETIRED }',
+        "expect": ["只列收下的", "没有可用做法"],
+    },
+    {
+        "id": "SP4 已停用的也进提示",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'            .filter { it.status == SkillDraftBox.Status.TRIAL || it.status == SkillDraftBox.Status.COMMON }',
+        "new": r'            .filter { it.status != SkillDraftBox.Status.PENDING }',
+        "expect": ["只列收下的"],
+    },
+    {
+        "id": "SP5 认领不打码（带卡号的原话对不上）",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'        val g = SkillDraft.scrub(goal, SkillDraft.GOAL_MAX)',
+        "new": r'        val g = goal',
+        "expect": ["match：输入原话也会打码"],
+    },
+    {
+        "id": "SP6 同题多张认旧不认新",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'        return active(drafts).filter { it.goal == g }.maxByOrNull { it.id }',
+        "new": r'        return active(drafts).filter { it.goal == g }.minByOrNull { it.id }',
+        "expect": ["match：停用后同题重起草"],
+    },
+    {
+        "id": "SP7 用户停掉的也算不灵",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'''        STATUS_FAILED, STATUS_MAX_STEPS, STATUS_BUDGET -> false
+        else -> null''',
+        "new": r'''        STATUS_FAILED, STATUS_MAX_STEPS, STATUS_BUDGET -> false
+        else -> false''',
+        "expect": ["outcome：完成算办成"],
+    },
+    {
+        "id": "SP8 失败回合被算成办成",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'        STATUS_FAILED, STATUS_MAX_STEPS, STATUS_BUDGET -> false',
+        "new": r'        STATUS_FAILED, STATUS_MAX_STEPS, STATUS_BUDGET -> true',
+        "expect": ["outcome：完成算办成"],
+    },
+    {
+        "id": "SP9 尖括号不转义",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'            .replace("<", "&lt;")',
+        "new": r'            .replace("<", "<")',
+        "expect": ["转义：与号和尖括号"],
+    },
+    {
+        "id": "SP10 超长后还继续试后面的（挤进小技能）",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'            if (sb.length + piece.length > MAX_CHARS) break',
+        "new": r'            if (sb.length + piece.length > MAX_CHARS) continue',
+        "expect": ["超 800 字符"],
+    },
+    {
+        "id": "SP11 一条都放不下还留孤零零的抬头",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'        return if (count == 0) "" else sb.toString()',
+        "new": r'        return sb.toString()',
+        "expect": ["一条都放不下"],
+    },
+    {
+        "id": "SP12 采集器不记使用（试用与退役空转）",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+        "old": r'            SkillPrompt.outcome(e.status)?.let { ok -> SkillDraftBox.recordUse(matched.id, ok) }',
+        "new": r'            if (false) SkillPrompt.outcome(e.status)?.let { ok -> SkillDraftBox.recordUse(matched.id, ok) }',
+        "expect": ["采集器：同目标办成", "采集器：同目标失败"],
+    },
+    {
+        "id": "SP13 命中做法后照样起草孪生草稿",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt",
+        "old": r'''        if (matched != null) {
+            followedSkill = true''',
+        "new": r'''        if (matched != null) {
+            followedSkill = followedSkill''',
+        "expect": ["采集器：同目标办成"],
+    },
+    {
+        "id": "SP14 不按起草先后排（依赖传入顺序）",
+        "group": "skillprompt",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt",
+        "old": r'''            .filter { it.status == SkillDraftBox.Status.TRIAL || it.status == SkillDraftBox.Status.COMMON }
+            .sortedWith(compareBy<SkillDraftBox.Draft> { it.createdAtMs }.thenBy { it.id })''',
+        "new": r'''            .filter { it.status == SkillDraftBox.Status.TRIAL || it.status == SkillDraftBox.Status.COMMON }''',
+        "expect": ["active：输入顺序乱了"],
     },
 ]
 

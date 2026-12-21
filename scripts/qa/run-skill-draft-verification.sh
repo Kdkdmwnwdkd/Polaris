@@ -51,6 +51,7 @@ echo "[1/2] compiling skill-draft harness ..."
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/SkillPrompt.kt" \
   "$ROOT/scripts/qa/SkillDraftVerification.kt"
 
 echo "[2/2] running ..."
