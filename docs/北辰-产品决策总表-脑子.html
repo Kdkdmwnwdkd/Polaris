@@ -1746,6 +1746,67 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p>判据：4 条 <code>HoldStopTest</code> + harness <code>run-hold-stop-verification.sh</code> 10 条（3 行为 + 7 读源码钉接线）+ 变异组 <code>holdstop</code> HS1–HS8 全捕获；单测 1812 → 1816（144 → 145 文件）、harness 基线 230 → 231、文本断言 2024 未增、工具面 66 未变。</p>
 <p><strong>（3）进度直接进系统灵动岛。</strong></p>
 <p>小米超级岛、ColorOS 流体云、荣耀 MagicOS，三家都吃。这比自己画悬浮窗省事，而且<strong>系统级的位置最不容易被忽略</strong>。</p>
+<p><strong>已做（2026-12-21）：运行进度进系统通知——标准进度通知是唯一「每台安卓都成立」的那条路。</strong></p>
+<blockquote>
+<p>厂商的胶囊（小米超级岛 / ColorOS 流体云 / MagicOS）都要白名单与私有接口，公开 SDK 里没有、第三方签名也过不了白名单。所以这格做的是<strong>标准通知 API 的常驻进度通知</strong>：支持把标准进度通知接管的系统由系统自己放到系统级位置，不支持的落在通知栏与锁屏——长什么样由系统决定，我们不假装能指定。</p>
+</blockquote>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>三态与光带同源</strong>：没在跑 <code>OFF</code>（撤下）/ 在跑 <code>RUNNING</code>（不确定进度转圈）/ 在跑且挂着审批·提问·计划·接力任一卡 <code>WAITING</code>（停转）</td>
+<td>没在跑还留通知；等用户时还转圈像它还在动；等用户时撤下像任务已经结束</td>
+</tr>
+<tr>
+<td><strong>没在跑一律 OFF</strong>（<code>stateOf(false, true)</code> 也 OFF——等待标记残留不占通知栏）</td>
+<td>任务已停，通知栏还挂着「北辰在等你」</td>
+</tr>
+<tr>
+<td><strong>不编百分比</strong>：只有 <code>spinning</code> 时 <code>setProgress(0, 0, true)</code>；<code>WAITING</code>/<code>OFF</code> 不设 progress</td>
+<td>编一个「37%」被当成进度；等用户时一条满格进度条</td>
+</tr>
+<tr>
+<td><strong>文字按分钟换</strong>：不满 1 分钟「刚起步」、整分钟「已进行 N 分钟」；负耗时按 0；差 1 毫秒不满一分钟不算</td>
+<td>秒当分 / 不满一分钟就说已进行 / 时钟回拨出现负分钟</td>
+</tr>
+<tr>
+<td><strong>刷新节拍</strong>：到下一个整分钟边界、至少 500ms（不忙等）；<code>WAITING</code> 不设唤醒（文字不随时间变）</td>
+<td>到边界差 1 毫秒也睡 1 毫秒裸转；等用户时还在每分钟醒一次耗电</td>
+</tr>
+<tr>
+<td><strong>同文不重发</strong>：状态或文字变了才 <code>notify</code>（<code>changed</code>）</td>
+<td>同一条反复 notify 被系统限流，通知干脆不更新</td>
+</tr>
+<tr>
+<td><strong>固定 id 原地更新 + 低优先级 + 只响一次 + 常驻</strong>（<code>IMPORTANCE_LOW</code>、<code>setOnlyAlertOnce</code>、<code>PRIORITY_LOW</code>、<code>setShowBadge(false)</code>）</td>
+<td>堆成一列通知 / 每换一次字响一声 / 盖过别的通知</td>
+</tr>
+<tr>
+<td><strong>正文只来自 <code>ProgressNote</code></strong>（不读任务、会话、工具名；锁屏默认展示正文，F18 同一条）</td>
+<td>任务原话或参数挂在锁屏上</td>
+</tr>
+<tr>
+<td><strong>点通知回主界面</strong>（<code>SINGLE_TOP | CLEAR_TOP</code> → <code>MainActivity</code>）</td>
+<td>点了没反应，或叠出一摞 Activity</td>
+</tr>
+<tr>
+<td><strong>宿主只接两个布尔</strong>（不持 ViewModel，R14）；<code>OFF</code> 清锚点并 <code>cancel</code>；<code>RUNNING ↔ WAITING</code> 不重置计时（<code>rememberSaveable</code> 旋屏也不归零）</td>
+<td>等用户确认回来计时从头算；旋屏「已进行」归零；切页面通知断掉</td>
+</tr>
+<tr>
+<td><strong>独立通道 <code>agentkit_run_progress</code></strong>，不加服务/权限/悬浮窗（复用已有 <code>POST_NOTIFICATIONS</code>，未授权只记日志不崩）</td>
+<td>跟别的通知一起被关掉；为一条进度挂前台服务</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：只在进程与组合活着（Activity 未销毁）时更新——进程被杀，通知随应用一起被系统清掉；<strong>不进厂商灵动岛</strong>（无公开 SDK，见上），也不做悬浮窗；不落盘、不加工具、不登记单例（AppGraph 仍 53）。</p>
+<p>写点：<code>core/agent/ProgressNote.kt</code>（新，零 Android、零依赖、零 import：<code>State</code> / <code>MINUTE_MS</code> / <code>MIN_DELAY_MS</code> / <code>stateOf</code> / <code>title</code> / <code>text</code> / <code>minutesOf</code> / <code>spinning</code> / <code>ongoing</code> / <code>needsTicker</code> / <code>refreshDelayMs</code> / <code>changed</code>）；<code>ui/RunProgressNotifier.kt</code>（新：标准通知发送 + 独立低重要性通道 + 固定 id）；<code>ui/RunProgressHost.kt</code>（新：Composable 计时/转调，<code>LaunchedEffect(state)</code> 循环）；<code>AppScaffold.kt</code> 抽出 <code>haloWaiting</code> 与光带共用、挂 <code>RunProgressHost(haloRunning, haloWaiting)</code>（1437 → 1439，上限 1506 内）。</p>
+<p>判据：7 条 <code>ProgressNoteTest</code> + harness <code>run-progress-note-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）+ 变异组 <code>progressnote</code> PN1–PN16 全捕获；单测 1829 → 1836（147 → 148 文件）、harness 基线 233 → 234、文本断言 2024 未增、工具面 66 未变。</p>
 <p><strong>（4）连续 3 分钟没有新操作，任务自动结束。</strong></p>
 <p>我们 §7 待验证里挂着"20 秒无新内容提示"。它给的是另一条：<strong>不是提示，是终止</strong>，阈值 3 分钟。两条不冲突，可以都要：20 秒提示、3 分钟终止。</p>
 <p><strong>已做（2026-12-21）：连续 3 分钟没有新操作，任务自动结束——不是提示，是收掉并说清原因。</strong></p>

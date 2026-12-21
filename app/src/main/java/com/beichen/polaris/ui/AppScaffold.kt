@@ -230,10 +230,9 @@ fun AppScaffold(
     val haloAsk by vm.askUserPending.collectAsStateWithLifecycle()
     val haloPlan by vm.planPending.collectAsStateWithLifecycle()
     val haloRelay by vm.relayPending.collectAsStateWithLifecycle()
-    val haloMode = RunningHalo.modeOf(
-        haloRunning,
-        haloApproval != null || haloAsk != null || haloPlan != null || haloRelay != null
-    )
+    // §11.17.4 (3)：光带与系统进度通知共用这组「等用户」判定（等待时两边都停/常亮）。
+    val haloWaiting = haloApproval != null || haloAsk != null || haloPlan != null || haloRelay != null
+    val haloMode = RunningHalo.modeOf(haloRunning, haloWaiting)
     val pendingGrants = pendingGrantCount(
         serviceConnected, notificationGranted, usageGranted
     )
@@ -580,6 +579,9 @@ onExportConversation = { id ->
         // §11.17.4 (1)：光带画在最上层（抽屉之上）但不拦触摸——任务在跑呼吸、挂着等用户常亮、结束灭。
         // 挂在 BoxWithConstraints 根里：用户切到设置等页面照样亮（手机仍被操作），退出 App 自然不可见。
         RunningHaloOverlay(haloMode)
+
+        // §11.17.4 (3)：同一组五态进系统常驻进度通知（切到后台也还在通知栏，回前台自动撤）。
+        RunProgressHost(haloRunning, haloWaiting)
 
         // 功能一：系统返回键三级优先（录屏反馈「别人按返回的返回到上一个地方」）：
         // ① 抽屉开着 → 关抽屉；② 有导航历史 → 回上一页；③ 根页 → Toast 提示，2s 内再按退出。

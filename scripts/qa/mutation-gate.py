@@ -1227,6 +1227,16 @@ GROUPS = {
         ],
         "classes": ["com.beichen.polaris.core.agent.RunningHaloTest"],
     },
+    # §11.17.4 (3) 运行进度进系统通知（2026-12-21）：ProgressNote 纯规则（零 Android、零依赖、零 import）。
+    # 坏法都是「不报错、只是让人看错通知」：没在跑还留通知 / 等用户被标成还在跑 / 秒当分 /
+    # 不满一分钟就说已进行 / 负耗时变负分钟 / 等待也转圈 / 等待也每分钟唤醒 / 节拍忙等或永不更新 / 同文反复重发。
+    "progressnote": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/ProgressNoteTest.kt",
+        ],
+        "classes": ["com.beichen.polaris.core.agent.ProgressNoteTest"],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -7851,6 +7861,152 @@ MUTATIONS = [
         "old": r'            MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * triangle',
         "new": r'            MIN_ALPHA + (MAX_ALPHA - MIN_ALPHA) * triangle * 1.2f',
         "expect": ["RUNNING 全周期有界"],
+    },
+
+    # ---- §11.17.4 (3) 运行进度进系统通知（ProgressNote）----
+    {
+        # 没在跑但等待标记残留时还显示「等你」：任务结束后通知栏还挂着一条。
+        "id": "PN1 没在跑仍按等待态显示",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'        !running -> State.OFF',
+        "new": r'        !running -> if (waitingForUser) State.WAITING else State.OFF',
+        "expect": ["三态判定"],
+    },
+    {
+        # 等用户被标成还在跑：通知继续转圈，用户以为它还在动。
+        "id": "PN2 等用户被当成还在跑",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'        waitingForUser -> State.WAITING',
+        "new": r'        waitingForUser -> State.RUNNING',
+        "expect": ["三态判定"],
+    },
+    {
+        # 运行中标题跑偏。
+        "id": "PN3 运行中标题跑偏",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'        State.RUNNING -> "北辰正在操作"',
+        "new": r'        State.RUNNING -> "北辰正在运行"',
+        "expect": ["标题只写状态"],
+    },
+    {
+        # 等用户时标题仍说「正在操作」：用户看不出停下来了。
+        "id": "PN4 等用户仍说正在操作",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'        State.WAITING -> "北辰在等你"',
+        "new": r'        State.WAITING -> "北辰正在操作"',
+        "expect": ["标题只写状态"],
+    },
+    {
+        # OFF 也带标题：撤下前若被展示就是一条空白通知。
+        "id": "PN5 OFF 也带标题",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": "    fun title(state: State): String = when (state) {\n        State.OFF -> \"\"",
+        "new": "    fun title(state: State): String = when (state) {\n        State.OFF -> \"北辰正在操作\"",
+        "expect": ["标题只写状态"],
+    },
+    {
+        # 毫秒当分钟：90 秒会显示「已进行 90000 分钟」。
+        "id": "PN6 毫秒当分钟",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'else elapsedMs / MINUTE_MS',
+        "new": r'else elapsedMs / 1_000L',
+        "expect": ["文字与分钟粒度"],
+    },
+    {
+        # 去掉负耗时保护：时钟回拨时显示「已进行 -1 分钟」。
+        "id": "PN7 负耗时变成负分钟",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'    fun minutesOf(elapsedMs: Long): Long = if (elapsedMs <= 0L) 0L else elapsedMs / MINUTE_MS',
+        "new": r'    fun minutesOf(elapsedMs: Long): Long = elapsedMs / MINUTE_MS',
+        "expect": ["文字与分钟粒度"],
+    },
+    {
+        # 刚起步的判断差一毫秒：0 分钟时说「已进行 0 分钟」。
+        "id": "PN8 0 分钟不说刚起步",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'            if (m <= 0L) "刚起步 · 点这里查看" else "已进行 $m 分钟 · 点这里查看"',
+        "new": r'            if (m < 0L) "刚起步 · 点这里查看" else "已进行 $m 分钟 · 点这里查看"',
+        "expect": ["文字与分钟粒度"],
+    },
+    {
+        # 分钟数进一：60 秒说成 2 分钟。
+        "id": "PN9 分钟数虚报一档",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'"已进行 $m 分钟 · 点这里查看"',
+        "new": r'"已进行 ${m + 1} 分钟 · 点这里查看"',
+        "expect": ["文字与分钟粒度"],
+    },
+    {
+        # 等用户也转圈：通知转着圈说「等你确认」，像它还在动。
+        "id": "PN10 等用户时也转圈",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'    fun spinning(state: State): Boolean = state == State.RUNNING',
+        "new": r'    fun spinning(state: State): Boolean = state != State.OFF',
+        "expect": ["转圈、常驻、刷新"],
+    },
+    {
+        # OFF 也常驻：通知永远划不掉。
+        "id": "PN11 OFF 也常驻",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'    fun ongoing(state: State): Boolean = state != State.OFF',
+        "new": r'    fun ongoing(state: State): Boolean = true',
+        "expect": ["转圈、常驻、刷新"],
+    },
+    {
+        # 等用户时还设每分钟唤醒：句子不变却每分钟醒一次。
+        "id": "PN12 等用户也设唤醒",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'    fun needsTicker(state: State): Boolean = state == State.RUNNING',
+        "new": r'    fun needsTicker(state: State): Boolean = state != State.OFF',
+        "expect": ["转圈、常驻、刷新"],
+    },
+    {
+        # 节拍不到分钟边界：30 秒时也要等满 60 秒，文字停一拍。
+        "id": "PN13 节拍永远满一分钟",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'        val rem = MINUTE_MS - elapsedMs % MINUTE_MS',
+        "new": r'        val rem = MINUTE_MS',
+        "expect": ["刷新节拍"],
+    },
+    {
+        # 去掉下限保护：差 1 毫秒到边界时只睡 1 毫秒，忙等。
+        "id": "PN14 到边界不设下限忙等",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'        return if (rem < MIN_DELAY_MS) MIN_DELAY_MS else rem',
+        "new": r'        return rem',
+        "expect": ["刷新节拍"],
+    },
+    {
+        # 负耗时按 0 睡：时钟回拨后忙等。
+        "id": "PN15 负耗时刷新按零睡",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'        if (elapsedMs < 0L) return MINUTE_MS',
+        "new": r'        if (elapsedMs < 0L) return 0L',
+        "expect": ["刷新节拍"],
+    },
+    {
+        # changed 用 &&：状态与文字同时变才算变，单独跨分钟不重发。
+        "id": "PN16 变化判定改成同时满足",
+        "group": "progressnote",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/ProgressNote.kt",
+        "old": r'        prevState != nextState || prevText != nextText',
+        "new": r'        prevState != nextState && prevText != nextText',
+        "expect": ["只在该发时重发"],
     },
 
 ]

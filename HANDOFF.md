@@ -2395,6 +2395,27 @@ OFF 早退 + 帧循环 + Canvas 四边两层）；`AppScaffold.kt` 读五态算 
 文本断言 2024 未增、工具面 66 未变。真机验证：任务跑起来 → 屏幕四周一圈呼吸光带；挂着审批卡 / 提问卡 →
 光带常亮不呼吸；点停止 / 任务结束 → 光带立刻消失；切到设置页再切回 → 光带一直亮着；抽屉右滑、顶栏按钮照常能点。
 
+**2026-12-21 第六十八轮**：§11.17.4 (3) 运行进度进系统通知——标准进度通知是唯一每台安卓都成立的那条路。
+
+厂商胶囊（小米超级岛 / ColorOS 流体云 / MagicOS）要白名单与私有接口，公开 SDK 里没有、第三方签名也过不了白名单。所以本轮不碰私有接口、也不假装能指定展示形态，落地的是标准通知 API 的常驻进度通知；支持把标准进度通知接管的系统由系统自己放上去，不支持的落在通知栏与锁屏。
+
+| 规则 | 写歪了会怎样 |
+|---|---|
+| 三态与光带同源：没在跑 OFF（撤下）/ RUNNING（不确定进度转圈）/ WAITING（停转等用户） | 没在跑还留通知；等用户时还转圈；等用户时撤下像任务已结束 |
+| 没在跑一律 OFF（`stateOf(false, true)` 也 OFF——等待标记残留不占通知栏） | 任务已停，通知栏还挂着「北辰在等你」 |
+| **不编百分比**：只有 `spinning` 时 `setProgress(0, 0, true)`；WAITING/OFF 不设 progress | 编一个「37%」被当成进度；等用户时一条满格进度条 |
+| 文字按分钟换：不满 1 分钟「刚起步」、整分钟「已进行 N 分钟」；负耗时按 0；差 1 毫秒不算 | 秒当分 / 不满一分钟就说已进行 / 回拨出现负分钟 |
+| 节奏：到下一个整分钟边界、至少 500ms（不忙等）；WAITING 不设唤醒（`awaitCancellation`） | 差 1 毫秒也裸转耗电；等用户时每分钟还醒一次 |
+| 同文不重发（`changed` 判过才 `notify`）；固定 `NOTIFY_ID` 原地更新 | 同一条反复 notify 被系统限流，通知不更新；堆成一列 |
+| 低优先级 + 只响一次 + 常驻 + 独立通道 `agentkit_run_progress`（`IMPORTANCE_LOW`、不冒红点、`setOnlyAlertOnce`） | 每换一次字响一声；跟别的通知一起被关掉 |
+| 正文只来自 `ProgressNote`（不读任务、会话、工具名）；点通知回 `MainActivity` | 任务原话挂在锁屏上（F18）；点了没反应 |
+| 宿主 `RunProgressHost(running, waitingForUser)` 只接两个布尔（R14），OFF 清锚点并 cancel，RUNNING↔WAITING 不重置计时（`rememberSaveable` 旋屏不归零） | 等用户回来计时从头算；旋屏「已进行」归零；切页通知断掉 |
+
+边界：只在进程与组合活着时更新，进程被杀通知随应用被系统清掉；不进厂商灵动岛、不做悬浮窗；不加服务/权限（复用已有 `POST_NOTIFICATIONS`，未授权只记日志）。
+写点：`core/agent/ProgressNote.kt`（新，零 Android、零依赖、零 import）；`ui/RunProgressNotifier.kt`（新，标准通知 + 独立通道 + 固定 id）；`ui/RunProgressHost.kt`（新，计时与转调）；`AppScaffold.kt` 抽出 `haloWaiting` 与光带共用、挂 `RunProgressHost(haloRunning, haloWaiting)`（1437 → 1439，上限 1506 内）。
+
+判据：7 条 `ProgressNoteTest` + harness `run-progress-note-verification.sh` 10 条（5 行为 + 5 读源码钉接线）+ 变异组 `progressnote` PN1–PN16 全捕获；单测 1829 → 1836（147 → 148 文件）、harness 基线 233 → 234、文本断言 2024 未增、工具面 66 未变。真机验证：任务跑起来 → 通知栏出现常驻进度通知（转圈 + 「刚起步 / 已进行 N 分钟」）；挂着审批/提问/计划/接力卡 → 进度条停转、正文变「等你确认一下」；点通知 → 回到主界面；任务结束/停止 → 通知自动撤下；等用户 3 分钟期间通知文字不变。
+
 ## 1. 上手三条命令
 
 ```bash
