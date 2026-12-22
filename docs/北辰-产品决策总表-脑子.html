@@ -2098,6 +2098,60 @@ harness 基线 234 → 235、文本断言 2024 未增、工具面 66 未变。</
 <p>判据：16 条 <code>SkillDraftStoreTest</code> + harness <code>run-skill-store-verification.sh</code> 10 条（5 行为 + 5 读源码钉接线）<br />
 + 变异组 <code>skillstore</code> SK1–SK24 全捕获；单测 1877 → 1893（151 → 152 文件）、harness 基线 236 → 237、<br />
 文本断言 2024 未增、工具面 66 未变。</p>
+<p><strong>已做（2026-12-23）：合并 / 删除入口（第四格）——同步骤重样的一键并成一张、任何状态都能永久删除。</strong></p>
+<p>前三格把「起草 → 收下 → 进提示 → 落盘」走通了，但草稿只进不出：同一件事换个说法就再起草一张<br />
+（<code>offer</code> 只按<strong>标题</strong>去重，同步骤不同标题各起一张），已停用的只能恢复、不能删——列表里躺着<br />
+重复的和不想要的，没有出口。这一格补两个用户能按的动作（仍零 Android，全在 <code>SkillDraftBox</code>）：</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>入口</th>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>合并什么</strong></td>
+<td>只有<strong>抽象步骤逐条相同</strong>的两张才算重复（<code>merge(aId, bId)</code>）；标题 / 目标不同没关系（同件事换个说法）。<strong>步骤不同拒绝</strong>（<code>NotSame</code>，两张原样留着）——「退款」与「付款」前几步长得一样，按相似度合并会把两件事并成一件</td>
+<td>两件不同的事变成一件；或留两张永远合不掉的重复</td>
+</tr>
+<tr>
+<td><strong>合并怎么并</strong></td>
+<td>留 id 较小（先起草）那张的位置、标题与目标；<code>uses</code> 按（旧 → 新）拼接只留最近 3 条、<code>everSucceeded</code> 取或；两张都是待收下 → 仍待收下且过期取晚的那张；否则按同一退役口径重算（3 条里 2 败 → 已停用、曾办成 → 常用、否则试用中）；被并那张移出列表</td>
+<td>留了新卡的目标；并完状态凭空变常用；三次两败的并完又变回试用中；一变成两张</td>
+</tr>
+<tr>
+<td><strong>一次并完</strong></td>
+<td><code>duplicateGroups()</code> 给出同步骤重复组（组内按 id、组间按组首 id）；<code>mergeDuplicates(nowMs)</code> 先扫过期、每组并成一张（保留最早起草的），返回减少张数，没重复返回 0 不写盘</td>
+<td>每次只并一对；过期卡参与合并</td>
+</tr>
+<tr>
+<td><strong>删除</strong></td>
+<td><code>delete(id)</code> 任何状态都能删（待收下 / 试用中 / 常用 / 已停用），删了不再回来、也不再进提示；找不到返回 false；删后同标题可重新起草（id 不回退）</td>
+<td>已停用的只能恢复不能删；删了重启又回来</td>
+</tr>
+<tr>
+<td><strong>落盘</strong></td>
+<td>合并与删除都立即整表写盘（与 <code>recordUse</code> 同一出口 <code>saveLocked</code>）</td>
+<td>合并 / 删除后一重启又原样回来</td>
+</tr>
+<tr>
+<td><strong>界面</strong></td>
+<td>有重复组时顶部显示「合并重复（N 组）」按钮（toast 说明留最早那张）；试用中 / 常用 / 已停用每张卡都有「删除」（已停用另有「恢复」）；不持 <code>ChatViewModel</code></td>
+<td>入口藏在代码里没有按钮；用户找不到</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：合并只按步骤逐条相等判，不做相似度 / 语义合并；删除无二次确认（与「不要」同级，草稿本身可再起）；<br />
+仍无模型润色 /「改一改」、无对话内卡片、无 App 维度。</p>
+<p>写点：<code>core/agent/SkillDraftBox.kt</code> 增 <code>Merge</code>（<code>Merged / NotSame / Same / Missing</code>）、<code>merge</code>、<code>combine</code>、<br />
+<code>duplicateGroups</code>、<code>mergeDuplicates</code>、<code>delete</code>；<code>ui/SkillDraftScreen.kt</code> 加合并重复按钮与删除按钮、文案；<br />
+不新增工具 / 服务 / object 单例（AppGraph 仍 55）、不改 <code>ChatViewModel</code>（仍 2785 行）。</p>
+<p>判据：新增 5 条 <code>SkillDraftBoxTest</code>（合并判据与参数顺序、使用记录拼起来重算、一次并完与过期扫描、<br />
+四态删除、合并删除落盘）+ harness <code>run-skill-draft-verification.sh</code> 10 → 12 条（新增 SD-11 / SD-12 行为，<br />
+SD-09 读源码钉页面合并 / 删除入口）+ 变异组 <code>skilldraft</code> SD27–SD37（11 条）全捕获；<br />
+单测 1893 → 1898（152 文件）、harness 基线 237 未变（未加新脚本）、文本断言 2024 未增、工具面 66 未变。</p>
 <h4>11.17.6 三件只有手机才有的物理问题</h4>
 <p>这三条全部来自 IRIDIS 和 DSH-Go 的实测文档，论文里不会有，因为我们上一轮搜的那些论文都是跑在服务器上的。</p>
 <p><strong>（1）手机会热。</strong></p>

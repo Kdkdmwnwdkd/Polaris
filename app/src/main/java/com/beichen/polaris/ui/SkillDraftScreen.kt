@@ -57,6 +57,8 @@ fun SkillDraftScreen() {
 
     val pending = drafts.filter { it.status == SkillDraftBox.Status.PENDING }
     val others = drafts.filter { it.status != SkillDraftBox.Status.PENDING }
+    // 步骤逐条相同的草稿算一组重复（标题 / 目标说法不同也算）——只数给用户看，合并由用户点。
+    val dupCount = drafts.groupBy { it.steps }.values.count { it.size > 1 }
 
     if (drafts.isEmpty()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -85,6 +87,21 @@ fun SkillDraftScreen() {
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 21.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        if (dupCount > 0) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                AkTextButton(
+                    text = "合并重复（$dupCount 组）",
+                    onClick = {
+                        val n = SkillDraftBox.mergeDuplicates(System.currentTimeMillis())
+                        toast(
+                            if (n > 0) "已合并 $n 张重复草稿（每组留最早起草的那张）"
+                            else "没有可合并的重复草稿"
+                        )
+                    }
+                )
+            }
+        }
 
         pending.forEach { d ->
             AkSectionCard(
@@ -149,9 +166,9 @@ fun SkillDraftScreen() {
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
                     )
                 }
-                if (d.status == SkillDraftBox.Status.RETIRED) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    if (d.status == SkillDraftBox.Status.RETIRED) {
                         AkTextButton(
                             text = "恢复",
                             onClick = {
@@ -162,14 +179,27 @@ fun SkillDraftScreen() {
                                 }
                             }
                         )
+                        Spacer(Modifier.width(8.dp))
                     }
+                    AkTextButton(
+                        text = "删除",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            if (SkillDraftBox.delete(d.id)) {
+                                toast("已删除：这张草稿永久移除了")
+                            } else {
+                                toast("这张草稿已经不在了")
+                            }
+                        }
+                    )
                 }
             }
         }
 
         Spacer(Modifier.height(26.dp))
         Text(
-            text = "草稿存在本机（重启后仍在，但不进备份）；待收下最多 20 份，满了不再收新的；总量最多 80 张，超了先丢最旧的已停用。",
+            text = "草稿存在本机（重启后仍在，但不进备份）；待收下最多 20 份，满了不再收新的；总量最多 80 张，超了先丢最旧的已停用。" +
+                "重样的草稿（步骤逐条相同、标题说法不同）可一键合并，留最早起草的那张；删除是永久的，删了不再进提示。",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
         )

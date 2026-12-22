@@ -5,9 +5,10 @@
  * 单测钉纯判定细节；这里钉**端到端与「代码在、接线不在」**：
  *  - 行为：正常结束 + 三步动作 + 目标原话 → 起草一张；拒绝 / 照技能 / 子作用域 / 非 completed 不起草；
  *    抽象动作不含参数、打码幂等、草稿箱收下→试用→常用→停用→恢复、过期与上限；
+ *    同步骤合并（留先起草的标题目标、合并记录按三次重算）、一次合并重复组、任意状态删除；
  *  - 接线（读源码）：core 三件零 Android 不落盘不加工具、采集器不读参数摘要；
  *    TurnObservers.production 装了采集器；ChatViewModel 的 send / regenerate 都递了目标原话；
- *    路由 / 组装根分支 / 设置入口 / 页面动作 / AppGraph 登记。
+ *    路由 / 组装根分支 / 设置入口 / 页面动作（含合并 / 删除）/ AppGraph 登记。
  */
 import com.beichen.polaris.core.agent.PiiMask
 import com.beichen.polaris.core.agent.SkillDraft
@@ -169,6 +170,41 @@ fun main() {
         assertEquals("旧的 20 张一张不少", 20, SkillDraftBox.snapshot().size)
     }
 
+    check("SD-11 合并：步骤逐条相同才合并、留先起草的标题目标；步骤不同拒绝") {
+        SkillDraftBox.reset()
+        val a = (SkillDraftBox.offer("退单甲", "帮我退单甲", listOf("点A", "点B"), t0) as SkillDraftBox.Offer.Added).draft
+        val b = (SkillDraftBox.offer("退单乙", "帮我退单乙", listOf("点A", "点B"), t0 + 5) as SkillDraftBox.Offer.Added).draft
+        assertEquals("同步骤两张算一组重复", 1, SkillDraftBox.duplicateGroups().size)
+        val m = SkillDraftBox.merge(a.id, b.id)
+        assertTrue("步骤相同能合并", m is SkillDraftBox.Merge.Merged)
+        val kept = (m as SkillDraftBox.Merge.Merged).kept
+        assertEquals("保留先起草的 id", a.id, kept.id)
+        assertEquals("标题取早的", "退单甲", kept.title)
+        assertEquals("目标取早的", "帮我退单甲", kept.goal)
+        assertEquals("只剩一张", 1, SkillDraftBox.snapshot().size)
+        assertEquals("重复组清空", 0, SkillDraftBox.duplicateGroups().size)
+        val c = (SkillDraftBox.offer("另一件", "另一件", listOf("点C"), t0 + 6) as SkillDraftBox.Offer.Added).draft
+        assertTrue("步骤不同不能合并", SkillDraftBox.merge(a.id, c.id) is SkillDraftBox.Merge.NotSame)
+        assertEquals("拒绝后两张都在", 2, SkillDraftBox.snapshot().size)
+    }
+
+    check("SD-12 合并重复与删除：所有重复组一次并掉、任何状态都能永久删除、不存在返回 false") {
+        SkillDraftBox.reset()
+        val a = (SkillDraftBox.offer("甲", "甲", listOf("点A"), t0) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.offer("乙", "乙", listOf("点A"), t0 + 1)
+        SkillDraftBox.offer("丙", "丙", listOf("点A"), t0 + 2)
+        val d = (SkillDraftBox.offer("丁", "丁", listOf("点D"), t0 + 3) as SkillDraftBox.Offer.Added).draft
+        assertEquals("一次并掉 2 张", 2, SkillDraftBox.mergeDuplicates(t0 + 4))
+        assertEquals("剩最早的甲与另一件事丁", listOf("甲", "丁"), SkillDraftBox.snapshot().map { it.title })
+        assertEquals("再点返回 0", 0, SkillDraftBox.mergeDuplicates(t0 + 5))
+        SkillDraftBox.accept(a.id, t0 + 6)
+        SkillDraftBox.recordUse(a.id, true)
+        assertTrue("已收下的也能删", SkillDraftBox.delete(a.id))
+        assertEquals("删掉不在了", null, SkillDraftBox.find(a.id))
+        assertTrue("不存在的返回 false", !SkillDraftBox.delete(99999L))
+        assertEquals("剩下的不受影响", listOf(d.id), SkillDraftBox.snapshot().map { it.id })
+    }
+
     // ---------------------------------------------------------------- 读源码
     println("--- 读源码 ---")
 
@@ -208,7 +244,7 @@ fun main() {
         assertTrue("regenerate 里也有 noteGoal(userText)", regenAt >= 0 && regenNote > regenAt)
     }
 
-    check("SD-09 界面：路由、组装根分支、设置入口、页面三个动作、不持 ViewModel") {
+    check("SD-09 界面：路由、组装根分支、设置入口、页面动作（收下 / 不要 / 恢复 / 合并 / 删除）、不持 ViewModel") {
         val dest = read("app/src/main/java/com/beichen/polaris/ui/AppDest.kt")
         assertTrue("路由枚举有 SKILL_DRAFTS", "SKILL_DRAFTS(\"skill-drafts\"" in dest)
         val scaffold = read("app/src/main/java/com/beichen/polaris/ui/AppScaffold.kt")
@@ -219,6 +255,8 @@ fun main() {
         assertTrue("页面能收下", "SkillDraftBox.accept(" in page)
         assertTrue("页面能不要", "SkillDraftBox.dismiss(" in page)
         assertTrue("页面能恢复", "SkillDraftBox.restore(" in page)
+        assertTrue("页面能合并重复", "SkillDraftBox.mergeDuplicates(" in page)
+        assertTrue("页面能删除", "SkillDraftBox.delete(" in page)
         assertTrue("进页面先扫过期", "SkillDraftBox.sweep(" in page)
         assertTrue("页面不持 ChatViewModel（R14 窄接口）", "ChatViewModel" !in page)
     }

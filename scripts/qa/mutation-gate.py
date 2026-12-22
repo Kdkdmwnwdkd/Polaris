@@ -8617,6 +8617,115 @@ MUTATIONS = [
         "new": "        items.clear()\n        nextId = 1L\n        publish()\n    }",
         "expect": ["reset 只清内存并断开"],
     },
+    # —— 第四格：合并 / 删除入口（2026-12-22）——
+    # 坏法都是「不报错、只是把重复或不要的草稿弄歪」：
+    # 步骤不同也合并 / 合并后状态与记录不对 / 留错那张的标题 / 过期取早的 /
+    # 并掉的不移出列表 / 合并与删除不写盘 / 删除不真删 / 一次合并不并重复组 / 按标题认重。
+    {
+        "id": "SD27 步骤不同也合并",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'        if (a.steps != b.steps) return Merge.NotSame(a, b)',
+        "new": r'        if (false) return Merge.NotSame(a, b)',
+        "expect": ["合并：只有步骤逐条相同才合并"],
+    },
+    {
+        "id": "SD28 合并后不移除被并那张",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'        items.removeAll { it.id == new.id }',
+        "new": r'        // 变异：不移除被并那张',
+        "expect": ["合并：只有步骤逐条相同才合并"],
+    },
+    {
+        "id": "SD29 合并留 id 大的标题与目标",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'''        val old = if (a.id < b.id) a else b
+        val new = if (a.id < b.id) b else a''',
+        "new": r'''        val old = if (a.id < b.id) b else a
+        val new = if (a.id < b.id) a else b''',
+        "expect": ["合并：只有步骤逐条相同才合并"],
+    },
+    {
+        "id": "SD30 合并后不按曾办成转常用",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'            ever -> Status.COMMON',
+        "new": r'            false -> Status.COMMON',
+        "expect": ["合并：使用记录拼进来"],
+    },
+    {
+        "id": "SD31 合并只留旧的使用记录",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'        val uses = (old.uses + new.uses).takeLast(3)',
+        "new": r'        val uses = old.uses.takeLast(3)',
+        "expect": ["合并：使用记录拼进来"],
+    },
+    {
+        "id": "SD32 合并过期取早的",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'            expiresAtMs = maxOf(old.expiresAtMs, new.expiresAtMs),',
+        "new": r'            expiresAtMs = minOf(old.expiresAtMs, new.expiresAtMs),',
+        "expect": ["合并：使用记录拼进来"],
+    },
+    {
+        "id": "SD33 合并后不写盘",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'''        items.removeAll { it.id == new.id }
+        publish()
+        saveLocked()
+        Merge.Merged(merged, new)''',
+        "new": r'''        items.removeAll { it.id == new.id }
+        publish()
+        Merge.Merged(merged, new)''',
+        "expect": ["合并与删除都落盘"],
+    },
+    {
+        "id": "SD34 删除不写盘",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'''        items.removeAt(i)
+        publish()
+        saveLocked()
+        true''',
+        "new": r'''        items.removeAt(i)
+        publish()
+        true''',
+        "expect": ["合并与删除都落盘"],
+    },
+    {
+        "id": "SD35 删除不真删",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'''        items.removeAt(i)
+        publish()
+        saveLocked()
+        true''',
+        "new": r'''        publish()
+        saveLocked()
+        true''',
+        "expect": ["删除：任何状态都能永久删除"],
+    },
+    {
+        "id": "SD36 一次合并不并重复组",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'            for (d in group.drop(1)) {',
+        "new": r'            for (d in group.take(1)) {',
+        "expect": ["合并重复：一次并掉所有重复组"],
+    },
+    {
+        "id": "SD37 重复组按标题认而不是按步骤",
+        "group": "skilldraft",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+        "old": r'        items.groupBy { it.steps }',
+        "new": r'        items.groupBy { it.title }',
+        "expect": ["合并：只有步骤逐条相同才合并"],
+    },
 ]
 
 

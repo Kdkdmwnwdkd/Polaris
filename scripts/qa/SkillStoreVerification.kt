@@ -280,7 +280,7 @@ fun main() {
         val src = read("core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt")
         assertTrue("attach 存在且按实例幂等", "fun attach(store: SkillDraftStore, nowMs: Long): Int" in src && "if (this.store === store) return items.size" in src)
         assertTrue("attach 推进 nextId", "nextId = maxOf(nextId, (loaded.maxOfOrNull { it.id } ?: 0L) + 1)" in src)
-        assertTrue("saveLocked 覆盖所有变动（offer×2/accept×2/dismiss×2/recordUse/restore + 定义）", countOf(src, "saveLocked()") >= 9)
+        assertTrue("saveLocked 覆盖所有变动（offer×2/accept×2/dismiss×2/recordUse/restore/merge/delete + 定义）", countOf(src, "saveLocked()") >= 11)
         assertTrue("offer 加了新草稿后写盘", "publish()\n        saveLocked()\n        Offer.Added(d)" in src)
         assertTrue("accept 后写盘", "publish()\n        saveLocked()\n        Decide.Accepted(u)" in src)
         assertTrue("dismiss 后写盘", "publish()\n        saveLocked()\n        Decide.Dismissed(d)" in src)
@@ -288,7 +288,7 @@ fun main() {
         assertTrue("restore 后写盘", "publish()\n        saveLocked()\n        back" in src)
         assertTrue("sweep 不单独写盘（读回同条件会丢）", "fun sweep(nowMs: Long): Int = synchronized(lock) { sweepLocked(nowMs) }" in src)
         assertTrue("reset 断开落盘（store = null）", "store = null" in src)
-        assertTrue("reset 不碰磁盘（无 delete）", "delete" !in src)
+        assertTrue("reset 不碰磁盘（无 delete() 调用、不引 File）", ".delete()" !in src && "java.io.File" !in src)
         assertTrue("reset 的 KDoc 仍含 AppGraph", "AppGraph" in src.substringBefore("fun reset()"))
     }
 

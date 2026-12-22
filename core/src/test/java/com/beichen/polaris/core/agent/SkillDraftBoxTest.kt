@@ -242,6 +242,134 @@ class SkillDraftBoxTest {
         assertEquals("id 回到 1", 1L, (again as SkillDraftBox.Offer.Added).draft.id)
     }
 
+    // ———————————————————————————— 合并 / 删除 ————————————————————————————
+
+    @Test
+    fun `合并：只有步骤逐条相同才合并，留先起草那张的标题与目标，步骤不同拒绝`() {
+        val a = (SkillDraftBox.offer("退单甲", "帮我退掉订单甲", listOf("打开应用【{应用}】", "点击界面上的一个控件"), t0) as SkillDraftBox.Offer.Added).draft
+        val b = (SkillDraftBox.offer("退单乙", "帮我退掉订单乙", listOf("打开应用【{应用}】", "点击界面上的一个控件"), t0 + 1) as SkillDraftBox.Offer.Added).draft
+        assertEquals("同步骤两张算一组重复", 1, SkillDraftBox.duplicateGroups().size)
+        assertEquals("组内按 id 升序", listOf(a.id, b.id), SkillDraftBox.duplicateGroups()[0].map { it.id })
+        val m = SkillDraftBox.merge(b.id, a.id)
+        assertTrue("步骤相同能合并（参数顺序无影响）", m is SkillDraftBox.Merge.Merged)
+        val kept = (m as SkillDraftBox.Merge.Merged).kept
+        assertEquals("保留先起草那张的 id", a.id, kept.id)
+        assertEquals("标题取早的", "退单甲", kept.title)
+        assertEquals("目标取早的", "帮我退掉订单甲", kept.goal)
+        assertEquals("被并那张移出列表", listOf(a.id), SkillDraftBox.snapshot().map { it.id })
+        assertEquals("合并后不再有重复组", 0, SkillDraftBox.duplicateGroups().size)
+        assertEquals("界面可观察列表同步", listOf(a.id), SkillDraftBox.drafts.value.map { it.id })
+
+        val c = (SkillDraftBox.offer("另一件事", "另一件事", listOf("点击界面上的一个控件"), t0 + 2) as SkillDraftBox.Offer.Added).draft
+        assertTrue("步骤不同拒绝合并", SkillDraftBox.merge(a.id, c.id) is SkillDraftBox.Merge.NotSame)
+        assertEquals("拒绝后两张都原样留着", listOf(a.id, c.id), SkillDraftBox.snapshot().map { it.id })
+        assertTrue("同一个 id 没什么可并", SkillDraftBox.merge(a.id, a.id) is SkillDraftBox.Merge.Same)
+        assertTrue("找不到返回 Missing", SkillDraftBox.merge(a.id, 9999L) is SkillDraftBox.Merge.Missing)
+    }
+
+    @Test
+    fun `合并：使用记录拼进来按最近三次重算，曾办成过回常用、三次两败退役，两张待收下过期取晚的`() {
+        val a = (SkillDraftBox.offer("甲", "甲", listOf("点A"), t0) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(a.id, t0 + 1)
+        SkillDraftBox.recordUse(a.id, false)
+        SkillDraftBox.recordUse(a.id, false)
+        assertEquals("两次失败还不够三次不判", SkillDraftBox.Status.TRIAL, SkillDraftBox.find(a.id)?.status)
+        val b = (SkillDraftBox.offer("乙", "乙", listOf("点A"), t0 + 2) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(b.id, t0 + 3)
+        SkillDraftBox.recordUse(b.id, false)
+        val m = SkillDraftBox.merge(a.id, b.id) as SkillDraftBox.Merge.Merged
+        assertEquals("三次里两次不灵 → 停用", SkillDraftBox.Status.RETIRED, m.kept.status)
+        assertEquals("使用记录拼起来只留最近三条", listOf(false, false, false), m.kept.uses)
+        assertFalse("没办成过不标成功", m.kept.everSucceeded)
+
+        val c = (SkillDraftBox.offer("丙", "丙", listOf("点B"), t0 + 4) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(c.id, t0 + 5)
+        SkillDraftBox.recordUse(c.id, true)
+        val d = (SkillDraftBox.offer("丁", "丁", listOf("点B"), t0 + 6) as SkillDraftBox.Offer.Added).draft
+        val m2 = SkillDraftBox.merge(c.id, d.id) as SkillDraftBox.Merge.Merged
+        assertEquals("曾办成过：合并后仍是常用", SkillDraftBox.Status.COMMON, m2.kept.status)
+        assertTrue("曾办成标记并过来", m2.kept.everSucceeded)
+        assertEquals("新卡的目标不顶掉常用的", "丙", m2.kept.goal)
+
+        val e = (SkillDraftBox.offer("戊", "戊", listOf("点C"), t0) as SkillDraftBox.Offer.Added).draft
+        val f = (SkillDraftBox.offer("己", "己", listOf("点C"), t0 + 1000) as SkillDraftBox.Offer.Added).draft
+        val m3 = SkillDraftBox.merge(e.id, f.id) as SkillDraftBox.Merge.Merged
+        assertEquals("两张待收下合并后仍是待收下", SkillDraftBox.Status.PENDING, m3.kept.status)
+        assertEquals("过期取晚的那张", f.expiresAtMs, m3.kept.expiresAtMs)
+    }
+
+    @Test
+    fun `合并重复：一次并掉所有重复组、每组留最早一张，再点返回 0，过期待收下先扫掉`() {
+        val a = (SkillDraftBox.offer("甲", "甲", listOf("点A"), t0) as SkillDraftBox.Offer.Added).draft
+        val b = (SkillDraftBox.offer("乙", "乙", listOf("点A"), t0 + 1) as SkillDraftBox.Offer.Added).draft
+        val c = (SkillDraftBox.offer("丙", "丙", listOf("点A"), t0 + 2) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.offer("丁", "丁", listOf("点D"), t0 + 3)
+        SkillDraftBox.accept(b.id, t0 + 4)
+        SkillDraftBox.accept(c.id, t0 + 5)
+        SkillDraftBox.recordUse(c.id, true)
+        assertEquals("三张同步骤算一组", 1, SkillDraftBox.duplicateGroups().size)
+        assertEquals("一次并掉 2 张", 2, SkillDraftBox.mergeDuplicates(t0 + 6))
+        val left = SkillDraftBox.snapshot()
+        assertEquals("只剩最早那张与另一件事", listOf("甲", "丁"), left.map { it.title })
+        assertEquals("保留的卡合并了使用记录（曾办成 → 常用）", SkillDraftBox.Status.COMMON, left[0].status)
+        assertEquals("再点没有重复返回 0", 0, SkillDraftBox.mergeDuplicates(t0 + 7))
+
+        val g1 = (SkillDraftBox.offer("庚", "庚", listOf("点G"), t0 + 8) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.offer("辛", "辛", listOf("点G"), t0 + 9)
+        assertEquals("过期的那组不参与合并", 0, SkillDraftBox.mergeDuplicates(g1.expiresAtMs + 1_000))
+        assertNull("过期的待收下已扫掉", SkillDraftBox.find(g1.id))
+        assertEquals("到点后过期待收下全部扫掉、只留已收下的常用", listOf(a.id), SkillDraftBox.snapshot().map { it.id })
+    }
+
+    @Test
+    fun `删除：任何状态都能永久删除，找不到返回 false，同标题之后可重新起草`() {
+        val pending = (SkillDraftBox.offer("待收下", "待收下", listOf("点A"), t0) as SkillDraftBox.Offer.Added).draft
+        val trial = (SkillDraftBox.offer("试用中", "试用中", listOf("点B"), t0) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(trial.id, t0 + 1)
+        val common = (SkillDraftBox.offer("常用", "常用", listOf("点C"), t0) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(common.id, t0 + 2)
+        SkillDraftBox.recordUse(common.id, true)
+        val retired = (SkillDraftBox.offer("已停用", "已停用", listOf("点D"), t0) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(retired.id, t0 + 3)
+        repeat(3) { SkillDraftBox.recordUse(retired.id, false) }
+        assertEquals("四种状态齐了", 4, SkillDraftBox.snapshot().size)
+
+        assertTrue("待收下能删", SkillDraftBox.delete(pending.id))
+        assertTrue("试用中能删", SkillDraftBox.delete(trial.id))
+        assertTrue("常用能删", SkillDraftBox.delete(common.id))
+        assertTrue("已停用能删", SkillDraftBox.delete(retired.id))
+        assertTrue("删光", SkillDraftBox.snapshot().isEmpty())
+        assertTrue("界面列表同步清空", SkillDraftBox.drafts.value.isEmpty())
+        assertFalse("删过了再删返回 false", SkillDraftBox.delete(pending.id))
+        assertFalse("不存在的 id 返回 false", SkillDraftBox.delete(99999L))
+        val again = SkillDraftBox.offer("待收下", "待收下", listOf("点A"), t0 + 10)
+        assertTrue("删掉之后同标题可以重新起草", again is SkillDraftBox.Offer.Added)
+        assertEquals("id 不回退", 5L, (again as SkillDraftBox.Offer.Added).draft.id)
+    }
+
+    @Test
+    fun `合并与删除都落盘：接上 store 后重启读回就是合并删除后的样子`() {
+        val dir = java.nio.file.Files.createTempDirectory("skill-merge-store").toFile()
+        val file = java.io.File(dir, "skill-drafts.json")
+        try {
+            SkillDraftBox.attach(SkillDraftStore(file), t0)
+            val a = (SkillDraftBox.offer("甲", "甲", listOf("点A"), t0) as SkillDraftBox.Offer.Added).draft
+            val b = (SkillDraftBox.offer("乙", "乙", listOf("点A"), t0 + 1) as SkillDraftBox.Offer.Added).draft
+            val c = (SkillDraftBox.offer("丙", "丙", listOf("点C"), t0 + 2) as SkillDraftBox.Offer.Added).draft
+            SkillDraftBox.accept(b.id, t0 + 3)
+            SkillDraftBox.recordUse(b.id, true)
+            assertTrue("合并成功", SkillDraftBox.merge(a.id, b.id) is SkillDraftBox.Merge.Merged)
+            val afterMerge = SkillDraftStore(file).load(t0 + 4)
+            assertEquals("盘上是合并后的一张 + 丙", listOf(a.id, c.id), afterMerge.map { it.id })
+            assertEquals("合并后的状态也落了盘", SkillDraftBox.Status.COMMON, afterMerge[0].status)
+            assertTrue("删除", SkillDraftBox.delete(c.id))
+            val afterDelete = SkillDraftStore(file).load(t0 + 5)
+            assertEquals("盘上删掉的不回来", listOf(a.id), afterDelete.map { it.id })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     // ———————————————————————————— 采集器 ————————————————————————————
 
     private fun started(turn: String, scope: String = "main") =

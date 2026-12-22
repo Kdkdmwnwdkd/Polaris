@@ -32,6 +32,13 @@ import kotlinx.coroutines.flow.asStateFlow
  *    不影响内存态；[reset] 只清内存并断开落盘，不删文件。
  * 5. **总量封顶**：待收下最多 [SkillDraft.MAX_DRAFTS]=20；试用 / 常用 / 已停用会随日子累积，
  *    总量封顶 [SkillDraft.MAX_KEPT]=80（超了先丢最旧的已停用，仍超再丢最旧的，见 [capTotal]）。
+ * 6. **合并只认「步骤逐条相同」**：同一步骤序列的两张（同件事换了说法、或重新起草过）才是
+ *    同一个做法，留先起草那张（id 小）的标题与目标；`uses` 按（旧 → 新）拼接只留最近 3 条、
+ *    `everSucceeded` 取或；两张都是待收下 → 仍待收下、过期取更晚那张；否则按同一退役口径
+ *    重算（3 条里 2 败 → 已停用，曾办成 → 常用，否则试用中）。**步骤不同绝不合并**——
+ *    把两件不同的事并成一件，比留两张重复更坏。
+ * 7. **删除是永久的**：任何状态都能删（待收下的「不要」只是它的入口之一；试用 / 常用 /
+ *    已停用删了就不再回来、也不再进提示）；合并与删除都立即整表写盘。
  *
  * 线程语义：执行器在回合收尾的协程里调用（采集器），界面在同一进程里读；所有读写同锁。
  */
@@ -111,6 +118,21 @@ object SkillDraftBox {
 
         /** 找不到这个 id（重启过、已过期被清、已不要）。 */
         data object Missing : Decide
+    }
+
+    /** [merge] 的结果：合并成一张 / 步骤不同不能合并 / 同一个 id / 找不到。 */
+    sealed interface Merge {
+        /** 合并成功：保留 [kept]（id 较小那张的位置、标题与目标），[dropped] 被移出列表。 */
+        data class Merged(val kept: Draft, val dropped: Draft) : Merge
+
+        /** 步骤不一样——不是同一个做法，不能合并（两张都原样留着）。 */
+        data class NotSame(val a: Draft, val b: Draft) : Merge
+
+        /** 同一个 id，没什么可合并的。 */
+        data object Same : Merge
+
+        /** 找不到其中一张（已删 / 已过期被清）。 */
+        data object Missing : Merge
     }
 
     private val lock = Any()
@@ -299,6 +321,90 @@ object SkillDraftBox {
         publish()
         saveLocked()
         back
+    }
+
+    /**
+     * 合并两张**步骤逐条相同**的草稿：保留 id 较小（先起草）那张的位置、标题与目标，
+     * 把被并那张的使用记录与「曾办成过」并过来，被并那张移出列表。
+     *
+     * 步骤不同返回 [Merge.NotSame]（两张都不动）——「退款」与「付款」前几步可能长得一样，
+     * 绝不能按相似度合并。合并后状态按同一退役口径重算（见类注释第 6 条）。
+     */
+    fun merge(aId: Long, bId: Long): Merge = synchronized(lock) {
+        val a = items.firstOrNull { it.id == aId } ?: return Merge.Missing
+        val b = items.firstOrNull { it.id == bId } ?: return Merge.Missing
+        if (a.id == b.id) return Merge.Same
+        if (a.steps != b.steps) return Merge.NotSame(a, b)
+        val old = if (a.id < b.id) a else b
+        val new = if (a.id < b.id) b else a
+        val merged = combine(old, new)
+        val i = items.indexOfFirst { it.id == old.id }
+        items[i] = merged
+        items.removeAll { it.id == new.id }
+        publish()
+        saveLocked()
+        Merge.Merged(merged, new)
+    }
+
+    /**
+     * 合并的纯计算：使用记录按（旧 → 新）拼接留最近 3 条、「曾办成过」取或、时间取并集；
+     * 状态：两张都是待收下 → 仍待收下；否则 3 条里 2 败 → 已停用，曾办成 → 常用，否则试用中。
+     */
+    private fun combine(old: Draft, new: Draft): Draft {
+        val uses = (old.uses + new.uses).takeLast(3)
+        val ever = old.everSucceeded || new.everSucceeded
+        val status = when {
+            old.status == Status.PENDING && new.status == Status.PENDING -> Status.PENDING
+            uses.size >= 3 && uses.count { !it } >= 2 -> Status.RETIRED
+            ever -> Status.COMMON
+            else -> Status.TRIAL
+        }
+        return old.copy(
+            createdAtMs = minOf(old.createdAtMs, new.createdAtMs),
+            expiresAtMs = maxOf(old.expiresAtMs, new.expiresAtMs),
+            status = status,
+            uses = uses,
+            everSucceeded = ever
+        )
+    }
+
+    private fun duplicateGroupsLocked(): List<List<Draft>> =
+        items.groupBy { it.steps }
+            .values
+            .filter { it.size > 1 }
+            .map { it.sortedBy { d -> d.id } }
+            .sortedBy { it.first().id }
+
+    /** 当前可合并的重复组：步骤逐条完全相同的草稿，组内按 id 升序、组间按组首 id 升序。 */
+    fun duplicateGroups(): List<List<Draft>> = synchronized(lock) { duplicateGroupsLocked() }
+
+    /**
+     * 把所有重复组各合并成一张（每组保留最早起草的那张），先扫掉过期的待收下；
+     * 返回减少的张数。没有重复返回 0（不写盘）。
+     */
+    fun mergeDuplicates(nowMs: Long): Int = synchronized(lock) {
+        sweepLocked(nowMs)
+        var dropped = 0
+        for (group in duplicateGroupsLocked()) {
+            val keep = group.first()
+            for (d in group.drop(1)) {
+                if (merge(keep.id, d.id) is Merge.Merged) dropped++
+            }
+        }
+        dropped
+    }
+
+    /**
+     * 永久删除一张草稿（任何状态都能删）：待收下等同「不要」，试用 / 常用 / 已停用删了
+     * 不再回来、也不再进提示。找不到返回 false。
+     */
+    fun delete(id: Long): Boolean = synchronized(lock) {
+        val i = items.indexOfFirst { it.id == id }
+        if (i < 0) return false
+        items.removeAt(i)
+        publish()
+        saveLocked()
+        true
     }
 
     /**
