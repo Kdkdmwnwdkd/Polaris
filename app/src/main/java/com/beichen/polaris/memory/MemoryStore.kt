@@ -1,5 +1,6 @@
 package com.beichen.polaris.memory
 
+import com.beichen.polaris.core.agent.PiiMask
 import com.beichen.polaris.core.io.AtomicJsonFile
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -155,9 +156,12 @@ class MemoryStore(private val dir: File) {
         pinned: Boolean = false
     ): AddOutcome {
         val now = System.currentTimeMillis()
-        val normalized = content.trim().take(MAX_CONTENT_CHARS)
+        // §11.21.12 第 4 条：写入即打码——先遮卡号 / 身份证号再截断。
+        // 顺序不能反：截断若落在卡号中间，半截数字既不匹配 PiiMask 的位数规则、
+        // 又已经把前几位带进了库。tags 同样出口，导出文件里标签行也是一个泄露面。
+        val normalized = PiiMask.mask(content.trim()).take(MAX_CONTENT_CHARS)
         val k = normalizeKind(kind)
-        val cleanTags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val cleanTags = tags.map { PiiMask.mask(it.trim()) }.filter { it.isNotBlank() }.distinct()
         val clamped = salience.coerceIn(MIN_SALIENCE, MAX_SALIENCE)
         if (normalized.isBlank()) {
             // 空内容：给调用方一个稳定的返回值，但绝不允许进入 items / memory.json
@@ -594,9 +598,10 @@ class MemoryStore(private val dir: File) {
      * updatedAt 刷新让编辑过的记忆在「最近」排序里浮上来。
      */
     fun update(id: String, content: String, salience: Int, tags: List<String>): Boolean {
-        val normalized = content.trim().take(MAX_CONTENT_CHARS)
+        // 与 addDetailed 同一道打码：编辑是写入，把原文直接改回库里等于绕过写入侧防线。
+        val normalized = PiiMask.mask(content.trim()).take(MAX_CONTENT_CHARS)
         if (normalized.isBlank()) return false
-        val cleanTags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val cleanTags = tags.map { PiiMask.mask(it.trim()) }.filter { it.isNotBlank() }.distinct()
         val clamped = salience.coerceIn(MIN_SALIENCE, MAX_SALIENCE)
         return synchronized(lock) {
             val idx = items.indexOfFirst { it.id == id }
@@ -798,7 +803,17 @@ class MemoryStore(private val dir: File) {
     private fun replaceAll(list: List<MemoryItem>) {
         synchronized(lock) {
             items.clear()
-            items.addAll(list)
+            // §11.21.12 第 4 条：旧盘 / 备份里可能留着打码规则上线前写下的卡号与身份证号。
+            // 读入内存时就净化（PiiMask 幂等）：下一次写入落盘顺带把旧条目也换成打码版；
+            // 只读不写时磁盘原样不动，不会因为「打开过记忆页」就改用户文件。
+            items.addAll(
+                list.map {
+                    it.copy(
+                        content = PiiMask.mask(it.content),
+                        tags = it.tags.map { t -> PiiMask.mask(t) }
+                    )
+                }
+            )
         }
     }
 

@@ -62,6 +62,9 @@ compile_ctx() {
   if [ -n "${KOTLINC_BIN:-}" ]; then
     out=$("$KOTLINC_BIN" ${SER_PLUGIN:+-Xplugin="$SER_PLUGIN"} -classpath "$DEPS" -d "$OUT" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt" \
       "$ROOT/scripts/qa/MemoryRetrievalVerification.kt" 2>&1) || true
@@ -72,6 +75,9 @@ compile_ctx() {
     out=$(java -cp "$kcp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
       -no-stdlib -no-reflect ${SER_PLUGIN:+-Xplugin="$SER_PLUGIN"} -classpath "$DEPS" -d "$OUT" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt" \
       "$ROOT/scripts/qa/MemoryRetrievalVerification.kt" 2>&1) || true

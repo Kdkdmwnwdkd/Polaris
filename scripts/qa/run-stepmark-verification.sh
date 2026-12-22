@@ -31,6 +31,9 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 echo "[1/2] compiling stepmark harness ..."
 "$KC_HOME/bin/kotlinc" -Xplugin="$SER_PLUGIN" -classpath "$DEPS" -d "$OUT" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
+  "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitPage.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitStamp.kt" \
   "$ROOT/core/src/main/java/com/beichen/polaris/core/pit/PitSite.kt" \

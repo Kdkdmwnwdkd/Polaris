@@ -1445,10 +1445,10 @@ private fun testMemoryInteraction() {
     }
     check("Z2 编辑链路：Store.update 净化纪律 + VM 透传 + 详情卡入口") {
         assertContains("Z2", store, "fun update(id: String, content: String, salience: Int, tags: List<String>): Boolean")
-        // 与 add 同款净化：trim + 截断 + clamp + tags 去空白去重；空白拒收
-        assertContains("Z2", store, "val normalized = content.trim().take(MAX_CONTENT_CHARS)")
+        // 与 add 同款净化：打码（§11.21.12 第 4 条）+ trim + 截断 + clamp + tags 去空白去重；空白拒收
+        assertContains("Z2", store, "val normalized = PiiMask.mask(content.trim()).take(MAX_CONTENT_CHARS)")
         assertContains("Z2", store, "salience.coerceIn(MIN_SALIENCE, MAX_SALIENCE)")
-        assertContains("Z2", store, "tags.map { it.trim() }.filter { it.isNotBlank() }.distinct()")
+        assertContains("Z2", store, "tags.map { PiiMask.mask(it.trim()) }.filter { it.isNotBlank() }.distinct()")
         assertContains("Z2", store, "if (normalized.isBlank()) return false")
         assertContains("Z2", vm, "fun updateMemory(id: String, content: String, salience: Int, tags: List<String>): Boolean")
         assertContains("Z2", memFacade, "val ok = memoryStore.update(id, content, salience, tags)")

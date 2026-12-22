@@ -2542,6 +2542,22 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 判据：15 条 `SkillMarkdownTest` + harness `run-skill-markdown-verification.sh` 13 条（8 行为 + 5 读源码钉接线）+ 变异组 `skillmarkdown` SM1–SM28 全捕获；单测 1922 → 1937（155 → 156 文件）、harness 基线 238 → 239、文本断言 2024 未增、工具面 66 未变。真机验证：从本机选一个外部 `SKILL.md` → 技能中心出现该技能、徽章「导入」、只提示词；选含 `scripts/` 的 zip → 只出现提示词技能、脚本目录未落盘；提示词型卡片点「导出 SKILL.md」→ 系统分享出 `SKILL.md`、内容以 `--- name:` 开头；脚本型卡片无导出按钮。
 
+**2026-12-22 第七十六轮**：§11.21.12 调研第 4 条落地——记忆导出 / 写入前过 `PiiMask`（Hindsight memory defense）。
+
+记忆库里躺着用户口述的卡号、身份证号（「记住我的卡号是…」）并不意外；以前它们原样留在库里、原样进导出文件经系统分享离开应用。现在**写入即打码**：新增 / 编辑 / 读入旧盘 / 恢复备份 / 自动抽取全部过 `PiiMask`（只遮银行卡号与身份证号，普通订单号、时间戳不误伤），导出时正文与标签再遮一道兜底（旧数据也不出库）。
+
+| 环节 | 做成什么 | 写歪了会怎样 |
+|---|---|---|
+| **写入前打码** | `MemoryStore.addDetailed`（含 `add`）与 `update`：`PiiMask.mask(content.trim()).take(2000)`（先打码后截断，2000 字边界切在卡号中间也认得出），tags 同样打码去空白去重；`MemoryAutoCapture.clean` 抽候选先打码（判重键与库内一致，同一句话不重复入库）；`replaceAll`（旧库 `load` 与 `restoreAll` 共用）读入即净化（内存无原文；下一次写入落盘自愈，只读不写时磁盘原样不动） | 截断落在卡号中间留半截、tags 漏遮、编辑绕过、旧库与旧备份继续带原文、自动抽取候选原文进判重与日志 |
+| **导出兜底打码** | `MemoryExport.toMarkdown` 正文 `PiiMask.mask(item.content.trim())`、标签逐条 `PiiMask.mask(it)`；已遮文本再遮幂等；14 位订单号 / Luhn 不过的 16 位 / 非法出生日期的 18 位不遮；已失效留档条目同样遮 | 导出分享件带原卡号或身份证号；标签行漏遮；误遮订单号把导出弄坏 |
+| **界面提示** | `MemoryScreen` 导出成功后 Toast「导出内容已遮住卡号与身份证号」 | 用户以为导出漏字，或把打码件当成原件 |
+
+边界：只遮中国大陆 18 位身份证与 Luhn 合法 16–19 位银行卡号（沿用 `PiiMask` 口径；手机号 / 护照 / 15 位旧证不在此层）；不做图片像素识别；不改发送链路（出站仍由 `PiiMaskedClient` 统一打码）；不迁移旧文件（内存净化、只读不改盘）；不新增工具 / 服务 / object（AppGraph 56），`RealAgentLoop` 仍 1389 行，`ChatViewModel` 仍 2785 行。
+
+写点：`memory/MemoryStore.kt`（addDetailed / update / replaceAll 打码）；`memory/MemoryAutoCapture.kt`（clean）；`memory/MemoryExport.kt`（正文与标签）；`ui/MemoryScreen.kt`（导出提示）；旧 harness 编译闭包补 `PiiMask`（memory-pin / retrieval / supersede / export / stepmark）；新 harness `run-memory-pii-verification.sh`；`Hotfix11Verification` Z2 断言同步。
+
+判据：14 条 `MemoryPiiTest` + harness `run-memory-pii-verification.sh` 12 条（11 行为 + 1 读源码钉接线）+ 变异组 `memorypii` MM1–MM10 全捕获；单测 1937 → 1951（156 → 157 文件）、harness 基线 239 → 240、文本断言 2024 未增、工具面 66 未变。真机验证：对助手说「记住我的卡号是 6222 0212 3456 7894」→ 记忆页该条显示「[银行卡号已隐藏]」而非卡号；导出记忆 → 分享出的 Markdown 不含卡号、含占位符，并弹出已遮提示；升级前已记下的旧卡号条目导出时同样被打码、打开记忆页显示占位符（磁盘文件在其下次写入前保持原样）。
+
 ## 1. 上手三条命令
 
 ```bash

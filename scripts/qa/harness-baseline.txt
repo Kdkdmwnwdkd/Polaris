@@ -960,4 +960,10 @@
 #   installAny 与「不含脚本、不联网」文案、导出挡脚本型 / 契约声明 + VM 转发且行数 ≤2785 /
 #   SkillsScreen 对话框说明·*/* 文件选择·仅提示型显示导出并走 shareMarkdownFile / SkillMarkdown 零 Android
 #   无状态不入 AppGraph 且 AppGraph 仍 56）。
-239
+# 2026-12-22：239 → 240（新增 run-memory-pii-verification.sh，§11.21.12 第 4 条：记忆导出 / 写入前过 PiiMask）。
+#   12 条：11 条行为（导出遮正文卡号与身份证含空格·连字符分组 / 导出遮标签 / 导出不误伤普通数字 /
+#   写入即打码且落盘无原文 / 写入不误伤普通数字 / 打码后同一卡号不同分组判重不重复入库 / 编辑打码 /
+#   截断边界先打码后截断不留半截卡号 / 旧库读入净化且只读不改磁盘 / restoreAll 恢复净化回写 /
+#   自动抽取先打码且判重键一致）+ 1 条读源码钉接线（MemoryStore 三处写入与 MemoryExport 正文·标签
+#   与 MemoryAutoCapture 都真调到 PiiMask.mask、导出 Toast 提示、三个纯文件零 Android）。
+240

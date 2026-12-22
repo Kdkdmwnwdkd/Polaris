@@ -1,5 +1,6 @@
 package com.beichen.polaris.memory
 
+import com.beichen.polaris.core.agent.PiiMask
 import java.util.Locale
 
 /**
@@ -66,11 +67,19 @@ object MemoryAutoCapture {
         return out.toList()
     }
 
-    /** 去掉包裹的标点与多余空白，并截断。 */
+    /**
+     * 去掉包裹的标点与多余空白，打码 PII，再截断。
+     *
+     * §11.21.12 第 4 条：抽取结果会被 `ChatViewModel` 拿去判重、写日志、交给
+     * [MemoryStore.add]，在这里先遮一遍，判重键与库里的打码版才对得上（否则
+     * 同一张卡号的原文候选每次都被当成新内容，实际落库时才被归一化成重复）。
+     * 同样先打码后截断：截断落在卡号中间会让 PiiMask 认不出来。
+     */
     private fun clean(raw: String): String = raw
         .trim()
         .trim('。', '，', ',', '.', '！', '!', '？', '?', '；', ';', '：', ':')
         .replace(Regex("\\s+"), " ")
+        .let { PiiMask.mask(it) }
         .take(MAX_CONTENT)
 
     /**

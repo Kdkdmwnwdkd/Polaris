@@ -219,6 +219,9 @@ fun MemoryScreen(vm: MemoryBankContract) {
                                 content = MemoryExport.toMarkdown(memories),
                                 chooserTitle = "导出记忆"
                             )
+                            // §11.21.12 第 4 条：导出前会打码（卡号 / 身份证号），说一声，
+                            // 免得用户以为导出漏字，或者反过来以为导出的原件能拿去当凭据。
+                            Toast.makeText(context, "导出内容已遮住卡号与身份证号", Toast.LENGTH_SHORT).show()
                         }
                     }
                 )

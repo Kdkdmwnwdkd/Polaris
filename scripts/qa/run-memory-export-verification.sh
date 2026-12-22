@@ -8,9 +8,25 @@
 set -uo pipefail
 
 cd "$(dirname "$0")/../.." || exit 1
+ROOT=$(pwd)
 
 EXPORT="app/src/main/java/com/beichen/polaris/memory/MemoryExport.kt"
 SCREEN="app/src/main/java/com/beichen/polaris/ui/MemoryScreen.kt"
+
+# 行为段依赖（§11.21.12 第 4 条起导出要过 PiiMask）：MemoryExport → PiiMask → AgentContract，
+# 需要序列化运行时 + 编译插件。缺任何一件就退回 SKIP（环境不具备不算失败，CI 另有 gradle 单测）。
+source "$ROOT/scripts/qa/lib/deps.sh" 2>/dev/null || true
+KC_HOME=${KOTLINC_HOME:-/tmp/kotlinc}
+KOTLINC_BIN=""
+if [ -x "$KC_HOME/bin/kotlinc" ]; then KOTLINC_BIN="$KC_HOME/bin/kotlinc"; fi
+if [ -z "$KOTLINC_BIN" ]; then KOTLINC_BIN=$(command -v kotlinc || true); fi
+STDLIB="$KC_HOME/lib/kotlin-stdlib.jar"
+CACHE="${QA_GRADLE_CACHE:-}"
+SER_JSON=$(qa_find_jar "$CACHE/org.jetbrains.kotlinx/kotlinx-serialization-json-jvm" "kotlinx-serialization-json-jvm-*.jar" 2>/dev/null || true)
+if [ -z "${SER_JSON:-}" ]; then SER_JSON=$(ls /tmp/kc/lib/kotlinx-serialization-json-jvm*.jar 2>/dev/null | head -1 || true); fi
+SER_CORE=$(qa_find_jar "$CACHE/org.jetbrains.kotlinx/kotlinx-serialization-core-jvm" "kotlinx-serialization-core-jvm-*.jar" 2>/dev/null || true)
+if [ -z "${SER_CORE:-}" ]; then SER_CORE=$(ls /tmp/kc/lib/kotlinx-serialization-core-jvm*.jar 2>/dev/null | head -1 || true); fi
+SER_PLUGIN="$KC_HOME/lib/kotlinx-serialization-compiler-plugin.jar"
 
 PASS=0
 FAIL=0
@@ -34,28 +50,14 @@ has "导出走 Markdown 真文件通道" "$SCREEN" "shareMarkdownFile("
 has "内容确实来自 MemoryExport" "$SCREEN" "MemoryExport.toMarkdown(memories)"
 
 echo "== 行为：真编真跑（有 kotlinc 才跑；CI 里另有 gradle 单测） =="
-# 说明：这里只编译 MemoryExport 本体（100% 真实代码），数据类用同名字段的最小替身。
-# 替身不参与判定——真实 MemoryItem 的字段一旦改名，Gradle 编译会先红，不存在悄悄漂移。
-if command -v kotlinc >/dev/null 2>&1; then
+# 编译闭包用真类：MemoryItem 真定义（MemoryStore.kt）+ 真 PiiMask（导出前打码）。
+# 不再用字段替身——导出现在会调 PiiMask，替身省不掉这条依赖，而真类能顺带验证
+# 「打码后的导出仍保留原格式」（§11.21.12 第 4 条）。
+if [ -n "${KOTLINC_BIN:-}" ] && [ -x "$KOTLINC_BIN" ] && [ -f "$STDLIB" ] \
+    && [ -n "${SER_JSON:-}" ] && [ -f "$SER_JSON" ] \
+    && [ -n "${SER_CORE:-}" ] && [ -f "$SER_CORE" ] \
+    && [ -f "$SER_PLUGIN" ]; then
     TMP="$(mktemp -d)"
-    cat > "$TMP/stub.kt" <<'EOF'
-package com.beichen.polaris.memory
-
-// 替身只提供 MemoryExport 读取的字段；真实类型见 app/.../memory/MemoryStore.kt
-class MemoryItem(
-    val id: String,
-    val kind: String,
-    val content: String,
-    val tags: List<String> = emptyList(),
-    val createdAt: Long,
-    val updatedAt: Long,
-    val salience: Int = 5,
-    val pinned: Boolean = false,
-    val invalidAt: Long = 0,
-) {
-    val isActive: Boolean get() = invalidAt <= 0
-}
-EOF
     cat > "$TMP/check.kt" <<'EOF'
 import com.beichen.polaris.memory.MemoryExport
 import com.beichen.polaris.memory.MemoryItem
@@ -107,6 +109,14 @@ fun main() {
 
     ok(MemoryExport.fileName(1_700_000_000_000, zone) == "北辰记忆-2023-11-15", "文件名带日期")
 
+    // §11.21.12 第 4 条：导出前遮卡号 / 身份证号（Luhn 合法的 16 位卡 + 合法出生日期 18 位证）
+    val piiIn = "卡号 4111111111111111，身份证 110105199003071234，订单 20261203000001"
+    val piiOut = MemoryExport.toMarkdown(listOf(it("a", piiIn, tags = listOf("卡4111111111111111"))), zone = zone)
+    ok("4111111111111111" !in piiOut && "110105199003071234" !in piiOut, "导出文件不含卡号与身份证原文", piiOut)
+    ok("[银行卡号已隐藏]" in piiOut && "[身份证号已隐藏]" in piiOut, "卡号与身份证换成占位符", piiOut)
+    ok("20261203000001" in piiOut, "普通订单号不被误遮", piiOut)
+    ok(Regex(Regex.escape("[银行卡号已隐藏]")).findAll(piiOut).count() == 2, "正文与标签里的卡号都遮", piiOut)
+
     val many = (1..10_000).map { it("m$it", "第 $it 条记忆内容，带一点长度好让拼接真的发生") }
     val t0 = System.currentTimeMillis()
     val big = MemoryExport.toMarkdown(many, zone = zone)
@@ -118,9 +128,19 @@ fun main() {
     if (fail > 0) kotlin.system.exitProcess(1)
 }
 EOF
-    OUT="$TMP/check.jar"
-    if kotlinc "$EXPORT" "$TMP/stub.kt" "$TMP/check.kt" -include-runtime -d "$OUT" >/tmp/_memory_export_build.log 2>&1; then
-        RES=$(java -cp "$OUT" CheckKt 2>/dev/null)
+    CP="$STDLIB:$SER_JSON:$SER_CORE"
+    OUT="$TMP/classes"
+    mkdir -p "$OUT"
+    if "$KOTLINC_BIN" -Xplugin="$SER_PLUGIN" -classpath "$CP" -d "$OUT" \
+        "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
+        "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
+        "$ROOT/core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt" \
+        "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt" \
+        "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt" \
+        "$ROOT/app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt" \
+        "$ROOT/$EXPORT" \
+        "$TMP/check.kt" >/tmp/_memory_export_build.log 2>&1; then
+        RES=$(java -cp "$OUT:$CP" CheckKt 2>/dev/null)
         echo "$RES"
         grep -q "FAIL=0" <<<"$RES" && pass "行为断言全过" || fail "行为断言有红"
     else
@@ -130,7 +150,7 @@ EOF
     fi
     rm -rf "$TMP"
 else
-    echo "  SKIP  本机无 kotlinc，行为断言交 CI 的 gradle 单测（MemoryExportTest）"
+    echo "  SKIP  本机无 kotlinc/依赖，行为断言交 CI 的 gradle 单测（MemoryExportTest）"
 fi
 
 echo

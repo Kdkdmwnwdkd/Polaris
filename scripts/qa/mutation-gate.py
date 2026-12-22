@@ -633,6 +633,9 @@ GROUPS = {
     "mempin": {
         "sources": [
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
             "core/src/main/java/com/beichen/polaris/core/memory/MemoryPinBoard.kt",
             "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
             "app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt",
@@ -642,6 +645,27 @@ GROUPS = {
         "classes": [
             "com.beichen.polaris.memory.MemoryPinnedTest",
             "com.beichen.polaris.core.memory.MemoryPinBoardTest",
+        ],
+    },
+    # 记忆导出 / 写入前打码（§11.21.12 第 4 条，2026-12-22）。编译闭包 = 记忆仓 + 导出 +
+    # 自动抽取 + PiiMask（与 piimask 组共用规则；PiiMask 本身已在 piimask 组守）。
+    # 这一组的坏法全是「悄悄漏遮」：导出不遮正文 / 标签、写入不遮、编辑绕过、
+    # 先截断后打码留下半截卡号、旧库/备份读入不净化、抽取结果原文进候选。
+    "memorypii": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt",
+            "app/src/main/java/com/beichen/polaris/memory/MemoryExport.kt",
+            "app/src/test/java/com/beichen/polaris/memory/MemoryPiiTest.kt",
+            "app/src/test/java/com/beichen/polaris/memory/MemoryExportTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.memory.MemoryPiiTest",
+            "com.beichen.polaris.memory.MemoryExportTest",
         ],
     },
     # 成本小票（§11.21.5，2026-12-10）。编译闭包 = 小票 + 价表。
@@ -980,6 +1004,9 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/pit/PitPortability.kt",
             "core/src/main/java/com/beichen/polaris/core/pit/PitDigest.kt",
             "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/StepMark.kt",
             "app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt",
             "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
@@ -9290,6 +9317,113 @@ MUTATIONS = [
         "old": '            bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte() &&',
         "new": '            bytes[0] == 0x00.toByte() && bytes[1] == 0x4B.toByte() &&',
         "expect": ['zip 导入只取'],
+    },
+    # ---------------- 记忆导出 / 写入前打码（§11.21.12 第 4 条，2026-12-22） ----------------
+    {
+        # 导出不遮正文：用户口述的卡号 / 身份证跟着分享文件离开应用。
+        "id": "MM1 导出正文不遮卡号",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryExport.kt",
+        "old": r'''            sb.append('\n').append(PiiMask.mask(item.content.trim()).ifEmpty { "（空内容）" }).append('\n')''',
+        "new": r'''            sb.append('\n').append(item.content.trim().ifEmpty { "（空内容）" }).append('\n')''',
+        "expect": ["导出遮住正文"],
+    },
+    {
+        # 标签行漏遮：正文遮了、`- 标签：卡6222…` 原样导出。
+        "id": "MM2 导出标签不遮卡号",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryExport.kt",
+        "old": r'''                sb.append("- 标签：").append(item.tags.joinToString("、") { PiiMask.mask(it) }).append('\n')''',
+        "new": r'''                sb.append("- 标签：").append(item.tags.joinToString("、")).append('\n')''',
+        "expect": ["导出遮住标签"],
+    },
+    {
+        # 写入不遮正文：新记忆仍把原文卡号落盘，导出兜底变成唯一防线。
+        "id": "MM3 新增记忆不遮正文",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": r'''        val normalized = PiiMask.mask(content.trim()).take(MAX_CONTENT_CHARS)
+        val k = normalizeKind(kind)''',
+        "new": r'''        val normalized = content.trim().take(MAX_CONTENT_CHARS)
+        val k = normalizeKind(kind)''',
+        "expect": ["写入时卡号与身份证"],
+    },
+    {
+        # 写入不遮标签：正文干净了，tags 里的卡号没遮。
+        "id": "MM4 新增记忆不遮标签",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": r'''        val k = normalizeKind(kind)
+        val cleanTags = tags.map { PiiMask.mask(it.trim()) }.filter { it.isNotBlank() }.distinct()''',
+        "new": r'''        val k = normalizeKind(kind)
+        val cleanTags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct()''',
+        "expect": ["写入时卡号与身份证"],
+    },
+    {
+        # 编辑绕过打码：用户在详情里改一条记忆，卡号又写回库里。
+        "id": "MM5 编辑不遮正文",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": r'''        val normalized = PiiMask.mask(content.trim()).take(MAX_CONTENT_CHARS)
+        if (normalized.isBlank()) return false''',
+        "new": r'''        val normalized = content.trim().take(MAX_CONTENT_CHARS)
+        if (normalized.isBlank()) return false''',
+        "expect": ["编辑时同样打码"],
+    },
+    {
+        # 编辑不遮标签：content 遮了，标签行仍是原文。
+        "id": "MM6 编辑不遮标签",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": r'''        if (normalized.isBlank()) return false
+        val cleanTags = tags.map { PiiMask.mask(it.trim()) }.filter { it.isNotBlank() }.distinct()''',
+        "new": r'''        if (normalized.isBlank()) return false
+        val cleanTags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct()''',
+        "expect": ["编辑时同样打码"],
+    },
+    {
+        # 旧库 / 备份恢复不净化正文：升级前写入的卡号一直留在内存与下一次落盘里。
+        "id": "MM7 读入恢复不遮正文",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": r'''                        content = PiiMask.mask(it.content),
+                        tags = it.tags.map { t -> PiiMask.mask(t) }''',
+        "new": r'''                        content = it.content,
+                        tags = it.tags.map { t -> PiiMask.mask(t) }''',
+        "expect": ["旧库文件读入时净化"],
+    },
+    {
+        # 旧库 / 备份恢复不净化标签：正文遮了、标签漏了。
+        "id": "MM8 读入恢复不遮标签",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": r'''                        content = PiiMask.mask(it.content),
+                        tags = it.tags.map { t -> PiiMask.mask(t) }''',
+        "new": r'''                        content = PiiMask.mask(it.content),
+                        tags = it.tags''',
+        "expect": ["旧库文件读入时净化"],
+    },
+    {
+        # 先截断后打码：2000 字边界切在卡号中间，剩下 10 位数字认不出是卡号。
+        "id": "MM9 先截断后遮漏半截卡号",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryStore.kt",
+        "old": r'''        val normalized = PiiMask.mask(content.trim()).take(MAX_CONTENT_CHARS)
+        val k = normalizeKind(kind)''',
+        "new": r'''        val normalized = PiiMask.mask(content.trim().take(MAX_CONTENT_CHARS))
+        val k = normalizeKind(kind)''',
+        "expect": ["截断落在卡号中间"],
+    },
+    {
+        # 自动抽取不打码：候选原文进判重、日志与记忆库。
+        "id": "MM10 自动抽取不遮卡号",
+        "group": "memorypii",
+        "file": "app/src/main/java/com/beichen/polaris/memory/MemoryAutoCapture.kt",
+        "old": r'''        .let { PiiMask.mask(it) }
+        .take(MAX_CONTENT)''',
+        "new": r'''        .let { it }
+        .take(MAX_CONTENT)''',
+        "expect": ["自动抽取的候选"],
     },
 ]
 

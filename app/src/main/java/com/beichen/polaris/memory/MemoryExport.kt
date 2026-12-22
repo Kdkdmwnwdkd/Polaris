@@ -1,5 +1,6 @@
 package com.beichen.polaris.memory
 
+import com.beichen.polaris.core.agent.PiiMask
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -31,6 +32,13 @@ import java.time.format.DateTimeFormatter
  * 正文**原样写进去**，不做 Markdown 转义：转义会把用户原文改掉，而备份的第一要求是
  * 「读回来还是那句话」。代价是正文若以 `#` 开头，在渲染器里会多出一个标题——可以接受，
  * 因为这份文件首先是给人和工具读的纯文本，其次才是渲染。
+ *
+ * ## 导出前打码（§11.21.12 第 4 条）
+ *
+ * 导出的 Markdown 会走系统分享面板离开应用（发给别人、传到电脑），是记忆唯一的外泄口，
+ * 所以正文与标签都先过 [PiiMask]：卡号、身份证号换成占位符。库里的旧数据可能写于
+ * 打码规则上线之前，这里是最后一道兜底（[MemoryStore] 写入侧另有一道）。
+ * 普通订单号、时间戳、金额不受影响——遮错了用户会以为导出坏了。
  *
  * ## 排序
  *
@@ -80,7 +88,7 @@ object MemoryExport {
             sb.append("\n\n")
 
             if (item.tags.isNotEmpty()) {
-                sb.append("- 标签：").append(item.tags.joinToString("、")).append('\n')
+                sb.append("- 标签：").append(item.tags.joinToString("、") { PiiMask.mask(it) }).append('\n')
             }
             sb.append("- 记录：").append(ts(item.createdAt, zone))
             if (item.updatedAt != item.createdAt) {
@@ -92,7 +100,7 @@ object MemoryExport {
                     .append(" 起不再参与检索）\n")
             }
 
-            sb.append('\n').append(item.content.trim().ifEmpty { "（空内容）" }).append('\n')
+            sb.append('\n').append(PiiMask.mask(item.content.trim()).ifEmpty { "（空内容）" }).append('\n')
         }
 
         return sb.toString()
