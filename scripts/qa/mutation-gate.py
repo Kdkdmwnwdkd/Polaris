@@ -717,6 +717,7 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/ToolRegistry.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolLoadProfiler.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
             # TaskSpec 的 consent 字段是 Consent 类型，Consent 依赖 AgentTool（AgentContract）
             # 与 ToolResult——三个文件一起编译，与 run-consent-verification.sh 同一闭包。
             "core/src/main/java/com/beichen/polaris/core/Consent.kt",
@@ -855,6 +856,7 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/ContextBudget.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt",
             "core/src/main/java/com/beichen/polaris/core/agent/RequestView.kt",
@@ -877,6 +879,7 @@ GROUPS = {
             "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolLoadProfiler.kt",
             "core/src/main/java/com/beichen/polaris/core/ToolRegistry.kt",
             "core/src/main/java/com/beichen/polaris/core/ExposureTypes.kt",
@@ -1309,6 +1312,20 @@ GROUPS = {
         "classes": [
             "com.beichen.polaris.core.agent.SkillDraftStoreTest",
             "com.beichen.polaris.core.agent.SkillDraftBoxTest",
+        ],
+    },
+    # 2026-12-22 工具结果「截断即丢」→ 全文落工作区隐藏目录（ToolOutputSpool / ToolLimits）：
+    # 坏法都是「不报错，只是截掉的中段找不回 / 落盘写歪 / 盘被写爆」：不落盘、不给路径、
+    # 预算不算路径、未超长也落盘、同毫秒覆盖、不删过期、不按份数/字节裁、超单条硬写、
+    # 删外来文件、落地不是原文、存档点装上不生效 / reset 断不开 / 指错目录。
+    "toolspool": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
+            "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+            "core/src/test/java/com/beichen/polaris/core/ToolOutputSpoolTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.ToolOutputSpoolTest",
         ],
     },
 }
@@ -8725,6 +8742,134 @@ MUTATIONS = [
         "old": r'        items.groupBy { it.steps }',
         "new": r'        items.groupBy { it.title }',
         "expect": ["合并：只有步骤逐条相同才合并"],
+    },
+    # —— 2026-12-22 工具结果落盘（toolspool）——
+    {
+        "id": "TB1 超长不落盘（仍按旧提示走）",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
+        "old": r'    val saved = spool?.keep(text)',
+        "new": r'    val saved: String? = null',
+        "expect": ["落盘：超长才存全文"],
+    },
+    {
+        "id": "TB2 有存档也不把路径写进提示",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
+        "old": r'    if (saved == null) {',
+        "new": r'    if (true) {',
+        "expect": ["落盘：超长才存全文"],
+    },
+    {
+        "id": "TB3 预算不计带路径的提示长度（结果超上限）",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
+        "old": r'    val budget = maxChars - markerOf(text.length, text.length, saved).length',
+        "new": r'    val budget = maxChars - markerOf(text.length, text.length, null).length',
+        "expect": ["落盘：超长才存全文"],
+    },
+    {
+        "id": "TB4 未超长也走截断并落盘",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolLimits.kt",
+        "old": r'    if (text.length <= maxChars) return text',
+        "new": r'    if (text.length < 0) return text',
+        "expect": ["未超长不触发落盘"],
+    },
+    {
+        "id": "TB5 同一毫秒覆盖（不递增序号）",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'''                do {
+                    seq++
+                    file = File(dir, "out-$stamp-$seq.txt")
+                } while (file.exists())''',
+        "new": r'''                seq = 1
+                file = File(dir, "out-$stamp-$seq.txt")''',
+        "expect": ["同一毫秒多次落盘"],
+    },
+    {
+        "id": "TB6 不删超过 24 小时的旧档",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'            if (now - ts > ttlMs) f.delete() else kept.add(f)',
+        "new": r'            kept.add(f)',
+        "expect": ["超过 24 小时删旧档"],
+    },
+    {
+        "id": "TB7 不按份数上限裁",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'        while (kept.size > maxFiles) {',
+        "new": r'        while (false) {',
+        "expect": ["数量上限：写入第 4 份时最旧的被删"],
+    },
+    {
+        "id": "TB8 不按总字节上限裁",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'        while (total > maxTotalBytes && kept.isNotEmpty()) {',
+        "new": r'        while (false) {',
+        "expect": ["总字节上限：从最旧删到不超限、新档留下"],
+    },
+    {
+        "id": "TB9 单条超上限也硬写",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'        if (text.length > maxEntryChars) return null',
+        "new": r'        if (false) return null',
+        "expect": ["单条超上限不落盘"],
+    },
+    {
+        "id": "TB10 清理时把外来文件也删了",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'''        val files = dir.listFiles()?.filter { it.isFile && stampOf(it.name) != null }
+            ?.sortedBy { it.name } ?: return
+        val kept = ArrayList<File>(files.size)
+        for (f in files) {
+            val ts = stampOf(f.name) ?: continue''',
+        "new": r'''        val files = dir.listFiles()?.filter { it.isFile }
+            ?.sortedBy { it.name } ?: return
+        val kept = ArrayList<File>(files.size)
+        for (f in files) {
+            val ts = stampOf(f.name) ?: 0L''',
+        "expect": ["只删自己命名的文件"],
+    },
+    {
+        "id": "TB11 落盘内容截短（不是原文）",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'            out.write(text.toByteArray(Charsets.UTF_8))',
+        "new": r'            out.write(text.take(100).toByteArray(Charsets.UTF_8))',
+        "expect": ["落盘：超长才存全文"],
+    },
+    {
+        "id": "TB12 存档点装上后 current 恒为 null",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'    fun current(): ToolOutputSpool? = spool',
+        "new": r'    fun current(): ToolOutputSpool? = null',
+        "expect": ["进程级存档点"],
+    },
+    {
+        "id": "TB13 reset 不断开存档点",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'''    fun reset() {
+        spool = null
+    }''',
+        "new": r'''    fun reset() {
+    }''',
+        "expect": ["进程级存档点"],
+    },
+    {
+        "id": "TB14 存档点指到工作区根（相对路径对不上文件）",
+        "group": "toolspool",
+        "file": "core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt",
+        "old": r'        spool = ToolOutputSpool(File(workspace, ToolOutputSpool.DIR_NAME))',
+        "new": r'        spool = ToolOutputSpool(workspace)',
+        "expect": ["进程级存档点"],
     },
 ]
 

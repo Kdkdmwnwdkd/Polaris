@@ -44,15 +44,23 @@ private const val HEAD_BUDGET_RATIO = 0.6
  *
  * @param text 已格式化的工具结果文本（通常来自 [formatToolResult]）。
  * @param maxChars 上限，默认 [MAX_TOOL_RESULT_CHARS]。
- * @return 未超长原样返回；超长则保留头尾两段并在中间插入体量与分页提示。
+ * @param spool 超长时把完整全文落一份的存档点；默认取进程级 [ToolResultSpill.current]，
+ *   没装 / 落盘失败 / 超单条上限 → 省略提示退回旧文案（与改造前逐字节相同）。
+ * @return 未超长原样返回；超长则保留头尾两段并在中间插入体量、分页与存档路径提示。
  */
-fun truncateToolResult(text: String, maxChars: Int = MAX_TOOL_RESULT_CHARS): String {
+fun truncateToolResult(
+    text: String,
+    maxChars: Int = MAX_TOOL_RESULT_CHARS,
+    spool: ToolOutputSpool? = ToolResultSpill.current(),
+): String {
     if (text.length <= maxChars) return text
 
-    val budget = maxChars - markerOf(text.length, text.length).length
+    // 全文落盘（失败/超限返回 null，提示退回旧文案）；预算要把带路径的提示长度算进去
+    val saved = spool?.keep(text)
+    val budget = maxChars - markerOf(text.length, text.length, saved).length
     if (budget <= 0) {
         // 上限小到连提示都放不下（只有测试会构造这种值）：退化，不越界
-        val m = markerOf(0, text.length)
+        val m = markerOf(0, text.length, saved)
         return m.substring(0, safeHeadEnd(m, maxChars.coerceAtMost(m.length)))
     }
 
@@ -62,17 +70,25 @@ fun truncateToolResult(text: String, maxChars: Int = MAX_TOOL_RESULT_CHARS): Str
     val tailStart = safeTailStart(text, text.length - tailLen)
     // 对齐后头尾各可能让出 1 个码元，省略数按**实际切点**重算，保证提示与内容一致
     return text.substring(0, headEnd) +
-        markerOf(tailStart - headEnd, text.length) +
+        markerOf(tailStart - headEnd, text.length, saved) +
         text.substring(tailStart)
 }
 
 /**
  * 中间的省略提示。纯文本拼接（不用 `String.format`——默认 Locale 下数字字形
  * 可能变形，破坏确定性）。
+ *
+ * [saved] 非空（完整全文已存到工作区隐藏目录）时把路径写进提示——模型可用现成的
+ * `read_file` 按 path 读取再配合 `offset/limit` 分段取回被省略的中段。
  */
-private fun markerOf(omitted: Int, total: Int): String =
-    "\n…[结果过长：中间省略 $omitted 字符，共 $total 字符；" +
-        "如需完整内容，改用分页参数（如 read_file 的 offset/limit）分批获取]\n"
+private fun markerOf(omitted: Int, total: Int, saved: String? = null): String =
+    if (saved == null) {
+        "\n…[结果过长：中间省略 $omitted 字符，共 $total 字符；" +
+            "如需完整内容，改用分页参数（如 read_file 的 offset/limit）分批获取]\n"
+    } else {
+        "\n…[结果过长：中间省略 $omitted 字符，共 $total 字符；" +
+            "完整结果已存到 $saved（read_file 的 path 填它，可用 offset/limit 分段读取）]\n"
+    }
 
 /**
  * 头部切点对齐：若 [end] 恰落在**代理对中间**（前一码元是高位代理、当前是低位代理），

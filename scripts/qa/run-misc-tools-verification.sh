@@ -55,6 +55,7 @@ compile_ctx() {
       "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolLimits.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/tools/CalculatorTool.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/llm/JsonSafe.kt" \
       "$ROOT/scripts/qa/MiscToolsVerification.kt" 2>&1) || true
@@ -67,6 +68,7 @@ compile_ctx() {
       "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolLimits.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt" \
       "$ROOT/app/src/main/java/com/beichen/polaris/tools/CalculatorTool.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/llm/JsonSafe.kt" \
       "$ROOT/scripts/qa/MiscToolsVerification.kt" 2>&1) || true

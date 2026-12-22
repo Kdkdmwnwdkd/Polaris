@@ -67,6 +67,7 @@ COMPILE_LOG=/tmp/qa-r12-compile.log
   "$STUBS/AgentLogger.kt" \
   "$STUBS/AppScope.kt" \
   "$SRC_CORE/core/ToolLimits.kt" \
+  "$SRC_CORE/core/ToolOutputSpool.kt" \
   "$SRC_CORE/core/terminal/ToolOutputTruncator.kt" \
   "$SRC_CORE/core/terminal/backend/TerminalIdentity.kt" \
   "$SRC_CORE/core/terminal/backend/TerminalBackend.kt" \

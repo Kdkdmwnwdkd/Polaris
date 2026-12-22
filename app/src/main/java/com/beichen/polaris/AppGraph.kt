@@ -47,6 +47,7 @@ import com.beichen.polaris.core.llm.local.LlamaJni
 import com.beichen.polaris.core.llm.local.LocalLlamaEngine
 import com.beichen.polaris.core.telemetry.TraceSink
 import com.beichen.polaris.core.time.Monotonic
+import com.beichen.polaris.core.ToolResultSpill
 import com.beichen.polaris.core.workspace.WorkspaceStore
 import com.beichen.polaris.runtime.LocalLlmRuntime
 import com.beichen.polaris.runtime.lease.LeaseRegistry
@@ -387,6 +388,14 @@ object AppGraph {
                 packageName = "com.beichen.polaris.core.agent",
                 link = "回合事件 → 办成了（完成 + ≥3 步动作 + 没照技能 + 没被拒）就递一张草稿",
                 reset = { SkillDraftCollector.reset() }
+            )
+        )
+        add(
+            Global(
+                name = "ToolResultSpill",
+                packageName = "com.beichen.polaris.core",
+                link = "工具结果超长截断时的全文存档点（指向工作区 .tool-output；重置只断开、不删已落盘文件）",
+                reset = { ToolResultSpill.reset() }
             )
         )
 

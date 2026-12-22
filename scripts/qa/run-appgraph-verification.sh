@@ -126,7 +126,9 @@ print(f"\n[A] 清单本体（解析到 {len(entries)} 条）")
 # 2026-12-21：53 → 55。新增 SkillDraftBox（技能草稿箱：人工关卡 + 试用 + 自动退役，只在内存）与
 #   SkillDraftCollector（回合事件采集器：办成了就递一张草稿）——不登记则 resetAll 后上一轮的草稿
 #   与在途目标原话残留，下一个用例一进草稿页就看到别人的做法。
-check("A1 清单条数为 55", len(entries) == 55, f"实际 {len(entries)}")
+# 2026-12-22：55 → 56。新增 ToolResultSpill（工具结果全文存档点：持有进程级 spool 引用；重置只断开、
+#   不删已落盘文件）——不登记则 resetAll 后下一个用例的截断仍往上一轮的目录里写。
+check("A1 清单条数为 56", len(entries) == 56, f"实际 {len(entries)}")
 
 names = [e["name"] for e in entries]
 dups = sorted({n for n in names if names.count(n) > 1})

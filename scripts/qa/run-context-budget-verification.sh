@@ -55,6 +55,7 @@ compile_ctx() {
       "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolLimits.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/ContextBudget.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt" \
       "$ROOT/scripts/qa/ContextBudgetVerification.kt" 2>&1) || true
@@ -67,6 +68,7 @@ compile_ctx() {
       "$ROOT/core/src/main/java/com/beichen/polaris/core/AgentContract.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolResult.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolLimits.kt" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/ToolOutputSpool.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/ContextBudget.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/MemoryGuard.kt" \
       "$ROOT/scripts/qa/ContextBudgetVerification.kt" 2>&1) || true

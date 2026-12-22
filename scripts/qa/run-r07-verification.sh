@@ -57,6 +57,7 @@ SOURCES=(
   "$SRC_CORE/core/agent/ToolDescriptor.kt"
   "$SRC_CORE/core/ToolLoadProfiler.kt"
   "$SRC_CORE/core/ToolLimits.kt"
+  "$SRC_CORE/core/ToolOutputSpool.kt"
   "$SRC_CORE/core/ToolRegistry.kt"
   "$SRC_CORE/core/mcp/McpModels.kt"
   "$SRC_CORE/core/mcp/McpToolSync.kt"

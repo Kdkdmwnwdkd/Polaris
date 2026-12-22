@@ -25,6 +25,7 @@ import com.beichen.polaris.core.LLMClient
 import com.beichen.polaris.core.StartupMark
 import com.beichen.polaris.core.ToolApproval
 import com.beichen.polaris.core.ToolRegistry
+import com.beichen.polaris.core.ToolResultSpill
 import com.beichen.polaris.core.agent.DoneLibrary
 import com.beichen.polaris.core.agent.PlanBroker
 import com.beichen.polaris.core.agent.SubAgentRunner
@@ -150,6 +151,8 @@ object ToolAssembler {
      */
     fun assemble(deps: ToolDeps): ToolRegistry = ToolRegistry(deps.startup.toolProfiler).apply {
         deps.startup.mark("preRegistry") // 口径：ToolRegistry() 构造极轻，重的是下面 45 个 register
+        // 工具结果超长截断时把完整全文留在工作区隐藏目录（.tool-output），提示里的路径可由 read_file 读回
+        ToolResultSpill.installForWorkspace(deps.workspace)
         register(HttpRequestTool())
         register(ReadFileTool(deps.workspace))
         register(WriteFileTool(deps.workspace, writeHook(deps, "write_file")))

@@ -210,6 +210,7 @@ java -cp "$COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   "$CORE/AgentContract.kt" \
   "$CORE/ToolResult.kt" \
   "$CORE/ToolLimits.kt" \
+  "$CORE/ToolOutputSpool.kt" \
   "$CORE/agent/ToolDescriptor.kt" \
   "$GUARD" \
   "$SEAMS" \

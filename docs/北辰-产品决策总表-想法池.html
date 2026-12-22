@@ -3545,6 +3545,94 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
   5 份、只删自己命名规则内的文件；失败分类落盘并在页面上说清下一步。同步由云盘 App 做，<br />
   北辰不联网。跨设备这一格至此收口。）</li>
 </ul>
+<h4>11.21.12 2026-12 外部调研带回的待做（2026-12-22，按建议顺序）</h4>
+<blockquote>
+<p>来源：<a href="research/13-public-scan-2026-12-22.md"><code>research/13-public-scan-2026-12-22.md</code></a>（GitHub API 实测 17 项 + 只读 README / 官方文档，未 clone）。只列「能落到我们待办」的六条；不学清单（A2UI 1.0 / MCP Apps / Agent Hive / OpenClaw Gateway / DSHBox PRoot 壳 / SQLite FTS5 / Hindsight 后台重写）见报告 §2.7。</p>
+</blockquote>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>序</th>
+<th>外部启发</th>
+<th>落到哪</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>context-mode</code>：工具输出留本地、按需取</td>
+<td><code>truncateToolResult</code> 超 24k 后中间永久丢，提示却叫模型用不存在的分页参数</td>
+<td><strong>已做（2026-12-22）</strong>，见下</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>hermes-agent</code> 技能用中自改 + <code>ECC</code> 置信度 + <code>OpenDroid / Droidance</code> App 语境</td>
+<td>§11.17.5 余下：用中修正 / 按成功率排序 / App 维度</td>
+<td>待做（建议下一格）</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Agent Skills 开放标准（agentskills.io 的 <code>SKILL.md</code>）</td>
+<td>技能包增加 <code>SKILL.md</code> 导入 / 导出（只导提示型，脚本一律不导）</td>
+<td>待做</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>Hindsight</code> memory defense</td>
+<td>记忆导出 / 写入前过 <code>PiiMask</code>（<code>MemoryExport</code> 现无打码）</td>
+<td>待做（小活）</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>LiteRT-LM 0.21 / Gemma 4 / Qwen 4</code> 已公开</td>
+<td>短期只更新 <code>LocalBackendCatalog</code> 的 GGUF 推荐表；接 LiteRT 要破零依赖，单独立项</td>
+<td>待做（纯数据）</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>Droidance</code> 自连无线调试 → Sidecar → 虚拟屏 → 纯截图</td>
+<td>§11.17.6(4) 背景屏：公开路线有了，需真机、ROM 差异大</td>
+<td>立项 spike，不塞小步</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>已做（2026-12-22）：工具结果「截断即丢」→ 全文落工作区隐藏目录、按需用 read_file 取回（调研第 1 条）。</strong></p>
+<p><code>core/ToolOutputSpool.kt</code>（新，纯 JDK 零 Android）：<code>ToolOutputSpool</code> 把超长原文原子写（tmp + flush + <code>fd.sync()</code> + rename）到 <code>&lt;workspace&gt;/.tool-output/out-&lt;13 位时间戳&gt;-&lt;序号&gt;.txt</code>，返回相对工作区路径；<code>ToolResultSpill</code> 是进程级存档点，装配工具表时 <code>ToolResultSpill.installForWorkspace(deps.workspace)</code>（<code>ToolAssembler.assemble</code>）；<code>truncateToolResult</code> 增参 <code>spool = ToolResultSpill.current()</code>，超长时先 <code>keep</code> 再算预算，提示写入路径并点名 <code>read_file</code> 的 <code>path</code> 与 <code>offset/limit</code>。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做成什么</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>何时落盘</strong></td>
+<td>只在 <code>text.length &gt; maxChars</code> 时落；未超长原样返回、连目录都不建；没装存档点 / 写失败 / 单条超 100 万字符 → 省略提示退回改造前逐字（含旧分页话术）</td>
+<td>短结果也堆盘；老 harness 断言整体变红</td>
+</tr>
+<tr>
+<td><strong>上限与清理</strong></td>
+<td>只保留 24 小时内、最多 40 份、总字节 ≤ 8MiB；每次写入后从最旧删起；只认自己命名的 <code>out-&lt;13 位时间戳&gt;-&lt;序号&gt;.txt</code>，外来文件不删；同一毫秒靠序号递增不覆盖</td>
+<td>存档写爆盘；误删用户文件；连写两次互相覆盖</td>
+</tr>
+<tr>
+<td><strong>边界</strong></td>
+<td>目录以 <code>.</code> 开头：<code>WorkspaceStore.listTree</code> 跳过隐藏项，工作区文件树与 <code>CheckpointStore</code> 快照都看不见；不新增工具（工具面 66）、不改 <code>ChatViewModel</code>（2785 行）/ <code>RealAgentLoop</code>（1389 行）</td>
+<td>检查点把存档一起打包；模型要新工具才能读</td>
+</tr>
+<tr>
+<td><strong>接线</strong></td>
+<td>两处真实结果截断（<code>ToolRegistry.execute</code>、<code>RegistryToolExecutor</code>）不改签名、走默认参数自动落盘；<code>read_file</code> 沙箱按工作区相对路径直接能读 <code>.tool-output/…</code></td>
+<td>「代码在、主循环没接」</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：不做 SQLite FTS5 索引 / 代码模式沙箱；不把全文塞回上下文（要看细节由模型自己再花一次 <code>read_file</code>）；本地存档保留工具原始输出以便读回逐字节一致，发往模型仍走统一打码链路；存档不进备份。</p>
+<p>写点：<code>core/ToolOutputSpool.kt</code>（新）；<code>core/ToolLimits.kt</code>（<code>truncateToolResult</code> 增 <code>spool</code> 参数与提示文案）；<code>tools/ToolAssembler.kt</code>（装配时安装）；六个既有 harness 编译闭包补 <code>ToolOutputSpool.kt</code>；不新增工具 / 服务，新登记 <code>ToolResultSpill</code> 一个存档点（AppGraph 55 → 56）。</p>
+<p>判据：11 条 <code>ToolOutputSpoolTest</code> + harness <code>run-tool-spool-verification.sh</code> 10 条（7 行为 + 3 读源码钉接线）+ 变异组 <code>toolspool</code> TB1–TB14 全捕获；单测 1898 → 1909（154 → 155 文件）、harness 基线 237 → 238、文本断言 2024 未增、工具面 66 未变。</p>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
 <p>这一节是回答一个具体问题：<strong>"是不是有些东西真机验完了，但没传上去？"</strong></p>
 <p>答案要先说清：<strong>没有。我没有真机，沙箱里也没有。</strong></p>

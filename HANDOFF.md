@@ -2491,6 +2491,23 @@ OFF 早退 + 帧循环 + Canvas 四边两层）；`AppScaffold.kt` 读五态算 
 
 GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只读 README / 官方文档，未 clone。值得排期三条：① **工具输出「截断即丢」**——借 context-mode 的思路把完整文本落盘、省略提示换成文件路径，模型用现成 `read_file` 取（不新增工具、不动工具面 66）；② **技能「用中修正」+ 置信度排序 + App 维度**（§11.17.5 余下）——命中技能且办成但实际步骤不同 → 起草修订版，进同一个人收下闸门；③ **Droidance 的「自连无线调试 → Sidecar → 虚拟屏 → 纯截图」**给 §11.17.6(4) 背景屏一条公开路线（需真机、ROM 差异大，单独立项 spike）。生态口子：agentskills.io 的 `SKILL.md` 可做提示型技能导入 / 导出；LiteRT-LM 0.21 / Gemma 4 / Qwen 4 已公开但接它要破零依赖（先只更新 GGUF 推荐表）；Hindsight 提醒记忆导出前打码（`MemoryExport` 现无 `PiiMask`）。不学：A2UI / MCP Apps（安全关键卡片必须宿主原生画）、Agent Hive 编队、OpenClaw 网关、SQLite FTS5。校正：dsh-Go 星数 33,258 → 69,065；OpenClaw 主形态是 Gateway + 渠道 + 伴生 App，不是 ADB 遥控手机。数字未变：单测 1898 / harness 基线 237 / 工具面 66 / 文本断言 2024。
 
+**2026-12-22 第七十三轮**：把调研报告 [`docs/research/13-public-scan-2026-12-22.md`](docs/research/13-public-scan-2026-12-22.md) 里「对我们有用」的六条写进总表新增的 **§11.21.12**（想法池页），并先做第 1 条：**工具结果「截断即丢」→ 全文落工作区隐藏目录、按需用 read_file 取回**。
+
+前情：`truncateToolResult` 超 24k 保头保尾、中间省略，旧提示叫模型「改用分页参数（如 read_file 的 offset/limit）」——但 `shell_run` / 网页抓取 / 搜索结果没有分页参数，截掉的中段永久丢失。
+
+| 环节 | 做成什么 | 写歪了会怎样 |
+|---|---|---|
+| 新存档 | `core/ToolOutputSpool.kt`（纯 JDK 零 Android）：原子写（tmp + flush + `fd.sync()` + rename）到 `<workspace>/.tool-output/out-<13位时间戳>-<序号>.txt`，返回相对工作区路径 | 断电半截文件；同毫秒连写互相覆盖 |
+| 上限 | 24 小时 / 40 份 / 总字节 8MiB；写入后从最旧删起；只删自己命名文件，外来文件不动；单条 >100 万字符、目录被占、写失败 → null，不抛不写爆 | 存档写爆盘、误删用户文件、异常炸主循环 |
+| 提示与读回 | `truncateToolResult` 增参 `spool = ToolResultSpill.current()`；超长先落盘再按「含路径的提示」算预算，头尾与 24k 上限仍守住；提示写明 `.tool-output/…` 路径并点名 `read_file` 的 `path` 与 `offset/limit`；没装存档点 / 落盘失败 → 旧提示逐字不变 | 给路径但结果超上限；不是原文；老 harness 全红 |
+| 接线与边界 | `ToolAssembler.assemble` 按 `deps.workspace` 安装 `ToolResultSpill`；两处真实截断（`ToolRegistry.execute`、`RegistryToolExecutor`）不改签名自动落盘；隐藏目录被 `listTree` 跳过 → 文件树与检查点看不见、不进备份；不新增工具 / 服务，新登记 `ToolResultSpill`（AppGraph 55 → 56）、`ChatViewModel` 仍 2785 行、`RealAgentLoop` 仍 1389 行；旧六份 harness 编译闭包补 `ToolOutputSpool.kt` | 「代码在、主循环没接」；检查点把存档打包；模型要新工具才能读 |
+
+边界：不做 SQLite FTS5 / Code Mode；不把全文塞回上下文（模型要看细节自己再花一次 `read_file`）；本地存档是工具原始输出（读回逐字节一致），发往模型仍走统一打码链路。
+
+判据：11 条 `ToolOutputSpoolTest` + harness `run-tool-spool-verification.sh` 10 条（7 行为 + 3 读源码钉接线）+ 变异组 `toolspool` TB1–TB14 全捕获；单测 1898 → 1909（154 → 155 文件）、harness 基线 237 → 238、文本断言 2024 未增、工具面 66 未变。
+
+§11.21.12 余下待做（按建议顺序）：技能用中修正 + 置信度排序 + App 维度（§11.17.5）、Agent Skills `SKILL.md` 导入导出（只导提示型）、记忆导出 / 写入前打码、GGUF 推荐表更新、背景屏 spike（需真机）。
+
 ## 1. 上手三条命令
 
 ```bash

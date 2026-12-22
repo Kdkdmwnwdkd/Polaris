@@ -946,4 +946,9 @@
 #   十一处 saveLocked·每次变动写盘·reset 只断开不删文件·KDoc 含 AppGraph / ChatViewModel 构造期 attach 到
 #   filesDir/skill-drafts.json 且行数 2785 / 草稿页说清落盘·重启仍在·不进备份·总量 80 且不持 ViewModel /
 #   AppGraph 仍登记两件且 Store 是无状态 class 不进单例）。
-237
+# 2026-12-22：237 → 238（新增 run-tool-spool-verification.sh，调研带回第 1 条：工具结果截断即丢 → 全文落工作区隐藏目录）。
+#   10 条：7 条行为（超长落盘且提示带相对路径 / read_file / offset，按路径读回逐字节一致 / 恰好上限与未装存档点
+#   不落盘且回旧文案 / 同毫秒序号递增不覆盖 / 24 小时·40 份·总字节三道上限 / 超大单条或目录被占不写爆盘不崩 /
+#   只删自己命名文件 / 进程级存档点 installForWorkspace 生效·reset 断开）+ 3 条读源码钉接线
+#   （ToolAssembler 装配时按 deps.workspace 安装 / 两处截断走默认参数 / 零 Android·fsync 后 rename·隐藏目录不进检查点）。
+238
