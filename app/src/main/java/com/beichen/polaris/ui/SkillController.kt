@@ -8,6 +8,7 @@ import com.beichen.polaris.skill.ImportedSkillRepository
 import com.beichen.polaris.skill.SkillDeclarations
 import com.beichen.polaris.skill.SkillLoader
 import com.beichen.polaris.skill.SkillManifest
+import com.beichen.polaris.skill.SkillMarkdown
 import com.beichen.polaris.skill.SkillPackage
 import com.beichen.polaris.skill.checkCapabilityGate
 import com.beichen.polaris.skill.policyFor
@@ -134,14 +135,49 @@ internal class SkillController(
 
     // —— L7 技能导入 / 卸载 / 授权 ——
 
-    /** 从 URL 下载 zip 并导入；网络 IO 放 Dispatchers.IO（在 [fetchPackage] 内）。 */
+    /** 一次导入的结果：技能 id + 是否来自外部 SKILL.md + 描述是否被截断（决定回执文案）。 */
+    private data class Installed(
+        val id: String,
+        val fromSkillDoc: Boolean,
+        val descriptionTruncated: Boolean = false
+    )
+
+    /**
+     * 统一导入分发：zip 先按老技能包（`skill.json`）装；zip 里没有 `skill.json` 但有 `SKILL.md`
+     * （Agent Skills 标准目录包）或输入本身是 `SKILL.md` 文本 → 走只取提示词的导入。
+     *
+     * 为什么不是新开一个入口：URL / 本机文件 / 程序化字节三条路都会拿到「zip 或 md」，
+     * 分叉写三遍就会漂移成「URL 能导 SKILL.md、文件选择不能」。分发只写这一处。
+     */
+    private fun installAny(bytes: ByteArray): Result<Installed> = runCatching {
+        if (SkillMarkdown.looksLikeZip(bytes)) {
+            val legacy = importRepo.installZip(bytes)
+            if (legacy.isSuccess) return@runCatching Installed(legacy.getOrThrow(), fromSkillDoc = false)
+            // 不是 skill.json 包：zip 里带 SKILL.md 时按标准技能文档导入；否则保留原失败原因
+            if (SkillMarkdown.extractDocument(bytes) == null) legacy.getOrThrow()
+            val r = importRepo.installSkillMarkdown(bytes).getOrThrow()
+            Installed(r.id, fromSkillDoc = true, descriptionTruncated = r.descriptionTruncated)
+        } else {
+            val r = importRepo.installSkillMarkdown(bytes).getOrThrow()
+            Installed(r.id, fromSkillDoc = true, descriptionTruncated = r.descriptionTruncated)
+        }
+    }
+
+    /** 导入成功回执；来自 SKILL.md 时写明「提示词型，不含脚本、不联网」。 */
+    private fun successStatus(installed: Installed): String {
+        if (!installed.fromSkillDoc) return "✅ 已导入：${installed.id}"
+        val tail = if (installed.descriptionTruncated) "（description 超 1024 字已截断）" else ""
+        return "✅ 已导入 SKILL.md（提示词型，不含脚本、不联网）：${installed.id}$tail"
+    }
+
+    /** 从 URL 下载 zip 或 SKILL.md 并导入；网络 IO 放 Dispatchers.IO（在 [fetchPackage] 内）。 */
     fun importFromUrl(url: String) {
         scope.launch {
             val result = runCatching {
                 // 审计 F10：原先 `URL(url).openStream().readBytes()` 无上限（OOM 抓不住、直接崩进程）、
                 // 无超时、且绕开统一 HTTP 客户端。改走市场那条：协议白名单 + 8MB + 20s/60s。
                 val bytes = fetchPackage(url).getOrThrow()
-                importRepo.installZip(bytes).getOrThrow()
+                installAny(bytes).getOrThrow()
             }.onFailure { if (it is CancellationException) throw it }
             // onFailure 里重抛取消：`withContext` 是挂起点，ViewModel 销毁/用户离开时抛的是
             // CancellationException。旧写法把它吞进 result.isFailure，于是「取消」被写成
@@ -151,7 +187,7 @@ internal class SkillController(
                 return@launch
             }
             reload()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
+            _importStatus.value = successStatus(result.getOrThrow())
         }
     }
 
@@ -170,23 +206,23 @@ internal class SkillController(
         }
     }
 
-    /** 从本机选择的 zip 文件字节导入。 */
+    /** 从本机选择的 zip / SKILL.md 字节导入。 */
     fun importFromFile(bytes: ByteArray) {
         scope.launch {
             val result = runCatching {
-                importRepo.installZip(bytes).getOrThrow()
+                installAny(bytes).getOrThrow()
             }
             if (result.isFailure) {
                 _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
                 return@launch
             }
             reload()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
+            _importStatus.value = successStatus(result.getOrThrow())
         }
     }
 
     /**
-     * 从 SAF 选择的 Uri 导入 zip：文件读取放 Dispatchers.IO，绝不在主线程读字节。
+     * 从 SAF 选择的 Uri 导入 zip 或 SKILL.md：文件读取放 Dispatchers.IO，绝不在主线程读字节。
      * @param uri 来自 ActivityResultContracts.GetContent() 的内容 Uri。
      */
     fun importFromUri(uri: Uri) {
@@ -196,15 +232,35 @@ internal class SkillController(
                 val stream = app.contentResolver.openInputStream(uri)
                     ?: throw IllegalArgumentException("无法读取所选文件")
                 val bytes = withContext(Dispatchers.IO) { stream.use { SkillPackage.readCapped(it, "所选文件") } }
-                importRepo.installZip(bytes).getOrThrow()
+                installAny(bytes).getOrThrow()
             }.onFailure { if (it is CancellationException) throw it }
             if (result.isFailure) {
                 _importStatus.value = "⚠️ 导入失败：${result.exceptionOrNull()?.message ?: "未知错误"}"
                 return@launch
             }
             reload()
-            _importStatus.value = "✅ 已导入：${result.getOrThrow()}"
+            _importStatus.value = successStatus(result.getOrThrow())
         }
+    }
+
+    /**
+     * §11.21.12 第 3 条：把提示词型技能导出为 Agent Skills 标准的 `SKILL.md` 文本。
+     *
+     * 只导提示型：`entry` 非空（脚本型）返回 null；正文取自当前装载的同一份快照（导入来源读
+     * filesDir，内置读 assets），与 `use_skill` 看到的正文同源；空正文也返回 null。
+     * 不写盘、不改技能、不发网络——分享面板由界面层接手。
+     */
+    fun exportMarkdown(id: String): String? {
+        val sk = skills.firstOrNull { it.id == id } ?: return null
+        if (!sk.entry.isNullOrBlank()) return null
+        val prompt = if (id in imported) SkillLoader.readImportedBody(app, sk) else SkillLoader.readSkillBody(app, sk)
+        return SkillMarkdown.export(
+            name = sk.name,
+            description = sk.description.orEmpty(),
+            prompt = prompt,
+            entry = sk.entry,
+            id = sk.id
+        )
     }
 
     /** 卸载指定技能（仅导入来源）；失败时给出明确提示，不谎报成功。 */

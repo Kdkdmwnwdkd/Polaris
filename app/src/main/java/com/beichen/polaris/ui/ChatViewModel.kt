@@ -412,9 +412,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
      * 8MB 上限 + 超时），而市场装完插件又要回调技能刷新——两边直接互持就成环。
      * 两个回调把环断开，且「谁依赖谁」在签名上一眼可见。
      *
-     * lambda 在**调用时**才求值，那时 `market` 早已初始化（它声明在本字段之后），
-     * 没有初始化顺序问题；这一点与 11-09 那次 NPE（facade 早于字段就绪）的区别是
-     * 这里没有协程在构造期间抢跑。
+     * lambda 在**调用时**才求值，那时 `market` 早已初始化（它声明在本字段之后），没有初始化顺序问题；这一点与 11-09 那次 NPE（facade 早于字段就绪）的区别是这里没有协程在构造期间抢跑。
      */
     private val skillsCtl = SkillController(
         app = app,
@@ -2546,8 +2544,10 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
 
     override fun uninstallSkill(id: String) = skillsCtl.uninstall(id)
 
-    override fun setScriptAuthorization(id: String, allow: Boolean) =
-        skillsCtl.setScriptAuthorization(id, allow)
+    override fun setScriptAuthorization(id: String, allow: Boolean) = skillsCtl.setScriptAuthorization(id, allow)
+
+    /** §11.21.12 第 3 条：导出提示词型技能为 SKILL.md（脚本型 / 无正文返回 null）。 */
+    override fun exportSkillMarkdown(id: String): String? = skillsCtl.exportMarkdown(id)
 
     /** W-28：绑定/解绑当前会话的项目目录（空串 = 解绑）；迁移规则见 [ConversationEditor.bindWorkspace]。 */
     fun setConversationWorkspace(convId: String, dir: String) {

@@ -2525,6 +2525,23 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 判据：+13 条单测（`SkillPromptTest` 7 + `SkillDraftBoxTest` 4 + `SkillDraftStoreTest` 2）→ 单测 1909 → 1922（155 文件）；harness `run-skill-draft` 13 条、`run-skill-prompt` 11 条、`run-skill-store` 10 条（断言更新）；变异组 `skilldraft` SD38–SD45、`skillprompt` SP15–SP25、`skillstore` SK25–SK29 全捕获；harness 基线 238 未变、文本断言 2024 未增、工具面 66 未变。
 
+**2026-12-22 第七十五轮**：§11.21.12 调研第 3 条落地——Agent Skills 标准 `SKILL.md` 导入 / 导出（只导提示型）。
+
+技能生态里现成的 Agent Skills 文档（frontmatter 必填 `name` / `description` + Markdown 正文，可能带 `scripts/`、`references/`、`assets/`、`allowed-tools`）现在能直接进技能中心；反过来，提示词型技能能导出成标准 `SKILL.md` 带走。转换层 `core/skill/SkillMarkdown.kt`（纯函数、零 Android、不引 YAML 库）负责解析与生成，**脚本一律不导**。
+
+| 环节 | 做成什么 | 写歪了会怎样 |
+|---|---|---|
+| **解析** | YAML frontmatter 子集：`name` 必须合规（1–64 位小写字母数字连字符，不以 `-` 起止、不连续）否则拒收；`description` 必填、超 1024 截断并标 `descriptionTruncated`；只认 `name` / `description`，`license` / `metadata` / `allowed-tools` 整块跳过；支持单双引号转义、`''`、` #` 注释、竖线 / 大于号块标量、跨行引号；BOM / CRLF / 中文 / 冒号都容忍 | 非法 id 装进来；超长描述撑爆卡片；`allowed-tools` 变成工具授权；外部 YAML 形态把解析撑坏 |
+| **打包与安全默认** | `toZipBytes` 只生成 `skill.json`（id=name=标准 name、`entry` 缺省、`tools=[]`、`net_hosts=[]`、trust=imported）与 `prompt.md`（description + 正文）；`extractDocument` 对 zip 只读 `SKILL.md`（根或任意 `<dir>/SKILL.md`），`scripts/` / `references/` / `assets/` 一律不读；再交给既有 `installZip` 落盘 → trust 强制 imported、重新导入撤销授权 | 外部脚本落盘 / 执行；zip 夹带其它文件；绕过降权 |
+| **导入入口** | `ImportedSkillRepository.installSkillMarkdown(bytes)` 走 `extract → parse → toZip → installZip`；`SkillController.installAny` 三入口统一分发（URL / SAF / 字节）：zip 先按旧 `skill.json` 包、失败且含 `SKILL.md` 才按文档，非 zip 当文本；成功文案写明「已导入 SKILL.md（提示词型，不含脚本、不联网）」，description 被截断加一句提示；文件选择放宽 `*/*` | 三条入口各导一半；标准文档被当旧包报错；用户不知道这个来源没有脚本 |
+| **导出** | 只在提示词型卡片出现「导出 SKILL.md」；`SkillController.exportMarkdown` 读同源正文（导入读 filesDir / 内置读 assets），`SkillMarkdown.export` 挡 `entry` 非空与空正文；`name` 不合规时 `slugOf` 生成（中文名退回 id、非字母数字折连字符、截 64 去尾连字符）；description 转义双引号、空时取正文首行；经 `shareMarkdownFile` 分享为 `SKILL.md` | 脚本型被导出成纯文档（丢脚本）；中文名 / 引号 / 冒号 / 换行把 YAML 写坏；导出重复描述 |
+
+边界：不导入外部 `scripts/`、不执行远程代码；不带 `allowed-tools` / `net_hosts` 进本机；不支持 YAML 锚点 / 别名 / 流式集合（未知键忽略）；只接受单 `SKILL.md` 或含它的 zip（不扫目录树）；导出是提示词正文，不是脚本包。不新增工具 / 服务 / object（AppGraph 56），`RealAgentLoop` 仍 1389 行，`ChatViewModel` 仍 2785 行。
+
+写点：`core/skill/SkillMarkdown.kt`（新）；`core/skill/SkillImportRepository.kt`（`installSkillMarkdown` + `MarkdownInstall`）；`ui/SkillController.kt`（`installAny` / `successStatus` / `exportMarkdown`，三入口改走分发）；`ui/contract/ContentContracts.kt`（`exportSkillMarkdown`）；`ui/ChatViewModel.kt`（转发一行，合并注释抵消、仍 2785 行）；`ui/SkillsScreen.kt`（导入说明、`*/*`、导出按钮）；新 harness `run-skill-markdown-verification.sh`。
+
+判据：15 条 `SkillMarkdownTest` + harness `run-skill-markdown-verification.sh` 13 条（8 行为 + 5 读源码钉接线）+ 变异组 `skillmarkdown` SM1–SM28 全捕获；单测 1922 → 1937（155 → 156 文件）、harness 基线 238 → 239、文本断言 2024 未增、工具面 66 未变。真机验证：从本机选一个外部 `SKILL.md` → 技能中心出现该技能、徽章「导入」、只提示词；选含 `scripts/` 的 zip → 只出现提示词技能、脚本目录未落盘；提示词型卡片点「导出 SKILL.md」→ 系统分享出 `SKILL.md`、内容以 `--- name:` 开头；脚本型卡片无导出按钮。
+
 ## 1. 上手三条命令
 
 ```bash

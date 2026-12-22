@@ -951,4 +951,13 @@
 #   不落盘且回旧文案 / 同毫秒序号递增不覆盖 / 24 小时·40 份·总字节三道上限 / 超大单条或目录被占不写爆盘不崩 /
 #   只删自己命名文件 / 进程级存档点 installForWorkspace 生效·reset 断开）+ 3 条读源码钉接线
 #   （ToolAssembler 装配时按 deps.workspace 安装 / 两处截断走默认参数 / 零 Android·fsync 后 rename·隐藏目录不进检查点）。
-238
+# 2026-12-22：238 → 239（新增 run-skill-markdown-verification.sh，§11.21.12 第 3 条：Agent Skills SKILL.md 导入 / 导出，只导提示型）。
+#   13 条：8 条行为（标准文档解析含 BOM·CRLF·中文·冒号 / 非法 name 拒收 / description 超 1024 截断并标 /
+#   YAML 子集引号·单引号双写·注释·块标量·未知键整块忽略 / 只导提示型·slug 合规·空描述补首行 /
+#   导出往返一致且描述不重复进正文 / zip 只取 SKILL.md 忽略 scripts 与 references / toZipBytes 只含
+#   skill.json 与 prompt.md 无 entry·tools 空·无 net_hosts·trust=imported）+ 5 条读源码钉接线
+#   （installSkillMarkdown 走 extract→parse→toZip→installZip 且体积闸仍在 / SkillController 三入口统一
+#   installAny 与「不含脚本、不联网」文案、导出挡脚本型 / 契约声明 + VM 转发且行数 ≤2785 /
+#   SkillsScreen 对话框说明·*/* 文件选择·仅提示型显示导出并走 shareMarkdownFile / SkillMarkdown 零 Android
+#   无状态不入 AppGraph 且 AppGraph 仍 56）。
+239

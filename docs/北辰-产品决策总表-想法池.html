@@ -3575,7 +3575,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <td>3</td>
 <td>Agent Skills 开放标准（agentskills.io 的 <code>SKILL.md</code>）</td>
 <td>技能包增加 <code>SKILL.md</code> 导入 / 导出（只导提示型，脚本一律不导）</td>
-<td>待做</td>
+<td><strong>已做（2026-12-22）</strong>，见下</td>
 </tr>
 <tr>
 <td>4</td>
@@ -3635,6 +3635,42 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <p>判据：11 条 <code>ToolOutputSpoolTest</code> + harness <code>run-tool-spool-verification.sh</code> 10 条（7 行为 + 3 读源码钉接线）+ 变异组 <code>toolspool</code> TB1–TB14 全捕获；单测 1898 → 1909（154 → 155 文件）、harness 基线 237 → 238、文本断言 2024 未增、工具面 66 未变。</p>
 <p><strong>已做（2026-12-22）：调研第 2 条落地——技能「用中修正」+ 置信度排序 + App 维度（§11.17.5 第五格）。</strong></p>
 <p>命中技能且办成、但这次实际走的抽象步骤与技能存的步骤不同 → 自动起草一张「修订版」待收下（同标题 / 同目标 / 同 App、<code>revisionOf</code> 指原技能）；<strong>收下才换</strong>：原技能只换步骤，<code>id</code> / 使用记录 / 状态全保留；同一原技能的待收下修订版只一张（步骤再变原地更新），不要或过期原技能不动。<code>SkillPrompt.confidence</code> 按最近三次成功率排（无记录 0.5 中性，不设阈值），<code>active</code> 依次按置信度 → 常用 → 同 App → 时间；<code>SkillDraft.cleanPkg</code> 校包名，草稿增 <code>appPkg</code> / <code>revisionOf</code>（落盘 VERSION 2 兼容读 v1），提示在当前前台已知时只留同 App 或通用的做法，未知照旧全量；<code>ChatViewModel</code> 两处 <code>noteGoal</code> 与 <code>memoryProvider</code> 传前台包名（仍 2785 行）。不改 5 条 / 800 字符上限、不新增工具 / object（AppGraph 56）；仍无模型润色 / 对话内卡片。详见 §11.17.5 第五格与判据。</p>
+<p><strong>已做（2026-12-22）：调研第 3 条落地——Agent Skills 标准 <code>SKILL.md</code> 导入 / 导出（只导提示型）。</strong></p>
+<p>技能生态里现成的 Agent Skills 文档（frontmatter 必填 <code>name</code> / <code>description</code> + Markdown 正文，可能带 <code>scripts/</code>、<code>references/</code>、<code>assets/</code>、<code>allowed-tools</code>）现在能直接进技能中心；反过来，提示词型技能能导出成标准 <code>SKILL.md</code> 带走。转换层 <code>core/skill/SkillMarkdown.kt</code>（纯函数、零 Android、不引 YAML 库）负责解析与生成，<strong>脚本一律不导</strong>。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做成什么</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>解析</strong></td>
+<td>YAML frontmatter 子集：<code>name</code> 必须合规（1–64 位小写字母数字连字符，不以 <code>-</code> 起止、不连续）否则拒收；<code>description</code> 必填、超 1024 截断并标 <code>descriptionTruncated</code>；只认 <code>name</code> / <code>description</code>，<code>license</code> / <code>metadata</code> / <code>allowed-tools</code> 整块跳过；支持单双引号转义、<code>''</code>、<code>#</code> 注释、竖线 / 大于号块标量、跨行引号；BOM / CRLF / 中文 / 冒号都容忍</td>
+<td>非法 id 装进来；超长描述撑爆卡片；<code>allowed-tools</code> 变成工具授权；外部 YAML 形态把解析撑坏</td>
+</tr>
+<tr>
+<td><strong>打包与安全默认</strong></td>
+<td><code>toZipBytes</code> 只生成 <code>skill.json</code>（id=name=标准 name、<code>entry</code> 缺省、<code>tools=[]</code>、<code>net_hosts=[]</code>、trust=imported）与 <code>prompt.md</code>（description + 正文）；<code>extractDocument</code> 对 zip 只读 <code>SKILL.md</code>（根或任意 <code>&lt;dir&gt;/SKILL.md</code>），<code>scripts/</code> / <code>references/</code> / <code>assets/</code> 一律不读；再交给既有 <code>installZip</code> 落盘 → trust 强制 imported、重新导入撤销授权</td>
+<td>外部脚本落盘 / 执行；zip 夹带其它文件；绕过降权</td>
+</tr>
+<tr>
+<td><strong>导入入口</strong></td>
+<td><code>ImportedSkillRepository.installSkillMarkdown(bytes)</code> 走 <code>extract → parse → toZip → installZip</code>；<code>SkillController.installAny</code> 三入口统一分发（URL / SAF / 字节）：zip 先按旧 <code>skill.json</code> 包、失败且含 <code>SKILL.md</code> 才按文档，非 zip 当文本；成功文案写明「已导入 SKILL.md（提示词型，不含脚本、不联网）」，description 被截断加一句提示；文件选择放宽 <code>*/*</code></td>
+<td>三条入口各导一半；标准文档被当旧包报错；用户不知道这个来源没有脚本</td>
+</tr>
+<tr>
+<td><strong>导出</strong></td>
+<td>只在提示词型卡片出现「导出 SKILL.md」；<code>SkillController.exportMarkdown</code> 读同源正文（导入读 filesDir / 内置读 assets），<code>SkillMarkdown.export</code> 挡 <code>entry</code> 非空与空正文；<code>name</code> 不合规时 <code>slugOf</code> 生成（中文名退回 id、非字母数字折连字符、截 64 去尾连字符）；description 转义双引号、空时取正文首行；经 <code>shareMarkdownFile</code> 分享为 <code>SKILL.md</code></td>
+<td>脚本型被导出成纯文档（丢脚本）；中文名 / 引号 / 冒号 / 换行把 YAML 写坏；导出重复描述</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：不导入外部 <code>scripts/</code>、不执行远程代码；不带 <code>allowed-tools</code> / <code>net_hosts</code> 进本机；不支持 YAML 锚点 / 别名 / 流式集合（未知键忽略）；只接受单 <code>SKILL.md</code> 或含它的 zip（不扫目录树）；导出是提示词正文，不是脚本包。不新增工具 / 服务 / object（AppGraph 56），<code>RealAgentLoop</code> 仍 1389 行，<code>ChatViewModel</code> 仍 2785 行。</p>
+<p>写点：<code>core/skill/SkillMarkdown.kt</code>（新）；<code>core/skill/SkillImportRepository.kt</code>（<code>installSkillMarkdown</code> + <code>MarkdownInstall</code>）；<code>ui/SkillController.kt</code>（<code>installAny</code> / <code>successStatus</code> / <code>exportMarkdown</code>，三入口改走分发）；<code>ui/contract/ContentContracts.kt</code>（<code>exportSkillMarkdown</code>）；<code>ui/ChatViewModel.kt</code>（转发一行，合并注释抵消、仍 2785 行）；<code>ui/SkillsScreen.kt</code>（导入说明、<code>*/*</code>、导出按钮）；新 harness <code>run-skill-markdown-verification.sh</code>。</p>
+<p>判据：15 条 <code>SkillMarkdownTest</code> + harness <code>run-skill-markdown-verification.sh</code> 13 条（8 行为 + 5 读源码钉接线）+ 变异组 <code>skillmarkdown</code> SM1–SM28 全捕获；单测 1922 → 1937（155 → 156 文件）、harness 基线 238 → 239、文本断言 2024 未增、工具面 66 未变。真机验证：从本机选一个外部 <code>SKILL.md</code> → 技能中心出现该技能、徽章「导入」、只提示词；选含 <code>scripts/</code> 的 zip → 只出现提示词技能、脚本目录未落盘；提示词型卡片点「导出 SKILL.md」→ 系统分享出 <code>SKILL.md</code>、内容以 <code>--- name:</code> 开头；脚本型卡片无导出按钮。</p>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
 <p>这一节是回答一个具体问题：<strong>"是不是有些东西真机验完了，但没传上去？"</strong></p>
 <p>答案要先说清：<strong>没有。我没有真机，沙箱里也没有。</strong></p>

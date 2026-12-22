@@ -119,6 +119,12 @@ interface SkillLibraryContract {
     fun importFromUri(uri: Uri)
     fun setScriptAuthorization(id: String, allow: Boolean)
     fun uninstallSkill(id: String)
+
+    /**
+     * §11.21.12 第 3 条：把提示词型技能导出成 Agent Skills 标准的 `SKILL.md` 文本。
+     * 脚本型 / 找不到 / 没有正文返回 null（界面据此提示）。
+     */
+    fun exportSkillMarkdown(id: String): String?
 }
 
 /** 技能市场（远程源）。 */

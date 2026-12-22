@@ -1,5 +1,6 @@
 package com.beichen.polaris.ui
 
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +74,7 @@ fun SkillsScreen(
 ) {
     val skillInfos by vm.skillInfos.collectAsStateWithLifecycle()
     val importStatus by vm.importStatus.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     // 三个模态的目标态：非空即打开，置空即关闭（退场动画由 AkModalHost 承载）
     var importTarget by remember { mutableStateOf<Unit?>(null) }
@@ -150,7 +153,15 @@ fun SkillsScreen(
                             skill = skill,
                             onAuthorize = { authTarget = skill },
                             onRevoke = { vm.setScriptAuthorization(skill.id, false) },
-                            onUninstall = { uninstallTarget = skill }
+                            onUninstall = { uninstallTarget = skill },
+                            onExport = {
+                                val md = vm.exportSkillMarkdown(skill.id)
+                                if (md == null) {
+                                    Toast.makeText(context, "该技能没有可导出的提示正文", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    shareMarkdownFile(context, "SKILL", md, "导出 SKILL.md")
+                                }
+                            }
                         )
                     }
                 }
@@ -170,7 +181,7 @@ fun SkillsScreen(
                 importTarget = null
             },
             onPickFile = {
-                importLauncher.launch("application/zip")
+                importLauncher.launch("*/*")
                 importTarget = null
             },
             onImportDemo = {
@@ -230,7 +241,8 @@ private fun SkillCard(
     skill: SkillUiInfo,
     onAuthorize: () -> Unit,
     onRevoke: () -> Unit,
-    onUninstall: () -> Unit
+    onUninstall: () -> Unit,
+    onExport: () -> Unit
 ) {
     val ak = LocalAkColors
     AkGroupCard {
@@ -342,6 +354,20 @@ private fun SkillCard(
                     )
                 }
             }
+
+            // 提示词型：可导出为 Agent Skills 标准的 SKILL.md（脚本型一律不导）
+            if (!skill.isScript) {
+                AkDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "提示词型 · 可导出为 SKILL.md（不含脚本与联网声明）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AkTextButton(text = "导出 SKILL.md", onClick = onExport)
+                }
+            }
         }
     }
 }
@@ -436,15 +462,16 @@ private fun ImportSkillDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "支持从 URL 下载 zip、从本机选择 .zip 文件，或载入内置示例。" +
-                            "导入来源一律降权：默认禁止脚本执行。",
+                        text = "支持从 URL 下载 zip / SKILL.md、从本机选择 .zip 或 SKILL.md 文件，或载入内置示例。" +
+                            "导入来源一律降权：默认禁止脚本执行。来自外部技能文档（SKILL.md）的只取提示词，" +
+                            "不含脚本、不联网、不授权工具；包里的 scripts/ 与 allowed-tools 一律忽略。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     AkTextField(
                         value = url,
                         onValueChange = onUrlChange,
-                        label = "Zip 下载地址",
+                        label = "Zip / SKILL.md 下载地址",
                         placeholder = "https://…",
                         machine = true
                     )

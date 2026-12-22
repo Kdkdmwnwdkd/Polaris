@@ -138,6 +138,31 @@ class ImportedSkillRepository(private val context: Context) {
         return result
     }
 
+    /**
+     * §11.21.12 第 3 条：导入 Agent Skills 标准的 `SKILL.md`（单文件或 zip 里的 `SKILL.md`）。
+     *
+     * 只做提示词型：文本经 [SkillMarkdown.parse] 校验后，用 [SkillMarkdown.toZipBytes] 重新打成
+     * **只含 `skill.json` 与 `prompt.md`** 的包再交给 [installZip]。因此外部包里的 `scripts/`、
+     * `references/`、`assets/` 以及 frontmatter 的 `allowed-tools` 结构上就没有位置落盘/授权；
+     * 落盘后与原 zip 同一道闸（trust 强制 imported、重新导入撤销已有脚本授权）。
+     *
+     * @return 成功给技能 id 与「description 是否被截断」标记（界面据此提示）；失败给异常。
+     */
+    fun installSkillMarkdown(bytes: ByteArray): Result<MarkdownInstall> = runCatching {
+        SkillPackage.requireWithin(bytes.size.toLong(), "技能文档")
+        val docText = SkillMarkdown.extractDocument(bytes)
+            ?: throw IllegalArgumentException("zip 内未找到 SKILL.md")
+        val parsed = when (val p = SkillMarkdown.parse(docText)) {
+            is SkillMarkdown.Parsed.Ok -> p
+            is SkillMarkdown.Parsed.Bad -> throw IllegalArgumentException(p.reason)
+        }
+        val id = installZip(SkillMarkdown.toZipBytes(parsed.doc)).getOrThrow()
+        MarkdownInstall(id = id, descriptionTruncated = parsed.descriptionTruncated)
+    }
+
+    /** [installSkillMarkdown] 的结果：装入的技能 id + 描述是否超 1024 字被截断。 */
+    data class MarkdownInstall(val id: String, val descriptionTruncated: Boolean)
+
     /** 卸载指定技能：删除 filesDir/skills/imported/<id> 整目录，并撤销其授权。 */
     fun uninstall(id: String): Boolean {
         val dir = File(baseDir, id)
