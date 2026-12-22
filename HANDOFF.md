@@ -2487,6 +2487,10 @@ OFF 早退 + 帧循环 + Canvas 四边两层）；`AppScaffold.kt` 读五态算 
 
 判据：+5 条 `SkillDraftBoxTest`（合并判据与参数、记录重算、一次并完与过期扫描、四态删除、合并删除落盘）+ harness `run-skill-draft-verification.sh` 10 → 12 条（SD-11 / SD-12 + SD-09 钉页面合并 / 删除入口）+ 变异组 `skilldraft` SD27–SD37 全捕获；单测 1893 → 1898（152 文件）、harness 基线 237 未变、文本断言 2024 未增、工具面 66 未变。
 
+**2026-12-22 调研轮（代码零改动）**：2026-12 公开项目复查 → [`docs/research/13-public-scan-2026-12-22.md`](docs/research/13-public-scan-2026-12-22.md)。
+
+GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只读 README / 官方文档，未 clone。值得排期三条：① **工具输出「截断即丢」**——借 context-mode 的思路把完整文本落盘、省略提示换成文件路径，模型用现成 `read_file` 取（不新增工具、不动工具面 66）；② **技能「用中修正」+ 置信度排序 + App 维度**（§11.17.5 余下）——命中技能且办成但实际步骤不同 → 起草修订版，进同一个人收下闸门；③ **Droidance 的「自连无线调试 → Sidecar → 虚拟屏 → 纯截图」**给 §11.17.6(4) 背景屏一条公开路线（需真机、ROM 差异大，单独立项 spike）。生态口子：agentskills.io 的 `SKILL.md` 可做提示型技能导入 / 导出；LiteRT-LM 0.21 / Gemma 4 / Qwen 4 已公开但接它要破零依赖（先只更新 GGUF 推荐表）；Hindsight 提醒记忆导出前打码（`MemoryExport` 现无 `PiiMask`）。不学：A2UI / MCP Apps（安全关键卡片必须宿主原生画）、Agent Hive 编队、OpenClaw 网关、SQLite FTS5。校正：dsh-Go 星数 33,258 → 69,065；OpenClaw 主形态是 Gateway + 渠道 + 伴生 App，不是 ADB 遥控手机。数字未变：单测 1898 / harness 基线 237 / 工具面 66 / 文本断言 2024。
+
 ## 1. 上手三条命令
 
 ```bash

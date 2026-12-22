@@ -23,6 +23,19 @@
 | IRIDIS | WWRJ3321/IRIDIS | 95 | Apache-2.0 | 本地推理调度（按机型定线程/ctx、KV 复用），2026-11-05 参照谱系补入 |
 | DeepSeek Harness | deepseek-ai/deepseek-harness | 34k | MIT | **插件接缝与工具守卫链的教科书**：一切皆插件、五种事件分发、单调守卫。见 [`11-deepseek-harness-2026-11-13.md`](11-deepseek-harness-2026-11-13.md)。开发者预览，会破坏兼容 |
 
+### 2026-12 补记（详见 [`13-public-scan-2026-12-22.md`](13-public-scan-2026-12-22.md)）
+
+| 对象 | 仓库 | ★（12-22 实测） | 许可证 | 角色 |
+|---|---|---:|---|---|
+| context-mode | mksglu/context-mode | 43,714 | ELv2（source-available） | 工具输出留本地、按需取；**只借思路**：我们的 24k 截断后中间内容不可找回 |
+| hermes-agent | NousResearch/hermes-agent | 275,249 | MIT | 技能程序性记忆 + 用中自修 + 写入审批门 + 渐进披露；Hermes 兼容 agentskills.io |
+| Droidance | ybblab/Droidance | 285 | Apache-2.0 | **虚拟屏 + 自连无线调试 + 纯视觉**——§11.17.6(4) 背景屏的公开路线 |
+| OpenDroid | JMAN730/opendroid | 1,372 | NOASSERTION | 习惯 / 例行挖掘、4 层联系人消歧、LiteRT-LM 模型管理 |
+| Hindsight | hindsightai/hindsight | 75,721 | MIT | 记忆 observations / pages + 45 条 PII 防线；形态比我们重，只借「导出前打码」 |
+| ECC | affaan-m/ECC | 326,380 | MIT | instincts（置信度 0.7、最多注 6 条）+ `/evolve` 聚成技能 |
+| Agent Skills 标准 | agentskills.io | — | 开放规范 | `SKILL.md` + 三级渐进披露；可做提示型技能的导入 / 导出 |
+| LiteRT-LM | google-ai-edge/LiteRT-LM | 7,210 | Apache-2.0 | 0.21：NPU/GPU + 工具调用约束解码 + Gemma 4 / Qwen 4；接它要破零依赖，先记账 |
+
 ## 四层架构（自底向上，禁止反向依赖）
 
 ```
@@ -62,6 +75,7 @@
 | [10-agent-mechanisms-2026-11-13.md](10-agent-mechanisms-2026-11-13.md) | **机制库**：语音唤醒/麦克风仲裁、桌宠三条渲染路线与自动 Live2D 流水线、打断仲裁、主动说话判据、插件接缝、工具守卫、SAS 配对、约束解码、记忆做梦、虚拟屏幕。14 个开源项目，7 个读过源码 |
 | [11-deepseek-harness-2026-11-13.md](11-deepseek-harness-2026-11-13.md) | DeepSeek Harness（`dsh`）拆解：Cordis 五概念、五种事件分发、工具执行流水线、轮次生命周期、59 包切分粒度 |
 | [12-on-device-feasibility.md](12-on-device-feasibility.md) | **端上可行性**：按「断电脑可用」重新分类 16 个项目（端上自跑 / PC 侧控制 / 纯桌面）、B 类 star 最高的三个原因、端上六条硬约束、端上独有能力清单、功能可行性矩阵与六步路线 |
+| [13-public-scan-2026-12-22.md](13-public-scan-2026-12-22.md) | **2026-12 公开项目复查（代码零改动）**：context-mode 的工具输出存档（→ 我们的截断找回）、hermes-agent / ECC / OpenDroid 的技能「用中修正 + 置信度 + App 维度」、Droidance 的虚拟屏路线（§11.17.6(4)）、agentskills.io 技能标准、LiteRT-LM 0.21 / Gemma 4、Hindsight 记忆防线；含 A2UI / MCP Apps 等不学清单与旧记录校正 |
 
 ## 本目录与产品代码的关系
 
