@@ -205,6 +205,31 @@ fun main() {
         assertEquals("剩下的不受影响", listOf(d.id), SkillDraftBox.snapshot().map { it.id })
     }
 
+    check("SD-13 用中修正与 App 维度：同 App 办成但步骤不同 → 修订版待收下；收下才替换并保留记录") {
+        SkillDraftBox.reset()
+        SkillDraftCollector.reset()
+        val skill = (SkillDraftBox.offer("退单", "在京东退单", listOf("点击界面上的一个控件", "在输入框里填【{内容}】"), t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(skill.id, t0 + 1)
+        SkillDraftCollector.noteGoal("在京东退单", "com.jd.app")
+        SkillDraftCollector.onEvent(started("tr1"))
+        SkillDraftCollector.onEvent(ok("tr1", "ui_tap"))
+        SkillDraftCollector.onEvent(ok("tr1", "ui_input"))
+        SkillDraftCollector.onEvent(ok("tr1", "ui_input"))
+        SkillDraftCollector.onEvent(ended("tr1", "completed"))
+        val all = SkillDraftBox.snapshot()
+        assertEquals("多一张修订版", 2, all.size)
+        val rev = all.first { it.id != skill.id }
+        assertEquals("修订版待收下", SkillDraftBox.Status.PENDING, rev.status)
+        assertEquals("指向原技能", skill.id, rev.revisionOf)
+        assertEquals("归属原 App", "com.jd.app", rev.appPkg)
+        assertEquals("原技能办成转常用", SkillDraftBox.Status.COMMON, SkillDraftBox.find(skill.id)?.status)
+        assertTrue("收下修订版", SkillDraftBox.accept(rev.id, t0 + 2) is SkillDraftBox.Decide.Accepted)
+        val replaced = SkillDraftBox.snapshot().single()
+        assertEquals("原 id 不动", skill.id, replaced.id)
+        assertEquals("步骤已换", rev.steps, replaced.steps)
+        assertEquals("记录保留", listOf(true), replaced.uses)
+    }
+
     // ---------------------------------------------------------------- 读源码
     println("--- 读源码 ---")
 
@@ -231,17 +256,17 @@ fun main() {
         assertEquals("装配点只出现一次", 1, countOf(src, "SkillDraftCollector"))
     }
 
-    check("SD-08 入口：send 与 regenerate 都把目标原话递给采集器，且在起跑之前") {
+    check("SD-08 入口：send 与 regenerate 都把目标原话与前台包名递给采集器，且在起跑之前") {
         val vm = read("app/src/main/java/com/beichen/polaris/ui/ChatViewModel.kt")
         assertEquals("两处入口各递一次", 2, countOf(vm, "SkillDraftCollector.noteGoal("))
         val sendAt = vm.indexOf("override fun send()")
-        val sendNote = vm.indexOf("SkillDraftCollector.noteGoal(text)")
-        assertTrue("send 里有 noteGoal(text)", sendAt >= 0 && sendNote > sendAt)
+        val sendNote = vm.indexOf("SkillDraftCollector.noteGoal(text, PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName))")
+        assertTrue("send 里有 noteGoal(text, 前台包名)", sendAt >= 0 && sendNote > sendAt)
         val sendStart = vm.indexOf("generation.start(", sendAt)
         assertTrue("noteGoal 必须在起跑（generation.start）之前", sendStart > sendNote)
         val regenAt = vm.indexOf("override fun regenerate()")
-        val regenNote = vm.indexOf("SkillDraftCollector.noteGoal(userText)")
-        assertTrue("regenerate 里也有 noteGoal(userText)", regenAt >= 0 && regenNote > regenAt)
+        val regenNote = vm.indexOf("SkillDraftCollector.noteGoal(userText, PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName))")
+        assertTrue("regenerate 里也有 noteGoal(userText, 前台包名)", regenAt >= 0 && regenNote > regenAt)
     }
 
     check("SD-09 界面：路由、组装根分支、设置入口、页面动作（收下 / 不要 / 恢复 / 合并 / 删除）、不持 ViewModel") {
@@ -258,6 +283,7 @@ fun main() {
         assertTrue("页面能合并重复", "SkillDraftBox.mergeDuplicates(" in page)
         assertTrue("页面能删除", "SkillDraftBox.delete(" in page)
         assertTrue("进页面先扫过期", "SkillDraftBox.sweep(" in page)
+        assertTrue("页面说明修订版与 App 归属", "修订版" in page && "appPkg" in page)
         assertTrue("页面不持 ChatViewModel（R14 窄接口）", "ChatViewModel" !in page)
     }
 

@@ -39,6 +39,13 @@ import kotlinx.coroutines.flow.asStateFlow
  *    把两件不同的事并成一件，比留两张重复更坏。
  * 7. **删除是永久的**：任何状态都能删（待收下的「不要」只是它的入口之一；试用 / 常用 /
  *    已停用删了就不再回来、也不再进提示）；合并与删除都立即整表写盘。
+ * 8. **用中修正走同一道人工关**：命中技能、办成、但这次实际走的抽象步骤与技能步骤不同 →
+ *    起草一张「修订版」待收下（同标题 / 同目标，`revisionOf` 指向原技能）。**收下才换**：
+ *    收下修订版时只把原技能的 `steps` 换掉，原 id / 使用记录 / 状态 / 曾办成过全部保留——
+ *    置信度不该因为改了一步就清零；用户不要就保持原样。同一原技能的待收下修订版只有一张，
+ *    再次观察到不同步骤时原地更新步骤与过期时刻（不叠卡）。
+ * 9. **App 维度**：草稿记一个 `appPkg`（起草时前台包名，拿不到就是空串 = 通用）。标题去重
+ *    只在同一个 App 内判——同一句话在 A App 与 B App 是两套不同的做法，不能互相挤掉。
  *
  * 线程语义：执行器在回合收尾的协程里调用（采集器），界面在同一进程里读；所有读写同锁。
  */
@@ -71,6 +78,8 @@ object SkillDraftBox {
      * @param status 当前状态
      * @param uses 最近三次可评价使用（true 办成 / false 不灵），只留最近 3 条
      * @param everSucceeded 是否曾办成过（决定恢复时回到试用中还是常用）
+     * @param appPkg 起草时前台 App 的包名（空串 = 不知道 / 通用；见 [SkillDraft.cleanPkg]）
+     * @param revisionOf 待收下的修订版指向的原技能 id（0 = 不是修订版）
      */
     data class Draft(
         val id: Long,
@@ -81,7 +90,9 @@ object SkillDraftBox {
         val expiresAtMs: Long,
         val status: Status = Status.PENDING,
         val uses: List<Boolean> = emptyList(),
-        val everSucceeded: Boolean = false
+        val everSucceeded: Boolean = false,
+        val appPkg: String = "",
+        val revisionOf: Long = 0L
     ) {
         /** 最近窗口里失败了几次（用于卡片文案与退役判定同源）。 */
         val failures: Int get() = uses.count { !it }
@@ -98,7 +109,7 @@ object SkillDraftBox {
         /** 待收下已满 [SkillDraft.MAX_DRAFTS]，不收新的。 */
         data object Full : Offer
 
-        /** 标题空 / 步骤空：不成草稿。 */
+        /** 标题空 / 步骤空 / 修订没有差异或原技能不可用：不成草稿。 */
         data object Rejected : Offer
     }
 
@@ -213,12 +224,19 @@ object SkillDraftBox {
      * 这里**强制**再打一次码（标题、目标、每条步骤都过 [SkillDraft.scrub]）——不靠调用方
      * 自觉：「忘了打码」的表现是原文被存进草稿箱并出现在卡片上，不报错。
      */
-    fun offer(title: String, goal: String, steps: List<String>, nowMs: Long): Offer = synchronized(lock) {
+    fun offer(
+        title: String,
+        goal: String,
+        steps: List<String>,
+        nowMs: Long,
+        appPkg: String = ""
+    ): Offer = synchronized(lock) {
         val t = SkillDraft.scrub(title, SkillDraft.TITLE_MAX)
         val cleanSteps = steps.map { SkillDraft.scrub(it, SkillDraft.STEP_MAX) }.filter { it.isNotEmpty() }
+        val pkg = SkillDraft.cleanPkg(appPkg)
         if (t.isEmpty() || cleanSteps.isEmpty()) return Offer.Rejected
         if (sweepLocked(nowMs) > 0) saveLocked()
-        items.firstOrNull { it.status != Status.RETIRED && it.title == t }?.let {
+        items.firstOrNull { it.status != Status.RETIRED && it.title == t && it.appPkg == pkg }?.let {
             return Offer.Duplicate(it)
         }
         if (items.count { it.status == Status.PENDING } >= SkillDraft.MAX_DRAFTS) return Offer.Full
@@ -228,7 +246,71 @@ object SkillDraftBox {
             goal = SkillDraft.scrub(goal, SkillDraft.GOAL_MAX),
             steps = cleanSteps.take(SkillDraft.MAX_STEPS),
             createdAtMs = nowMs,
-            expiresAtMs = nowMs + SkillDraft.TTL_MS
+            expiresAtMs = nowMs + SkillDraft.TTL_MS,
+            appPkg = pkg
+        )
+        items.add(d)
+        val kept = capTotal(items)
+        if (kept.size != items.size) {
+            items.clear()
+            items.addAll(kept)
+        }
+        publish()
+        saveLocked()
+        Offer.Added(d)
+    }
+
+    /**
+     * 用中修正：为一张活跃技能（试用中 / 常用）起草「修订版」待收下（口径见类注释第 8 条）。
+     *
+     * 返回 [Offer.Rejected]：原技能不存在 / 不是活跃状态 / 新步骤为空 / 与当前步骤完全相同
+     * （没有差异就不打扰用户）。同一原技能已有待收下的修订版时：步骤一样返回
+     * [Offer.Duplicate]；步骤又变了则**原地更新**那张的步骤与过期时刻再返回 [Offer.Added]
+     * ——同一原技能只挂一张修订卡，不叠一摞。待收下满 20 张返回 [Offer.Full]。
+     */
+    fun offerRevision(
+        replacesId: Long,
+        steps: List<String>,
+        nowMs: Long,
+        appPkg: String = ""
+    ): Offer = synchronized(lock) {
+        val cleanSteps = steps.map { SkillDraft.scrub(it, SkillDraft.STEP_MAX) }
+            .filter { it.isNotEmpty() }
+            .take(SkillDraft.MAX_STEPS)
+        if (cleanSteps.isEmpty()) return Offer.Rejected
+        val old = items.firstOrNull { it.id == replacesId } ?: return Offer.Rejected
+        if (old.status != Status.TRIAL && old.status != Status.COMMON) return Offer.Rejected
+        if (cleanSteps == old.steps) return Offer.Rejected
+        if (sweepLocked(nowMs) > 0) saveLocked()
+        val existingIdx = items.indexOfFirst {
+            it.revisionOf == replacesId && it.status == Status.PENDING
+        }
+        if (existingIdx >= 0) {
+            val existing = items[existingIdx]
+            if (existing.steps == cleanSteps) return Offer.Duplicate(existing)
+            val updated = existing.copy(
+                title = old.title,
+                goal = old.goal,
+                steps = cleanSteps,
+                createdAtMs = nowMs,
+                expiresAtMs = nowMs + SkillDraft.TTL_MS,
+                appPkg = old.appPkg.ifEmpty { SkillDraft.cleanPkg(appPkg) }
+            )
+            items[existingIdx] = updated
+            publish()
+            saveLocked()
+            return Offer.Added(updated)
+        }
+        if (items.count { it.status == Status.PENDING } >= SkillDraft.MAX_DRAFTS) return Offer.Full
+        val d = Draft(
+            id = nextId++,
+            title = old.title,
+            goal = old.goal,
+            steps = cleanSteps,
+            createdAtMs = nowMs,
+            expiresAtMs = nowMs + SkillDraft.TTL_MS,
+            appPkg = old.appPkg.ifEmpty { SkillDraft.cleanPkg(appPkg) },
+            revisionOf = replacesId
         )
         items.add(d)
         val kept = capTotal(items)
@@ -252,6 +334,24 @@ object SkillDraftBox {
             publish()
             saveLocked()
             return Decide.Expired(d)
+        }
+        // 用中修正（类注释第 8 条）：收下修订版 = 把原技能的步骤换掉，原 id / 记录 / 状态留着；
+        // 原技能已经不在（被删 / 被并掉）时，修订版自己直接进试用中，不再挂着已不存在的指针。
+        if (d.revisionOf > 0L) {
+            val oldIdx = items.indexOfFirst { it.id == d.revisionOf && it.id != d.id }
+            if (oldIdx >= 0) {
+                val updated = items[oldIdx].copy(steps = d.steps)
+                items[oldIdx] = updated
+                items.removeAt(i)
+                publish()
+                saveLocked()
+                return Decide.Accepted(updated)
+            }
+            val promoted = d.copy(status = Status.TRIAL, revisionOf = 0L)
+            items[i] = promoted
+            publish()
+            saveLocked()
+            return Decide.Accepted(promoted)
         }
         val u = d.copy(status = Status.TRIAL)
         items[i] = u

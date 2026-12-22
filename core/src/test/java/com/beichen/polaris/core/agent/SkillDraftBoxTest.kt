@@ -370,6 +370,94 @@ class SkillDraftBoxTest {
         }
     }
 
+    // ———————————————————————————— 第五格：修订版 / App 维度 ————————————————————————————
+
+    @Test
+    fun `修订版：offerRevision 起草同标题同目标待收下，同步骤或非活跃或不存在都拒绝`() {
+        SkillDraftBox.reset()
+        val old = (SkillDraftBox.offer("退单", "在京东退单", listOf("点A", "点B"), t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        assertTrue("还没收下（待收下）不是活跃技能，不能修订", SkillDraftBox.offerRevision(old.id, listOf("点A", "点C"), t0 + 1) is SkillDraftBox.Offer.Rejected)
+        SkillDraftBox.accept(old.id, t0 + 2)
+        assertTrue("步骤完全相同：不打扰用户", SkillDraftBox.offerRevision(old.id, listOf("点A", "点B"), t0 + 3) is SkillDraftBox.Offer.Rejected)
+        assertTrue("步骤为空：拒绝", SkillDraftBox.offerRevision(old.id, listOf("  "), t0 + 3) is SkillDraftBox.Offer.Rejected)
+        assertTrue("原技能不存在：拒绝", SkillDraftBox.offerRevision(999L, listOf("点A", "点C"), t0 + 3) is SkillDraftBox.Offer.Rejected)
+
+        val rev = SkillDraftBox.offerRevision(old.id, listOf("点A", "点C"), t0 + 4, "com.taobao.app")
+        assertTrue("有差异能起草修订版", rev is SkillDraftBox.Offer.Added)
+        val draft = (rev as SkillDraftBox.Offer.Added).draft
+        assertEquals("待收下", SkillDraftBox.Status.PENDING, draft.status)
+        assertEquals("同标题", old.title, draft.title)
+        assertEquals("同目标", old.goal, draft.goal)
+        assertEquals("新步骤", listOf("点A", "点C"), draft.steps)
+        assertEquals("指向原技能", old.id, draft.revisionOf)
+        assertEquals("沿用原技能的 App（不要被当前 App 改归属）", "com.jd.app", draft.appPkg)
+        assertEquals("原技能没被动过", listOf("点A", "点B"), SkillDraftBox.find(old.id)?.steps)
+    }
+
+    @Test
+    fun `修订版：同一原技能只挂一张，再观察到不同步骤原地更新，步骤相同返回重复`() {
+        SkillDraftBox.reset()
+        val old = (SkillDraftBox.offer("退单", "在京东退单", listOf("点A", "点B"), t0) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(old.id, t0 + 1)
+        val first = (SkillDraftBox.offerRevision(old.id, listOf("点A", "点C"), t0 + 2) as SkillDraftBox.Offer.Added).draft
+        val dup = SkillDraftBox.offerRevision(old.id, listOf("点A", "点C"), t0 + 3)
+        assertTrue("步骤一样：返回已有那张", dup is SkillDraftBox.Offer.Duplicate)
+        assertEquals("重复返回的是同一张", first.id, (dup as SkillDraftBox.Offer.Duplicate).existing.id)
+
+        val second = SkillDraftBox.offerRevision(old.id, listOf("点B", "点C"), t0 + 4)
+        assertTrue("步骤又变了：原地更新同一张", second is SkillDraftBox.Offer.Added)
+        val updated = (second as SkillDraftBox.Offer.Added).draft
+        assertEquals("id 不变，不叠卡", first.id, updated.id)
+        assertEquals("步骤换成最新的", listOf("点B", "点C"), updated.steps)
+        assertEquals("过期时刻重新起算", t0 + 4 + SkillDraft.TTL_MS, updated.expiresAtMs)
+        assertEquals("总数只多一张修订版", 2, SkillDraftBox.snapshot().size)
+    }
+
+    @Test
+    fun `修订版收下：替换原技能步骤并保留 id 与使用记录；原技能已删则修订版自己进试用中`() {
+        SkillDraftBox.reset()
+        val old = (SkillDraftBox.offer("退单", "在京东退单", listOf("点A", "点B"), t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(old.id, t0 + 1)
+        SkillDraftBox.recordUse(old.id, true)
+        val rev = (SkillDraftBox.offerRevision(old.id, listOf("点A", "点C"), t0 + 2) as SkillDraftBox.Offer.Added).draft
+
+        val r = SkillDraftBox.accept(rev.id, t0 + 3)
+        assertTrue("收下修订版", r is SkillDraftBox.Decide.Accepted)
+        val kept = (r as SkillDraftBox.Decide.Accepted).draft
+        assertEquals("返回并的就是原技能（id 不变）", old.id, kept.id)
+        assertEquals("步骤换成修订版", listOf("点A", "点C"), kept.steps)
+        assertEquals("使用记录保留", listOf(true), kept.uses)
+        assertEquals("状态保留常用", SkillDraftBox.Status.COMMON, kept.status)
+        assertEquals("App 归属保留", "com.jd.app", kept.appPkg)
+        assertEquals("修订卡消失、只剩原技能", listOf(old.id), SkillDraftBox.snapshot().map { it.id })
+
+        // 原技能先被删：收下修订版时它自己进试用中（不再挂着不存在的指针）
+        val gone = (SkillDraftBox.offer("付款", "在京东付款", listOf("点X"), t0 + 10) as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(gone.id, t0 + 11)
+        val rev2 = (SkillDraftBox.offerRevision(gone.id, listOf("点Y", "点Z"), t0 + 12) as SkillDraftBox.Offer.Added).draft
+        assertTrue(SkillDraftBox.delete(gone.id))
+        val promoted = SkillDraftBox.accept(rev2.id, t0 + 13)
+        assertTrue("原技能不在：修订版自己进试用中", promoted is SkillDraftBox.Decide.Accepted)
+        assertEquals(SkillDraftBox.Status.TRIAL, (promoted as SkillDraftBox.Decide.Accepted).draft.status)
+        assertEquals("指针清零", 0L, promoted.draft.revisionOf)
+        assertEquals("步骤是修订后的", listOf("点Y", "点Z"), promoted.draft.steps)
+    }
+
+    @Test
+    fun `App 维度去重：同标题只在同一个 App 内判重，不同 App 各一张`() {
+        SkillDraftBox.reset()
+        val a = (SkillDraftBox.offer("退单", "退单", listOf("点A"), t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        val dup = SkillDraftBox.offer("退单", "退单", listOf("点A"), t0 + 1, "com.jd.app")
+        assertTrue("同 App 同名判重", dup is SkillDraftBox.Offer.Duplicate)
+        assertEquals("返回同 App 那张", a.id, (dup as SkillDraftBox.Offer.Duplicate).existing.id)
+        val other = SkillDraftBox.offer("退单", "退单", listOf("点A"), t0 + 2, "com.taobao.app")
+        assertTrue("不同 App 同名各一张", other is SkillDraftBox.Offer.Added)
+        assertEquals("App 归属记下", "com.taobao.app", (other as SkillDraftBox.Offer.Added).draft.appPkg)
+        val bad = SkillDraftBox.offer("别的", "别的", listOf("点B"), t0 + 3, "not a pkg")
+        assertTrue(bad is SkillDraftBox.Offer.Added)
+        assertEquals("非法包名当不知道（空串）", "", (bad as SkillDraftBox.Offer.Added).draft.appPkg)
+    }
+
     // ———————————————————————————— 采集器 ————————————————————————————
 
     private fun started(turn: String, scope: String = "main") =

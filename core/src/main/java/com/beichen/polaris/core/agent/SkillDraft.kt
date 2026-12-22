@@ -35,6 +35,9 @@ object SkillDraft {
     /** 同时最多 20 份待收下的草稿；满了不收新的（不挤掉用户还没看过的）。 */
     const val MAX_DRAFTS: Int = 20
 
+    /** 包名上限（字符）：Android 包名最长 64 左右，再长的一律当无效。 */
+    const val PKG_MAX: Int = 64
+
     /**
      * 草稿箱总条数上限（第三格落盘后需要，否则试用 / 常用 / 已停用会随日子无限累积）。
      * 超了先丢最旧的已停用，仍超再丢最旧的——口径见 [SkillDraftBox.capTotal]。
@@ -88,6 +91,22 @@ object SkillDraft {
     fun usableGoal(goal: String): Boolean {
         val g = goal.trim()
         return g.isNotEmpty() && g != RESUME_WORD
+    }
+
+    private val PKG = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")
+
+    /**
+     * App 包名口径（§11.17.5 第五格：App 维度）：只收合法包名，其他一律当「不知道」。
+     *
+     * 为什么不让任意字符串进草稿：它来自窗口事件（已由 `PitSite` 归一），但仍可能在
+     * 极端 ROM / 测试里是空串或带怪字符；写成 `""` 而不是报错——没有 App 信息的做法照旧能
+     * 被用（未知来源 = 全 App 通用），只是不参与 App 过滤。用例：`com.jd.app` → 原样，
+     * 空 / 含空格 / 无点 / 超 64 字符 → 空串。
+     */
+    fun cleanPkg(raw: String): String {
+        val p = raw.trim()
+        if (p.isEmpty() || p.length > PKG_MAX) return ""
+        return if (PKG.matches(p)) p else ""
     }
 
     /**

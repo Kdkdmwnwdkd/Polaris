@@ -67,11 +67,13 @@ class SkillDraftStoreTest {
         createdAt: Long = t0,
         expiresAt: Long = t0 + ttl,
         usesJson: String = "[]",
-        ever: Boolean = false
+        ever: Boolean = false,
+        appPkg: String = "",
+        revisionOf: Long = 0L
     ): String =
         """{"id":$id,"title":"$title","goal":"$goal","steps":[$stepsJson],""" +
             """"createdAtMs":$createdAt,"expiresAtMs":$expiresAt,"status":"$status",""" +
-            """"uses":$usesJson,"everSucceeded":$ever}"""
+            """"uses":$usesJson,"everSucceeded":$ever,"appPkg":"$appPkg","revisionOf":$revisionOf}"""
 
     private fun writeJson(vararg records: String, version: Int = 1) {
         file.writeText("""{"version":$version,"drafts":[${records.joinToString(",")}]}""")
@@ -191,7 +193,7 @@ class SkillDraftStoreTest {
         assertEquals("坏文件原样留着（不替用户删）", "not json at all", file.readText())
 
         SkillDraftBox.reset()
-        writeJson(rec(1), version = 2)
+        writeJson(rec(1), version = 99)
         assertEquals("版本对不上不当草稿读", 0, SkillDraftBox.attach(store(), t0))
         assertTrue(SkillDraftBox.snapshot().isEmpty())
     }
@@ -383,4 +385,49 @@ class SkillDraftStoreTest {
         assertEquals("新实例读盘给 0 张", 0, SkillDraftBox.attach(store(), t0))
         assertTrue("内存已按盘替换", SkillDraftBox.snapshot().isEmpty())
     }
+
+    @Test
+    fun `第五格字段落盘往返：appPkg 与修订版指针保留，重启后收下修订版仍替换原技能`() {
+        SkillDraftBox.attach(store(), t0)
+        val old = (SkillDraftBox.offer("退单", "在京东退单", steps, t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(old.id, t0 + 1)
+        SkillDraftBox.recordUse(old.id, true)
+        val revised = listOf("点A", "点B", "点C")
+        val rev = (SkillDraftBox.offerRevision(old.id, revised, t0 + 2) as SkillDraftBox.Offer.Added).draft
+
+        val loaded = reload(t0 + 3)
+        assertEquals("原技能与修订版都在", listOf(old.id, rev.id), loaded.map { it.id })
+        assertEquals("App 归属落盘", "com.jd.app", loaded[0].appPkg)
+        assertEquals("修订版字段落盘", old.id, loaded[1].revisionOf)
+        assertEquals("修订版也带 App", "com.jd.app", loaded[1].appPkg)
+        assertEquals("修订版步骤在", revised, loaded[1].steps)
+        assertEquals("原技能记录在", listOf(true), loaded[0].uses)
+
+        assertTrue("重启后收下修订版", SkillDraftBox.accept(rev.id, t0 + 4) is SkillDraftBox.Decide.Accepted)
+        val after = reload(t0 + 5)
+        assertEquals("只剩原技能一张", listOf(old.id), after.map { it.id })
+        assertEquals("步骤已换成修订后的", revised, after[0].steps)
+        assertEquals("记录与曾办成保留", listOf(true), after[0].uses)
+        assertEquals("状态保留常用", SkillDraftBox.Status.COMMON, after[0].status)
+        assertEquals("App 保留", "com.jd.app", after[0].appPkg)
+    }
+
+    @Test
+    fun `版本 1 旧文件照读：缺新字段按空 App 与非修订版，非法 appPkg 与自指修订指针读回校准`() {
+        val oldNoFields = """{"id":1,"title":"旧卡","goal":"旧目标","steps":["点A"],""" +
+            """"createdAtMs":$t0,"expiresAtMs":${t0 + ttl},"status":"COMMON",""" +
+            """"uses":[true],"everSucceeded":true}"""
+        val weird = """{"id":2,"title":"坏归属","goal":"坏归属","steps":["点B"],""" +
+            """"createdAtMs":$t0,"expiresAtMs":${t0 + ttl},"status":"TRIAL",""" +
+            """"uses":[],"everSucceeded":false,"appPkg":"not a pkg","revisionOf":2}"""
+        file.writeText("""{"version":1,"drafts":[$oldNoFields,$weird]}""")
+        assertEquals("v1 旧文件照读", 2, SkillDraftBox.attach(store(), t0))
+        val all = SkillDraftBox.snapshot()
+        assertEquals("旧卡内容不变", "旧卡", all[0].title)
+        assertEquals("缺 appPkg 按通用（空串）", "", all[0].appPkg)
+        assertEquals("缺 revisionOf 按 0", 0L, all[0].revisionOf)
+        assertEquals("非法 appPkg 读回校准为空", "", all[1].appPkg)
+        assertEquals("自指修订指针读回校准为 0", 0L, all[1].revisionOf)
+    }
+
 }

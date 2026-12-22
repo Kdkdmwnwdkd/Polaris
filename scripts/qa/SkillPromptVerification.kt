@@ -92,6 +92,7 @@ fun main() {
     }
 
     val steps2 = listOf("点击界面上的一个控件", "在输入框里填【{内容}】")
+    val steps3 = listOf("点击界面上的一个控件", "在输入框里填【{内容}】", "点击界面上的一个控件")
 
     // ---------------------------------------------------------------- 行为
     println("--- 行为 ---")
@@ -107,7 +108,7 @@ fun main() {
         val retired = accepted("停用的", "停用的", steps2, t0 + 3)
         repeat(3) { SkillDraftBox.recordUse(retired.id, false) }
         val ids = SkillPrompt.active(SkillDraftBox.snapshot()).map { it.id }
-        assertEquals("只留试用中与常用，按起草先后", listOf(trial.id, common.id), ids)
+        assertEquals("只留试用中与常用，常用置信度高排在前面", listOf(common.id, trial.id), ids)
     }
 
     check("SP-02 拼装：抬头 + 目标标签 + 编号步骤；最多 5 条；超 800 字符整条舍弃；XML 转义") {
@@ -167,11 +168,11 @@ fun main() {
     check("SP-05 采集器：同目标完成 → 转常用且不再起草；失败记不灵；停止不记；已停用另起一张") {
         SkillDraftBox.reset()
         SkillDraftCollector.reset()
-        val skill = accepted("退单", "在京东退单", steps2, t0)
+        val skill = accepted("退单", "在京东退单", steps3, t0)
         runTurn("t1", "在京东退单", "completed")
         assertEquals("试用办成 → 常用", SkillDraftBox.Status.COMMON, SkillDraftBox.find(skill.id)?.status)
         assertEquals("记一条成功", listOf(true), SkillDraftBox.find(skill.id)?.uses)
-        assertEquals("不繁殖孪生草稿", 1, SkillDraftBox.snapshot().size)
+        assertEquals("步骤一致不繁殖草稿或修订版", 1, SkillDraftBox.snapshot().size)
 
         SkillDraftBox.reset()
         SkillDraftCollector.reset()
@@ -212,17 +213,19 @@ fun main() {
         assertEquals("memoryProvider 只定义一处", 1, countOf(vm, "memoryProvider = {"))
         assertTrue("记忆摘要仍在", "memoryStore.summaryForPrompt(12, 1200)" in vm)
         assertTrue("做法段取自 SkillPrompt.block", "SkillPrompt.block(" in vm && "SkillDraftBox.snapshot()" in vm)
+        assertTrue("拼做法段时带上当前前台包名（App 维度）", "SkillPrompt.block(com.beichen.polaris.core.agent.SkillDraftBox.snapshot(), PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName))" in vm)
         assertTrue("空段拼接后过滤再连（不产生多余空行）", ".filter { it.isNotBlank() }.joinToString(" in vm)
         assertEquals("ChatViewModel 行数仍为 2785（冻结上限）", 2785, vm.trimEnd('\n').lines().size)
     }
 
     check("SP-08 采集器：回合结束先认领活跃做法并记使用，再走起草闸门") {
         val src = read("core/src/main/java/com/beichen/polaris/core/agent/SkillDraftCollector.kt")
-        val matchAt = src.indexOf("SkillPrompt.match(SkillDraftBox.snapshot(), goal)")
+        val matchAt = src.indexOf("SkillPrompt.match(SkillDraftBox.snapshot(), goal, goalApp)")
         val draftAt = src.indexOf("SkillDraft.shouldDraft(")
         assertTrue("认领存在", matchAt >= 0)
         assertTrue("认领在起草闸门之前", draftAt > matchAt)
         assertTrue("命中后记使用（recordUse 生产里有调用）", "SkillDraftBox.recordUse(matched.id, ok)" in src)
+        assertTrue("办成且步骤不同起草修订版", "SkillDraftBox.offerRevision(matched.id, revised, clock(), goalApp)" in src)
         assertTrue("命中后算照技能办（不再起草）", "followedSkill = true" in src)
         assertTrue("评价口径走 SkillPrompt.outcome", "SkillPrompt.outcome(e.status)" in src)
     }
@@ -245,6 +248,26 @@ fun main() {
         assertTrue("组装根分支还在", "AppDest.SKILL_DRAFTS -> SkillDraftScreen()" in scaffold)
         val graph = read("app/src/main/java/com/beichen/polaris/AppGraph.kt")
         assertTrue("AppGraph 仍登记草稿箱与采集器", "SkillDraftBox" in graph && "SkillDraftCollector" in graph)
+    }
+
+    check("SP-11 第五格行为：置信度排序 / App 过滤 / 修订版收下替换（端到端）") {
+        SkillDraftBox.reset()
+        val jd = (SkillDraftBox.offer("京东退单", "在京东退单", steps2, t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(jd.id, t0 + 1)
+        SkillDraftBox.recordUse(jd.id, true)
+        val tb = (SkillDraftBox.offer("淘宝退单", "在淘宝退单", steps2, t0 + 2, "com.taobao.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(tb.id, t0 + 3)
+        val universal = accepted("通用", "通用目标", steps2, t0 + 4)
+        val inJd = SkillPrompt.active(SkillDraftBox.snapshot(), "com.jd.app").map { it.id }
+        assertEquals("在京东：高置信度京东第一，通用在，淘宝不在", listOf(jd.id, universal.id), inJd)
+        assertTrue("未知 App 全量", SkillPrompt.active(SkillDraftBox.snapshot()).size == 3)
+
+        SkillDraftBox.reset()
+        val skill = accepted("退单", "在京东退单", steps2, t0)
+        val rev = (SkillDraftBox.offerRevision(skill.id, listOf("换一步"), t0 + 1) as SkillDraftBox.Offer.Added).draft
+        assertEquals("修订版待收下", SkillDraftBox.Status.PENDING, rev.status)
+        assertTrue("收下修订版", SkillDraftBox.accept(rev.id, t0 + 2) is SkillDraftBox.Decide.Accepted)
+        assertEquals("步骤换成修订后的", listOf("换一步"), SkillDraftBox.find(skill.id)?.steps)
     }
 
     println("PASS=$pass FAIL=$fail")

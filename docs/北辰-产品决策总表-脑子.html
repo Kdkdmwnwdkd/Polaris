@@ -1990,8 +1990,8 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p>判据：24 条单测（<code>SkillDraftTest</code> 9 + <code>SkillDraftBoxTest</code> 15）+ harness <code>run-skill-draft-verification.sh</code><br />
 10 条（5 行为 + 5 读源码钉接线）+ 变异组 <code>skilldraft</code> SD1–SD26 全捕获；单测 1836 → 1860（148 → 150 文件）、<br />
 harness 基线 234 → 235、文本断言 2024 未增、工具面 66 未变。</p>
-<p><strong>未做</strong>：让模型润色 / 「改一改」、草稿的对话内卡片（现在在设置页）、「在所属 App 里被采用」的 App 维度、<br />
-把收下的技能注入系统提示当「做法」用、草稿落盘跨进程、合并 / 删除入口。</p>
+<p><strong>未做（截至 2026-12-22 第五格后）</strong>：让模型润色 / 「改一改」、草稿的对话内卡片（现在在设置页）；<br />
+其余（进提示 / 落盘 / 合并删除 / App 维度 / 用中修正）见下方各格「已做」。</p>
 <p><strong>已做（2026-12-22）：技能注入系统提示（第二格）——收下的做法真进提示、按目标认领一次使用、按结果记账。</strong></p>
 <p>第一格把状态机立起来之后，收下的草稿只是状态变了：模型看不到它，<code>recordUse</code> 在生产里也零调用。<br />
 这一格补上闭环（<code>core/agent/SkillPrompt.kt</code>，零 Android，纯函数）：</p>
@@ -2152,6 +2152,64 @@ harness 基线 234 → 235、文本断言 2024 未增、工具面 66 未变。</
 四态删除、合并删除落盘）+ harness <code>run-skill-draft-verification.sh</code> 10 → 12 条（新增 SD-11 / SD-12 行为，<br />
 SD-09 读源码钉页面合并 / 删除入口）+ 变异组 <code>skilldraft</code> SD27–SD37（11 条）全捕获；<br />
 单测 1893 → 1898（152 文件）、harness 基线 237 未变（未加新脚本）、文本断言 2024 未增、工具面 66 未变。</p>
+<p><strong>已做（2026-12-22）：用中修正 + 置信度排序 + App 维度（第五格，调研第 2 条）。</strong></p>
+<p>前四格把「起草 → 收下 → 进提示 → 落盘 → 合并删除」走通了，但做法只会记成败、不会变好：<br />
+命中技能并办成时，这次实际走的步骤与技能里存的步骤是两份都在手、却没人比；提示只按起草时间排，<br />
+与「哪条更靠谱」无关；草稿不带 App，在微信里也会把京东的流程塞进提示。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>用中修正</strong></td>
+<td><code>SkillDraftBox.offerRevision(replacesId, steps, nowMs, appPkg="")</code>：仅活跃技能（试用 / 常用）、新步骤非空且与当前步骤<strong>不同</strong>才起草一张待收下修订版（<code>revisionOf</code> 指向原技能；沿用原标题 / 目标 / App）。同原技能已有待收下修订版：步骤相同返回 <code>Duplicate</code>，步骤又变<strong>原地更新</strong>步骤与过期时刻（不叠卡）；待收下满 20 返回 <code>Full</code></td>
+<td>同步骤反复打扰；一改再改叠一摞修订卡；修订版改动归属到别的 App</td>
+</tr>
+<tr>
+<td><strong>收下才换</strong></td>
+<td><code>accept</code> 修订版：把原技能的 <code>steps</code> 换成修订后的，原 <code>id</code> / <code>uses</code> / <code>status</code> / <code>everSucceeded</code> / <code>appPkg</code> 全保留，修订卡移出；原技能已删则修订版自己进试用中、<code>revisionOf</code> 清 0；<code>dismiss</code> 或过期则原技能原样不动</td>
+<td>用户没点头就改了技能；置信度记录清零；剩下指向不存在原技能的孤儿卡</td>
+</tr>
+<tr>
+<td><strong>采集器接线</strong></td>
+<td>回合结束命中技能后照旧记 <code>recordUse</code>；<code>completed</code> 且 <code>SkillPrompt.revisionSteps(matched, steps)</code> 非 null（步骤有差异）→ <code>offerRevision(matched.id, revised, clock(), goalApp)</code>；失败 / 停止 / 步骤一致不起草；仍 <code>followedSkill=true</code> 不另起草孪生草稿</td>
+<td>半截回合也改技能；步骤一致还催用户收修订版</td>
+</tr>
+<tr>
+<td><strong>置信度排序</strong></td>
+<td><code>SkillPrompt.confidence(d)</code> = 最近三次 <code>uses</code> 里办成的占比（无记录 = 0.5 中性，不设 0.7 阈值——没数据的试用中正需要被用一次）；<code>active</code> 排序：置信度降序 → 常用先于试用中 → 当前 App 已知时同 App 先于通用 → 起草时间 → id；<code>match</code> 同题仍取最新（id 最大）；5 条 / 800 字符上限不变</td>
+<td>低分做法排在好做法前面占预算；设阈值把没试够的试用中永远雪藏</td>
+</tr>
+<tr>
+<td><strong>App 维度</strong></td>
+<td><code>SkillDraft.cleanPkg</code>（合法包名 <code>a.b(.c)*</code>、≤64 字符，否则空串）；<code>Draft</code> 增 <code>appPkg</code> / <code>revisionOf</code>；<code>offer</code> 同名判重只在同一个 App 内；<code>SkillPrompt.active/block/match</code> 增 <code>appPkg</code>：当前前台已知只留同 App 或空包名（通用）的做法，未知（桌宠 / 后台 / 测试）照旧全量；同分同 App 先列。采集器 <code>noteGoal(text, appPkg)</code> 一次递入；<code>ChatViewModel.send / regenerate</code> 与 <code>memoryProvider</code> 都传 <code>PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)</code>（仍 2785 行）</td>
+<td>在 B App 里把 A App 的做法当指令参考；旧草稿（app 空）在已知 App 时全部消失；同标题跨 App 互相挤掉</td>
+</tr>
+<tr>
+<td><strong>落盘兼容</strong></td>
+<td><code>SkillDraftStore</code> 升 <code>VERSION=2</code>、<code>MIN_VERSION=1</code>：v1 旧档照读（缺新字段按空 App / 非修订版）；读回与写盘都校 <code>appPkg</code>、清自指 <code>revisionOf</code>；修订版字段随每次变动落盘</td>
+<td>升级后把用户上一版草稿全当坏文件丢掉；裸怪包名 / 自指指针进状态机</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：<strong>不自动改写原技能</strong>（必须用户收下修订版）；不做相似度 / 语义合并（仍是步骤逐条相同才合并）；<br />
+置信度只决定排序不设注入阈值；不新增工具 / 服务 / 不新增 object 单例（AppGraph 仍 56）；<br />
+仍无模型润色 /「改一改」、无对话内卡片（在设置页）；修订版与原子收下是目前唯一换步骤的路径。</p>
+<p>写点：<code>core/agent/SkillDraft.kt</code>（增 <code>PKG_MAX</code>、<code>cleanPkg</code>）；<code>SkillDraftBox.kt</code>（<code>Draft</code> 增 <code>appPkg</code> / <code>revisionOf</code>；<br />
+<code>offer</code> 增 <code>appPkg</code> 且同名按 App 判重；增 <code>offerRevision</code>；<code>accept</code> 增修订替换分支）；<code>SkillPrompt.kt</code><br />
+（增 <code>confidence</code> / <code>revisionSteps</code>；<code>active</code> / <code>block</code> / <code>match</code> 增 <code>appPkg</code> 与排序）；<code>SkillDraftCollector.kt</code><br />
+（<code>noteGoal</code> 增包名、<code>goalApp</code>、命中后起草修订版、新草稿带上 App）；<code>SkillDraftStore.kt</code>（版本 2 兼容 1、两个新字段）；<br />
+<code>ChatViewModel.kt</code>（两处 <code>noteGoal</code> 与 <code>memoryProvider</code> 传前台包名，仍 2785 行）；<code>ui/SkillDraftScreen.kt</code>（修订版卡、App 归属、排序与修订说明）。</p>
+<p>判据：+13 条单测（<code>SkillPromptTest</code> 7 + <code>SkillDraftBoxTest</code> 4 + <code>SkillDraftStoreTest</code> 2）→ 单测 1909 → 1922<br />
+（仍 155 文件）；harness <code>run-skill-draft</code> 12 → 13（SD-13 + SD-08 钉前台包名）、<code>run-skill-prompt</code> 10 → 11<br />
+（SP-11 + SP-07 钉 App 参数）、<code>run-skill-store</code> 10 条断言更新（版本 2 / 兼容 1 / 16 处 saveLocked）；<br />
+变异组 <code>skilldraft</code> 37 → 45（SD38–SD45）、<code>skillprompt</code> 14 → 25（SP15–SP25）、<code>skillstore</code> 24 → 29（SK25–SK29）全捕获；<br />
+harness 基线仍 238（未加新脚本）、文本断言 2024 未增、工具面 66 未变。</p>
 <p><strong>2026-12-22 调研带回（外部，见 §11.21.12）</strong>：下一格候选变成三条可落地的——用中修正（命中技能且办成但步骤不同 → 起草修订版）、置信度排序（按最近 3 次成功率排，不改 5 条 / 800 字符上限）、App 维度（记起草与前台的包名，按当前 App 优先）。</p>
 <h4>11.17.6 三件只有手机才有的物理问题</h4>
 <p>这三条全部来自 IRIDIS 和 DSH-Go 的实测文档，论文里不会有，因为我们上一轮搜的那些论文都是跑在服务器上的。</p>

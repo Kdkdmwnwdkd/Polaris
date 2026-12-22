@@ -2508,6 +2508,23 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 §11.21.12 余下待做（按建议顺序）：技能用中修正 + 置信度排序 + App 维度（§11.17.5）、Agent Skills `SKILL.md` 导入导出（只导提示型）、记忆导出 / 写入前打码、GGUF 推荐表更新、背景屏 spike（需真机）。
 
+**2026-12-22 第七十四轮**：§11.21.12 调研第 2 条落地——§11.17.5 第五格「用中修正 + 置信度排序 + App 维度」。
+
+前四格走通了起草 → 收下 → 进提示 → 落盘 → 合并删除，但做法只会记成败、不会变好：命中技能办成时这次实际 `steps` 与技能存的 `steps` 两份都在手却没人比；提示只按起草时间排；草稿不带 App。
+
+| 环节 | 做成什么 | 写歪了会怎样 |
+|---|---|---|
+| **用中修正** | `SkillDraftBox.offerRevision(replacesId, steps, nowMs, appPkg)`：活跃技能（试用 / 常用）+ 新步骤非空且与当前不同 → 待收下修订版（`revisionOf` 指原技能，同标题 / 目标 / App）；同原技能只挂一张：同步骤 `Duplicate`、步骤再变原地更新；满 20 `Full`；非活跃 / 已删 / 同步骤 `Rejected` | 同步骤反复催；一改再改叠一摞卡 |
+| **收下才换** | `accept` 修订版：原技能换 `steps`，保留 id / uses / status / everSucceeded / appPkg，移除修订卡；原技能不在则修订版自己转试用中并清指针；`dismiss` / 过期原技能不动 | 没点头就改技能；记录清零；孤儿卡 |
+| **采集器** | 命中技能照旧 `recordUse`；`completed` 且 `revisionSteps(matched, steps)` 非空 → `offerRevision(..., goalApp)`；失败 / 停止 / 一致不起草修订版；仍不另起孪生草稿 | 半截回合也改技能；一致还催收 |
+| **置信度** | `SkillPrompt.confidence` = 最近三次 `uses` 成功占比（无记录 0.5 中性，不设阈值）；`active` 排序 置信度 → 常用 → 同 App → 起草时间 → id；5 条 / 800 字符上限不变 | 低分占预算；没数据的试用中永远雪藏 |
+| **App 维度** | `SkillDraft.cleanPkg` 校包名；草稿增 `appPkg` / `revisionOf`（落盘 `VERSION=2`、`MIN_VERSION=1` 兼容旧档，读写校准）；`offer` 同名只在同 App 判重；`SkillPrompt.active/block/match` 当前 App 已知只留同 App 或通用（空包名），未知全量；采集器 `noteGoal(text, appPkg)`、`ChatViewModel` 的 send / regenerate / memoryProvider 传 `PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)`（仍 2785 行） | B App 里参考 A App 的做法；旧档在已知 App 时全消失；跨 App 同名互相挤掉 |
+| **界面** | 修订版卡写明「收下后替换原做法步骤（保留记录与状态）」；卡片显示 App 归属；页尾说明排序、App 过滤与修订 | 入口看不出是什么 |
+
+边界：不自动改写原技能（必须用户收下）、不做相似度合并、置信度不设注入阈值、不新增工具 / 服务 / object（AppGraph 56）、`RealAgentLoop` 仍 1389 行；仍无模型润色 /「改一改」、无对话内卡片。
+
+判据：+13 条单测（`SkillPromptTest` 7 + `SkillDraftBoxTest` 4 + `SkillDraftStoreTest` 2）→ 单测 1909 → 1922（155 文件）；harness `run-skill-draft` 13 条、`run-skill-prompt` 11 条、`run-skill-store` 10 条（断言更新）；变异组 `skilldraft` SD38–SD45、`skillprompt` SP15–SP25、`skillstore` SK25–SK29 全捕获；harness 基线 238 未变、文本断言 2024 未增、工具面 66 未变。
+
 ## 1. 上手三条命令
 
 ```bash

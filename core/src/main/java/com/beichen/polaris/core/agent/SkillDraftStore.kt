@@ -21,7 +21,11 @@ data class SkillDraftRecord(
     /** [SkillDraftBox.Status] 的枚举名（大写）；不认识的状态整条丢弃。 */
     val status: String = "",
     val uses: List<Boolean> = emptyList(),
-    val everSucceeded: Boolean = false
+    val everSucceeded: Boolean = false,
+    /** 起草时前台包名（空 = 不知道 / 通用；读回时按 [SkillDraft.cleanPkg] 再校一遍）。 */
+    val appPkg: String = "",
+    /** 修订版指向的原技能 id（0 = 不是修订版）。 */
+    val revisionOf: Long = 0L
 )
 
 /** 落盘文件的信封：`version` 对不上就当空表（不拿别家的格式当本版草稿往状态机里塞）。 */
@@ -53,6 +57,10 @@ data class SkillDraftFile(
  *    留早的，与「满了不收新的」同一口径）；总条数走 [SkillDraftBox.capTotal]（≤ [SkillDraft.MAX_KEPT]）。
  * 6. **原子写**：经 [AtomicJsonFile]（tmp → fsync → rename）；写失败吞掉、内存态不受影响——
  *    与 `DoneBook` 同一个取舍：存不下一张草稿，远没有「因为存草稿把对话打挂」严重。
+ * 7. **版本 2 兼容版本 1**：第五格加了 `appPkg` / `revisionOf` 两个带默认值的字段。旧文件
+ *    照读（app 为空 = 通用、不是修订版），不把用户上一版的草稿当坏文件丢掉；大于本版或
+ *    ≤ 0 的版本号仍当空表。`revisionOf` 指向自己或 ≤0 的读回归一成 0，`appPkg` 过
+ *    [SkillDraft.cleanPkg]。
  *
  * 本类**不持有草稿状态**（状态只在 [SkillDraftBox] 里）：每次读都是读文件，每次写都是整表写回，
  * 因此两个实例指向同一个文件也不会互相覆盖。
@@ -74,7 +82,7 @@ class SkillDraftStore(private val file: File) {
         val parsed = runCatching {
             if (!file.isFile) null else json.decodeFromString<SkillDraftFile>(file.readText())
         }.getOrNull() ?: return emptyList()
-        if (parsed.version != VERSION) return emptyList()
+        if (parsed.version !in MIN_VERSION..VERSION) return emptyList()
 
         val seen = HashSet<Long>()
         val valid = ArrayList<SkillDraftBox.Draft>()
@@ -100,7 +108,9 @@ class SkillDraftStore(private val file: File) {
                     expiresAtMs = r.expiresAtMs,
                     status = status,
                     uses = if (pending) emptyList() else r.uses.takeLast(3),
-                    everSucceeded = if (pending) false else r.everSucceeded
+                    everSucceeded = if (pending) false else r.everSucceeded,
+                    appPkg = SkillDraft.cleanPkg(r.appPkg),
+                    revisionOf = if (r.revisionOf > 0L && r.revisionOf != r.id) r.revisionOf else 0L
                 )
             )
         }
@@ -138,7 +148,9 @@ class SkillDraftStore(private val file: File) {
                             expiresAtMs = d.expiresAtMs,
                             status = d.status.name,
                             uses = d.uses.takeLast(3),
-                            everSucceeded = d.everSucceeded
+                            everSucceeded = d.everSucceeded,
+                            appPkg = SkillDraft.cleanPkg(d.appPkg),
+                            revisionOf = if (d.revisionOf > 0L && d.revisionOf != d.id) d.revisionOf else 0L
                         )
                     }
                 )
@@ -148,7 +160,10 @@ class SkillDraftStore(private val file: File) {
     }
 
     companion object {
-        /** 本版文件格式。将来改结构就加一，旧版读到新号会当空表（宁可丢，不拿错格式当草稿）。 */
-        const val VERSION: Int = 1
+        /** 本版文件格式（2：加了 appPkg / revisionOf）。将来改结构就加一。 */
+        const val VERSION: Int = 2
+
+        /** 能读的最旧格式（1：无 appPkg / revisionOf，按默认值读）；更老 / 更高都当空表。 */
+        const val MIN_VERSION: Int = 1
     }
 }

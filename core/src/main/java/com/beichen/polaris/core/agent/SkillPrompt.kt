@@ -25,6 +25,17 @@ package com.beichen.polaris.core.agent
  * 意味着它天然落在 [SystemPromptPlan] 的 TURN 段，代价只是和记忆共用一次注入——记忆与做法
  * 都是「随时可能变」的东西，稳定性分级本来就在同一档。
  *
+ * ## 第五格补的两件事：排序看用得好不好、注入看当前 App
+ *
+ * - **置信度排序**（[confidence]）：最近三次可评价使用里办成的占比（没有记录 = 0.5 中性），
+ *   高的先列；同分常用在试用中前；再按起草先后。它只决定「先列哪条」与谁占 5 条 / 800
+ *   字符预算，不设阈值「低于多少不注入」——没试够的试用中照样该被用一次才能有数据。
+ * - **App 维度**：[active] 的 `appPkg` 给当前前台包名：已知时只留「同 App」或「空包名
+ *   （通用）」的做法，避免在微信里把京东的流程塞进提示；当前包名未知（桌宠 / 后台 / 测试）
+ *   就照旧全量。同分时同 App 的排前。
+ * - **用中修正**（[revisionSteps]）：命中技能且办成，但这次实际走的步骤与技能步骤不同 →
+ *   交回给草稿箱起草「修订版」（仍走人收下这一关）。
+ *
  * 零 Android、零依赖，全部是纯函数；状态机仍在 [SkillDraftBox]。
  */
 object SkillPrompt {
@@ -44,15 +55,57 @@ object SkillPrompt {
     private const val STATUS_BUDGET: String = "budget_exceeded"
 
     /**
+     * 一条活跃做法的置信度：最近三次里办成的占比；还没用过（试用中 / 刚恢复）= 0.5 中性。
+     *
+     * 不用「全部历史总成功率」：做法会腐烂，三次前的成功不该替今天的失败兜底；也不用阈值
+     * 0.7 砍掉低分项（ECC 那是 instincts 注入阈值）——试用中的做法没数据才最需要被用一次，
+     * 否则永远攒不到记录。
+     */
+    fun confidence(d: SkillDraftBox.Draft): Double {
+        if (d.uses.isEmpty()) return 0.5
+        return d.uses.count { it }.toDouble() / d.uses.size
+    }
+
+    /**
      * 能进提示、也能被 [match] 认领的草稿：只有「试用中」与「常用」。
      *
-     * 排序按起草先后（`createdAtMs` 再 `id`），与状态变化无关——一条草稿从试用转常用时
-     * 它在提示里的位置不该跳，否则前缀无谓地变一次。
+     * 排序：置信度高的先列 → 常用优先于试用中 → 当前 App 已知时同 App 先于通用 →
+     * 起草先后（`createdAtMs` 再 `id`）。`appPkg` 为空表示当前前台未知，照旧全量；
+     * 已知时只留 `appPkg` 为空（通用）或与当前相同的做法。
      */
-    fun active(drafts: List<SkillDraftBox.Draft>): List<SkillDraftBox.Draft> =
-        drafts
+    fun active(
+        drafts: List<SkillDraftBox.Draft>,
+        appPkg: String = ""
+    ): List<SkillDraftBox.Draft> {
+        val pkg = SkillDraft.cleanPkg(appPkg)
+        return drafts
             .filter { it.status == SkillDraftBox.Status.TRIAL || it.status == SkillDraftBox.Status.COMMON }
-            .sortedWith(compareBy<SkillDraftBox.Draft> { it.createdAtMs }.thenBy { it.id })
+            .filter { pkg.isEmpty() || it.appPkg.isEmpty() || it.appPkg == pkg }
+            .sortedWith(
+                compareByDescending<SkillDraftBox.Draft> { confidence(it) }
+                    .thenByDescending { if (it.status == SkillDraftBox.Status.COMMON) 1 else 0 }
+                    .thenBy { if (pkg.isNotEmpty() && it.appPkg == pkg) 0 else 1 }
+                    .thenBy { it.createdAtMs }
+                    .thenBy { it.id }
+            )
+    }
+
+    /**
+     * 用中修正的判定：命中的技能办成后，这次实际走的抽象步骤能不能成为一张修订版。
+     *
+     * 返回 null = 没必要（步骤为空，或与技能步骤逐条相同）；有差异则返回清洗后的新步骤
+     * （交给 [SkillDraftBox.offerRevision]，由用户收下才替换原技能）。
+     */
+    fun revisionSteps(
+        matched: SkillDraftBox.Draft,
+        steps: List<String>
+    ): List<String>? {
+        val clean = steps
+            .map { SkillDraft.scrub(it, SkillDraft.STEP_MAX) }
+            .filter { it.isNotEmpty() }
+            .take(SkillDraft.MAX_STEPS)
+        return if (clean.isNotEmpty() && clean != matched.steps) clean else null
+    }
 
     /**
      * 拼出注入系统提示的做法段；没有可用的做法（或一条都放不下）返回空串。
@@ -61,8 +114,8 @@ object SkillPrompt {
      * 用户原话 / 工具名翻译来的，理论上已经打过码，但转义是结构问题，不能指望上游永远干净。
      * 超 [MAX_CHARS] 时整条舍弃、后面的也不再试——预算按总数算，不是「挤一挤还能塞」。
      */
-    fun block(drafts: List<SkillDraftBox.Draft>): String {
-        val list = active(drafts)
+    fun block(drafts: List<SkillDraftBox.Draft>, appPkg: String = ""): String {
+        val list = active(drafts, appPkg)
         if (list.isEmpty()) return ""
         val sb = StringBuilder(HEADER)
         var count = 0
@@ -90,11 +143,15 @@ object SkillPrompt {
      * 同目标多张（停用后同题重起草又收下）时取最新那张（id 最大）——旧的那张已经证明过
      * 不灵，用户重新收下的是新的。
      */
-    fun match(drafts: List<SkillDraftBox.Draft>, goal: String): SkillDraftBox.Draft? {
+    fun match(
+        drafts: List<SkillDraftBox.Draft>,
+        goal: String,
+        appPkg: String = ""
+    ): SkillDraftBox.Draft? {
         if (!SkillDraft.usableGoal(goal)) return null
         val g = SkillDraft.scrub(goal, SkillDraft.GOAL_MAX)
         if (g.isEmpty()) return null
-        return active(drafts).filter { it.goal == g }.maxByOrNull { it.id }
+        return active(drafts, appPkg).filter { it.goal == g }.maxByOrNull { it.id }
     }
 
     /**

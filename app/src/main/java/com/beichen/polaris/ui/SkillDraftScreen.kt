@@ -104,9 +104,14 @@ fun SkillDraftScreen() {
         }
 
         pending.forEach { d ->
+            val base = if (d.revisionOf > 0L) {
+                "修订版 · 收下后替换原做法的步骤（保留它的使用记录与状态）· 30 天后自动撤下"
+            } else {
+                "待收下 · 30 天后自动撤下"
+            }
             AkSectionCard(
                 title = d.title,
-                description = "待收下 · 30 天后自动撤下"
+                description = if (d.appPkg.isNotBlank()) "$base · 在 ${d.appPkg}" else base
             ) {
                 if (d.goal.isNotBlank()) {
                     Text(
@@ -157,7 +162,7 @@ fun SkillDraftScreen() {
                 SkillDraftBox.Status.COMMON -> "常用 · 已进提示词 · 最近三次里 ${d.failures} 次不灵"
                 SkillDraftBox.Status.RETIRED -> "已停用 · 不进提示词 · 最近三次里 ${d.failures} 次不灵"
                 else -> d.status.label
-            }
+            } + if (d.appPkg.isNotBlank()) " · 在 ${d.appPkg}" else ""
             AkSectionCard(title = d.title, description = note) {
                 d.steps.forEachIndexed { i, s ->
                     Text(
@@ -199,6 +204,8 @@ fun SkillDraftScreen() {
         Spacer(Modifier.height(26.dp))
         Text(
             text = "草稿存在本机（重启后仍在，但不进备份）；待收下最多 20 份，满了不再收新的；总量最多 80 张，超了先丢最旧的已停用。" +
+                "提示里按最近三次成功率排先后（同分常用在前），当前前台 App 已知时只列同 App 与通用的做法。" +
+                "照着收下的做法办成、但这次步骤与存的不一样时，会自动起草一张修订版待收下；收下才替换原做法。" +
                 "重样的草稿（步骤逐条相同、标题说法不同）可一键合并，留最早起草的那张；删除是永久的，删了不再进提示。",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)

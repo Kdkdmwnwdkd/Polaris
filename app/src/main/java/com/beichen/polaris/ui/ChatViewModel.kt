@@ -1232,7 +1232,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         if (turnIndex < 0) return
         val userText = turns[turnIndex].user.content
         if (userText.isBlank()) return
-        com.beichen.polaris.core.agent.SkillDraftCollector.noteGoal(userText) // §11.17.5：重来也算一次目标
+        com.beichen.polaris.core.agent.SkillDraftCollector.noteGoal(userText, PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)) // §11.17.5：重来也算一次目标
 
         // hotfix30：同 send——捕获在途归属会话，切走再切回不写串（appendVariant 按 owner）
         val owner = _activeConversationId.value
@@ -1580,7 +1580,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // §11.21.4 ④：执行日志的后果预演带上用户自定义语义依赖规则（与审批卡同源）。
         extraEffects = { DependencyStore.effectsOf(app.filesDir) },
         // L9：每轮运行都把当前记忆摘要注入系统提示；§11.17.5 第二格：收下的做法（试用中/常用）也走这道口（同为 TURN 段）
-        memoryProvider = { listOf(memoryStore.summaryForPrompt(12, 1200), com.beichen.polaris.core.agent.SkillPrompt.block(com.beichen.polaris.core.agent.SkillDraftBox.snapshot())).filter { it.isNotBlank() }.joinToString("\n\n") },
+        memoryProvider = { listOf(memoryStore.summaryForPrompt(12, 1200), com.beichen.polaris.core.agent.SkillPrompt.block(com.beichen.polaris.core.agent.SkillDraftBox.snapshot(), PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName))).filter { it.isNotBlank() }.joinToString("\n\n") },
         // Hotfix2：工具调用过程实时上屏（执行中卡 → 终态卡），
         // 修掉「AI 干完什么都在黑盒里、跑完才甩结果」的体验缺陷
         onEvent = ::handleAgentEvent,
@@ -2000,7 +2000,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
     override fun send() {
         if (!composer.canSend()) return // 纯附件也能发：判据与发送键同源（ComposerState.canSend）
         val text = composer.text.trim().ifBlank { "［已发送附件］" } // 占位：空气泡没高度，落盘后看不出
-        com.beichen.polaris.core.agent.SkillDraftCollector.noteGoal(text) // §11.17.5：递目标原话（起草技能用，不改行为）
+        com.beichen.polaris.core.agent.SkillDraftCollector.noteGoal(text, PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName)) // §11.17.5：递目标原话与前台包名（起草技能用，不改行为）
         if (isRunning.value) {
             // 打断仲裁（core/voice/InterruptPolicy）。
             //

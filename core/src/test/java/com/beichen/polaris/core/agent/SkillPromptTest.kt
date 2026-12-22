@@ -47,6 +47,7 @@ class SkillPromptTest {
     }
 
     private val steps2 = listOf("点击界面上的一个控件", "在输入框里填【{内容}】")
+    private val steps3 = listOf("点击界面上的一个控件", "在输入框里填【{内容}】", "点击界面上的一个控件")
 
     // ———————————————————————————— 过滤与拼装 ————————————————————————————
 
@@ -70,7 +71,7 @@ class SkillPromptTest {
         assertEquals(SkillDraftBox.Status.RETIRED, SkillDraftBox.find(retired.id)?.status)
 
         val ids = SkillPrompt.active(SkillDraftBox.snapshot()).map { it.id }
-        assertEquals("只留试用中与常用，且按起草先后", listOf(trial.id, common.id), ids)
+        assertEquals("只留试用中与常用，常用置信度高排在前面", listOf(common.id, trial.id), ids)
     }
 
     @Test
@@ -219,14 +220,14 @@ class SkillPromptTest {
     }
 
     @Test
-    fun `采集器：同目标办成 → 记一次办成转常用，并且不再起草孪生草稿`() {
-        val skill = accepted("退单", "在京东退单", steps2, t0)
+    fun `采集器：同目标办成且步骤一致 → 记一次办成转常用，并且不再起草孪生草稿`() {
+        val skill = accepted("退单", "在京东退单", steps3, t0)
         runTurn("t1", "在京东退单", "completed")
 
         val after = SkillDraftBox.find(skill.id)
         assertEquals("试用中办成一次 → 常用", SkillDraftBox.Status.COMMON, after?.status)
         assertEquals("记一条成功", listOf(true), after?.uses)
-        assertEquals("命中技能不再起草新草稿", 1, SkillDraftBox.snapshot().size)
+        assertEquals("命中技能且步骤一致不再起草新草稿或修订版", 1, SkillDraftBox.snapshot().size)
     }
 
     @Test
@@ -269,4 +270,158 @@ class SkillPromptTest {
         assertEquals("仍是试用中", SkillDraftBox.Status.TRIAL, SkillDraftBox.find(skill.id)?.status)
         assertEquals("新目标另起一张", 2, SkillDraftBox.snapshot().size)
     }
+
+    // ———————————————————————————— 第五格：用中修正 / 置信度 / App 维度 ————————————————————————————
+
+    @Test
+    fun `置信度：最近三次成功率决定提示顺序，无记录为中性 0-5，常用只是同分优先`() {
+        val high = accepted("高分", "高分目标", steps2, t0)
+        SkillDraftBox.recordUse(high.id, true)
+        val mid = accepted("中性", "中性目标", steps2, t0 + 1)
+        val low = accepted("低分", "低分目标", steps2, t0 + 2)
+        SkillDraftBox.recordUse(low.id, false)
+        val revived = accepted("恢复", "恢复目标", steps2, t0 + 3)
+        SkillDraftBox.recordUse(revived.id, true)
+        SkillDraftBox.recordUse(revived.id, false)
+        SkillDraftBox.recordUse(revived.id, false)
+        SkillDraftBox.recordUse(revived.id, false)
+        assertEquals(SkillDraftBox.Status.RETIRED, SkillDraftBox.find(revived.id)?.status)
+        SkillDraftBox.restore(revived.id)
+
+        val all = SkillDraftBox.snapshot()
+        assertEquals("三次全成 = 1.0", 1.0, SkillPrompt.confidence(SkillDraftBox.find(high.id)!!), 0.0)
+        assertEquals("没有记录 = 0.5 中性", 0.5, SkillPrompt.confidence(SkillDraftBox.find(mid.id)!!), 0.0)
+        assertEquals("一次不灵 = 0.0", 0.0, SkillPrompt.confidence(SkillDraftBox.find(low.id)!!), 0.0)
+        assertEquals("恢复清空记录后回到 0.5 中性", 0.5, SkillPrompt.confidence(SkillDraftBox.find(revived.id)!!), 0.0)
+        assertEquals(
+            "高置信度在前；同为 0.5 时常用优先于试用中；低分最后",
+            listOf(high.id, revived.id, mid.id, low.id),
+            SkillPrompt.active(all).map { it.id }
+        )
+    }
+
+    @Test
+    fun `App 维度：当前 App 已知只留同 App 与通用，未知照旧全量，同分同 App 先列`() {
+        val universal = accepted("通用", "通用目标", steps2, t0)
+        val jd = (SkillDraftBox.offer("京东", "京东目标", steps2, t0 + 1, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(jd.id, t0 + 2)
+        val tb = (SkillDraftBox.offer("淘宝", "淘宝目标", steps2, t0 + 3, "com.taobao.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(tb.id, t0 + 4)
+
+        val all = SkillDraftBox.snapshot()
+        assertEquals("当前 App 未知：照旧全量、按起草先后", listOf(universal.id, jd.id, tb.id), SkillPrompt.active(all).map { it.id })
+        val inJd = SkillPrompt.active(all, "com.jd.app").map { it.id }
+        assertEquals("已知在京东：只留同 App 与通用，同 App 先列", listOf(jd.id, universal.id), inJd)
+        val block = SkillPrompt.block(all, "com.jd.app")
+        assertTrue("京东的列在通用前", block.indexOf("京东目标") < block.indexOf("通用目标"))
+        assertFalse("淘宝的不进京东的提示", "淘宝目标" in block)
+        assertEquals("不合法包名当不知道：照旧全量", 3, SkillPrompt.active(all, "not a pkg").size)
+    }
+
+    @Test
+    fun `match 按 App：别的 App 的同目标技能不认领，当前 App 才命中`() {
+        val jd = (SkillDraftBox.offer("退单", "在京东退单", steps2, t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(jd.id, t0 + 1)
+        val tb = (SkillDraftBox.offer("退单", "在京东退单", steps2, t0 + 2, "com.taobao.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(tb.id, t0 + 3)
+        val all = SkillDraftBox.snapshot()
+        assertEquals("在京东只认领京东那张", jd.id, SkillPrompt.match(all, "在京东退单", "com.jd.app")?.id)
+        assertEquals("在淘宝只认领淘宝那张", tb.id, SkillPrompt.match(all, "在京东退单", "com.taobao.app")?.id)
+        assertEquals("当前 App 未知：同目标取最新", tb.id, SkillPrompt.match(all, "在京东退单")?.id)
+    }
+
+    @Test
+    fun `revisionSteps：步骤相同或为空返回 null，有差异才给清洗后的新步骤`() {
+        val matched = offered("退单", "在京东退单", steps2, t0)
+        assertNull("完全一样：不需要修订", SkillPrompt.revisionSteps(matched, steps2))
+        assertEquals("多一步：给出新步骤", steps3, SkillPrompt.revisionSteps(matched, steps3))
+        assertNull("空步骤：不修订", SkillPrompt.revisionSteps(matched, emptyList()))
+        assertNull("只有空白：不修订", SkillPrompt.revisionSteps(matched, listOf("  ", "")))
+        val many = List(30) { "步$it" }
+        assertEquals("超长步骤截到 24 条", SkillDraft.MAX_STEPS, SkillPrompt.revisionSteps(matched, many)?.size)
+    }
+
+    @Test
+    fun `采集器用中修正：同 App 办成但步骤不同 → 起草修订版待收下，收下才替换原步骤并保留记录`() {
+        val skill = (SkillDraftBox.offer("退单", "在京东退单", steps3, t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(skill.id, t0 + 1)
+        SkillDraftCollector.noteGoal("在京东退单", "com.jd.app")
+        SkillDraftCollector.onEvent(started("t1"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_tap"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_input"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_input"))
+        SkillDraftCollector.onEvent(ended("t1", "completed"))
+
+        val after = SkillDraftBox.find(skill.id)!!
+        assertEquals("办成一次 → 常用", SkillDraftBox.Status.COMMON, after.status)
+        assertEquals("记一条成功", listOf(true), after.uses)
+        val revision = SkillDraftBox.snapshot().first { it.id != skill.id }
+        assertEquals("修订版待收下", SkillDraftBox.Status.PENDING, revision.status)
+        assertEquals("指向原技能", skill.id, revision.revisionOf)
+        assertEquals("同标题同目标", skill.title, revision.title)
+        assertEquals("同目标原话", skill.goal, revision.goal)
+        assertEquals("归属同 App", "com.jd.app", revision.appPkg)
+        assertEquals(
+            "步骤取这次实际走的",
+            listOf("点击界面上的一个控件", "在输入框里填【{内容}】", "在输入框里填【{内容}】"),
+            revision.steps
+        )
+
+        val accepted = SkillDraftBox.accept(revision.id, t0 + 2)
+        assertTrue("收下修订版", accepted is SkillDraftBox.Decide.Accepted)
+        val replaced = SkillDraftBox.snapshot().single()
+        assertEquals("原技能原地换步骤（id 不变）", skill.id, replaced.id)
+        assertEquals("步骤已替换", revision.steps, replaced.steps)
+        assertEquals("状态与记录保留", listOf(true), replaced.uses)
+        assertEquals("仍是常用", SkillDraftBox.Status.COMMON, replaced.status)
+        assertNull("修订版卡消失", SkillDraftBox.find(revision.id))
+    }
+
+    @Test
+    fun `采集器用中修正：失败或步骤一致不起草修订版；不要则原技能不动`() {
+        val skill = (SkillDraftBox.offer("退单", "在京东退单", steps3, t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(skill.id, t0 + 1)
+
+        SkillDraftCollector.noteGoal("在京东退单", "com.jd.app")
+        SkillDraftCollector.onEvent(started("t1"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_tap"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_input"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_input"))
+        SkillDraftCollector.onEvent(ended("t1", "failed"))
+        assertEquals("失败不修订", 1, SkillDraftBox.snapshot().size)
+
+        SkillDraftCollector.noteGoal("在京东退单", "com.jd.app")
+        SkillDraftCollector.onEvent(started("t2"))
+        SkillDraftCollector.onEvent(ok("t2", "ui_tap"))
+        SkillDraftCollector.onEvent(ok("t2", "ui_input"))
+        SkillDraftCollector.onEvent(ok("t2", "ui_input"))
+        SkillDraftCollector.onEvent(ended("t2", "completed"))
+        val revision = SkillDraftBox.snapshot().first { it.id != skill.id }
+        assertEquals("这一步已转常用", SkillDraftBox.Status.COMMON, SkillDraftBox.find(skill.id)?.status)
+
+        SkillDraftBox.dismiss(revision.id, t0 + 10)
+        assertEquals("不要修订版：原技能步骤原样不动", steps3, SkillDraftBox.find(skill.id)?.steps)
+        assertEquals("修订版移出", 1, SkillDraftBox.snapshot().size)
+    }
+
+    @Test
+    fun `采集器 App 维度：换到别的 App 同一目标不认领原技能，按新 App 另起草`() {
+        val skill = (SkillDraftBox.offer("退单", "在京东退单", steps3, t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(skill.id, t0 + 1)
+
+        SkillDraftCollector.noteGoal("在京东退单", "com.taobao.app")
+        SkillDraftCollector.onEvent(started("t1"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_tap"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_input"))
+        SkillDraftCollector.onEvent(ok("t1", "ui_tap"))
+        SkillDraftCollector.onEvent(ended("t1", "completed"))
+
+        assertTrue("原 App 的技能没被认领、记录没变", SkillDraftBox.find(skill.id)?.uses?.isEmpty() == true)
+        val all = SkillDraftBox.snapshot()
+        assertEquals("同标题不同 App 各起一张", 2, all.size)
+        val fresh = all.last()
+        assertEquals("新草稿归属新 App", "com.taobao.app", fresh.appPkg)
+        assertEquals(SkillDraftBox.Status.PENDING, fresh.status)
+    }
+
 }

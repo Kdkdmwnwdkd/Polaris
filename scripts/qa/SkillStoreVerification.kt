@@ -263,14 +263,15 @@ fun main() {
         assertTrue("不碰 SharedPreferences / java.nio", "SharedPreferences" !in src && "java.nio" !in src)
         assertTrue("原子写走 AtomicJsonFile", "AtomicJsonFile.write(file, payload)" in src)
         assertTrue("读源码里不得出现 writeText 写盘", "writeText" !in src)
-        assertTrue("版本常量存在", "const val VERSION: Int = 1" in src)
+        assertTrue("版本常量存在（2）且兼容最旧 1", "const val VERSION: Int = 2" in src && "const val MIN_VERSION: Int = 1" in src)
         assertTrue("读回也打码（题/步/目标三处都在）", "val title = SkillDraft.scrub(r.title, SkillDraft.TITLE_MAX)" in src &&
             "goal = SkillDraft.scrub(r.goal, SkillDraft.GOAL_MAX)" in src &&
             "SkillDraft.scrub(it, SkillDraft.STEP_MAX)" in src)
         assertTrue("写盘前也打码（题/步/目标三处都在）", "title = SkillDraft.scrub(d.title, SkillDraft.TITLE_MAX)" in src &&
             "goal = SkillDraft.scrub(d.goal, SkillDraft.GOAL_MAX)" in src)
         assertTrue("两处合计 6 处 scrub", countOf(src, "SkillDraft.scrub(") >= 6)
-        assertTrue("读回按版本校验", "parsed.version != VERSION" in src)
+        assertTrue("读回按版本范围校验（兼容 v1 旧档）", "parsed.version !in MIN_VERSION..VERSION" in src)
+        assertTrue("新字段读回校准", "SkillDraft.cleanPkg(r.appPkg)" in src && "r.revisionOf > 0L && r.revisionOf != r.id" in src)
         assertTrue("过期待收下丢弃", "SkillDraftBox.Status.PENDING && nowMs >= r.expiresAtMs" in src)
         assertTrue("总量封顶复用草稿箱规则", "SkillDraftBox.capTotal(" in src)
         assertTrue("上限常量来自 SkillDraft", "MAX_KEPT" in read("core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt"))
@@ -280,7 +281,7 @@ fun main() {
         val src = read("core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt")
         assertTrue("attach 存在且按实例幂等", "fun attach(store: SkillDraftStore, nowMs: Long): Int" in src && "if (this.store === store) return items.size" in src)
         assertTrue("attach 推进 nextId", "nextId = maxOf(nextId, (loaded.maxOfOrNull { it.id } ?: 0L) + 1)" in src)
-        assertTrue("saveLocked 覆盖所有变动（offer×2/accept×2/dismiss×2/recordUse/restore/merge/delete + 定义）", countOf(src, "saveLocked()") >= 11)
+        assertTrue("saveLocked 覆盖所有变动（offer 含修订/accept 含修订/dismiss/recordUse/restore/merge/delete + 定义）", countOf(src, "saveLocked()") >= 16)
         assertTrue("offer 加了新草稿后写盘", "publish()\n        saveLocked()\n        Offer.Added(d)" in src)
         assertTrue("accept 后写盘", "publish()\n        saveLocked()\n        Decide.Accepted(u)" in src)
         assertTrue("dismiss 后写盘", "publish()\n        saveLocked()\n        Decide.Dismissed(d)" in src)

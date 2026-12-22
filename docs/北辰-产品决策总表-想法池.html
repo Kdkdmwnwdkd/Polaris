@@ -3569,7 +3569,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <td>2</td>
 <td><code>hermes-agent</code> 技能用中自改 + <code>ECC</code> 置信度 + <code>OpenDroid / Droidance</code> App 语境</td>
 <td>§11.17.5 余下：用中修正 / 按成功率排序 / App 维度</td>
-<td>待做（建议下一格）</td>
+<td><strong>已做（2026-12-22）</strong>，见 §11.17.5 第五格与下</td>
 </tr>
 <tr>
 <td>3</td>
@@ -3633,6 +3633,8 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <p>边界：不做 SQLite FTS5 索引 / 代码模式沙箱；不把全文塞回上下文（要看细节由模型自己再花一次 <code>read_file</code>）；本地存档保留工具原始输出以便读回逐字节一致，发往模型仍走统一打码链路；存档不进备份。</p>
 <p>写点：<code>core/ToolOutputSpool.kt</code>（新）；<code>core/ToolLimits.kt</code>（<code>truncateToolResult</code> 增 <code>spool</code> 参数与提示文案）；<code>tools/ToolAssembler.kt</code>（装配时安装）；六个既有 harness 编译闭包补 <code>ToolOutputSpool.kt</code>；不新增工具 / 服务，新登记 <code>ToolResultSpill</code> 一个存档点（AppGraph 55 → 56）。</p>
 <p>判据：11 条 <code>ToolOutputSpoolTest</code> + harness <code>run-tool-spool-verification.sh</code> 10 条（7 行为 + 3 读源码钉接线）+ 变异组 <code>toolspool</code> TB1–TB14 全捕获；单测 1898 → 1909（154 → 155 文件）、harness 基线 237 → 238、文本断言 2024 未增、工具面 66 未变。</p>
+<p><strong>已做（2026-12-22）：调研第 2 条落地——技能「用中修正」+ 置信度排序 + App 维度（§11.17.5 第五格）。</strong></p>
+<p>命中技能且办成、但这次实际走的抽象步骤与技能存的步骤不同 → 自动起草一张「修订版」待收下（同标题 / 同目标 / 同 App、<code>revisionOf</code> 指原技能）；<strong>收下才换</strong>：原技能只换步骤，<code>id</code> / 使用记录 / 状态全保留；同一原技能的待收下修订版只一张（步骤再变原地更新），不要或过期原技能不动。<code>SkillPrompt.confidence</code> 按最近三次成功率排（无记录 0.5 中性，不设阈值），<code>active</code> 依次按置信度 → 常用 → 同 App → 时间；<code>SkillDraft.cleanPkg</code> 校包名，草稿增 <code>appPkg</code> / <code>revisionOf</code>（落盘 VERSION 2 兼容读 v1），提示在当前前台已知时只留同 App 或通用的做法，未知照旧全量；<code>ChatViewModel</code> 两处 <code>noteGoal</code> 与 <code>memoryProvider</code> 传前台包名（仍 2785 行）。不改 5 条 / 800 字符上限、不新增工具 / object（AppGraph 56）；仍无模型润色 / 对话内卡片。详见 §11.17.5 第五格与判据。</p>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
 <p>这一节是回答一个具体问题：<strong>"是不是有些东西真机验完了，但没传上去？"</strong></p>
 <p>答案要先说清：<strong>没有。我没有真机，沙箱里也没有。</strong></p>

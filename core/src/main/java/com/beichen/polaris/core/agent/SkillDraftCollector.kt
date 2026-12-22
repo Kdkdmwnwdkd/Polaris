@@ -42,11 +42,17 @@ object SkillDraftCollector : TurnObserver {
     /** 已递进来、还没被下一个回合取走的目标原话。 */
     private var pendingGoal: String = ""
 
+    /** 与 [pendingGoal] 同一次递进来的前台包名（空 = 不知道）。 */
+    private var pendingPkg: String = ""
+
     /** 正在采集的回合 id（空 = 还没开始收）。 */
     private var turnId: String = ""
 
     /** 本回合取到的目标原话。 */
     private var goal: String = ""
+
+    /** 本回合目标所在的前台包名（空 = 不知道；认领与修订版按它过滤 / 归属）。 */
+    private var goalApp: String = ""
 
     /** 本回合已经收集到的抽象动作（封顶 24 条在 [SkillDraftBox.offer] 里做，这里照单全收）。 */
     private val steps = ArrayList<String>()
@@ -55,8 +61,16 @@ object SkillDraftCollector : TurnObserver {
 
     private var denied: Boolean = false
 
-    /** 发送前记下这一刻的目标原话（只留最新一句；回合开始时被取走）。 */
-    fun noteGoal(text: String) = synchronized(lock) { pendingGoal = text }
+    /**
+     * 发送前记下这一刻的目标原话与前台包名（只留最新一句；回合开始时被取走）。
+     *
+     * 为什么不把包名作为参数一路传进 `RealAgentLoop`：事件是排障材料、载荷越少越好，
+     * 且它和 `noteGoal` 是同一刻的事实，由发送入口一次递进来最不容易错位。
+     */
+    fun noteGoal(text: String, appPkg: String = "") = synchronized(lock) {
+        pendingGoal = text
+        pendingPkg = SkillDraft.cleanPkg(appPkg)
+    }
 
     /**
      * 清场（测试 / `AppGraph.resetAll`）：在途回合、已递未取的目标、计数全清。
@@ -66,8 +80,10 @@ object SkillDraftCollector : TurnObserver {
      */
     fun reset() = synchronized(lock) {
         pendingGoal = ""
+        pendingPkg = ""
         turnId = ""
         goal = ""
+        goalApp = ""
         steps.clear()
         followedSkill = false
         denied = false
@@ -90,7 +106,9 @@ object SkillDraftCollector : TurnObserver {
     private fun begin(id: String) {
         turnId = id
         goal = pendingGoal
+        goalApp = pendingPkg
         pendingGoal = ""
+        pendingPkg = ""
         steps.clear()
         followedSkill = false
         denied = false
@@ -115,21 +133,30 @@ object SkillDraftCollector : TurnObserver {
         // 第二格：目标命中一条活跃做法（试用中 / 常用）→ 这一回合就是「照着它办」：
         // 记一次可评价的使用（办成 / 不灵 / 不评价见 SkillPrompt.outcome），并且不再起草
         // 新草稿——否则同一条做法会自己繁殖出一张孪生草稿。
-        val matched = SkillPrompt.match(SkillDraftBox.snapshot(), goal)
+        val matched = SkillPrompt.match(SkillDraftBox.snapshot(), goal, goalApp)
         if (matched != null) {
             followedSkill = true
-            SkillPrompt.outcome(e.status)?.let { ok -> SkillDraftBox.recordUse(matched.id, ok) }
+            val ok = SkillPrompt.outcome(e.status)
+            if (ok != null) SkillDraftBox.recordUse(matched.id, ok)
+            // 第五格（用中修正）：办成了但这次实际走的步骤跟技能里存的不一样（App 改版 /
+            // 绕了更好的路）→ 起草一张修订版待收下；用户收下才换掉原技能的步骤。
+            if (ok == true) {
+                SkillPrompt.revisionSteps(matched, steps.toList())?.let { revised ->
+                    SkillDraftBox.offerRevision(matched.id, revised, clock(), goalApp)
+                }
+            }
         }
         if (SkillDraft.shouldDraft(e.status, steps.size, followedSkill, denied) &&
             SkillDraft.usableGoal(goal)
         ) {
             val title = SkillDraft.titleOf(goal)
             if (title != null) {
-                SkillDraftBox.offer(title, goal, steps.toList(), clock())
+                SkillDraftBox.offer(title, goal, steps.toList(), clock(), goalApp)
             }
         }
         turnId = ""
         goal = ""
+        goalApp = ""
         steps.clear()
         followedSkill = false
         denied = false
