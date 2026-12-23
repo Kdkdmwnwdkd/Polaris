@@ -19,26 +19,6 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/**
- * 内置 GGUF 模型目录条目。
- *
- * 全部为 HuggingFace 上广泛使用的 Q4_K_M 量化（体积/质量的黄金分割点）：
- * Q4_K_M 在 4bit 权重 + fp16 激活下，1.5B~4B 模型在手机 CPU 上可跑到
- * 5~15 tok/s，且文件 1~2.5GB，主流 8GB 内存机型无压力。
- *
- * @param supportsSystemPrompt false 时（如 Gemma-2）客户端不会注入系统提示，
- *       工具调用协议改为附在首条 user 消息上（见 LocalLlamaClient）。
- */
-data class GgufCatalogEntry(
-    val fileName: String,
-    val displayName: String,
-    val url: String,
-    val approxBytes: Long,
-    val paramSize: String,
-    val description: String,
-    val supportsSystemPrompt: Boolean = true
-)
-
 /** 已下载到本地的模型文件。 */
 data class DownloadedModel(
     val fileName: String,
@@ -59,90 +39,11 @@ class GgufModelStore(private val context: Context) {
 
     private val client = LlmHttp.download
 
-    /** 内置目录：按参数量升序，越靠后越吃内存。 */
-    fun catalog(): List<GgufCatalogEntry> = listOf(
-        GgufCatalogEntry(
-            fileName = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            displayName = "Qwen2.5 0.5B Instruct",
-            url = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            approxBytes = 398_000_000,
-            paramSize = "0.5B",
-            description = "体积最小、出字最快，闲聊与整理够用；复杂工具调用选 1.5B 起"
-        ),
-        GgufCatalogEntry(
-            fileName = "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            displayName = "Qwen2.5 1.5B Instruct",
-            url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            approxBytes = 1_037_000_000,
-            paramSize = "1.5B",
-            description = "官方量化，中英文均衡，入门首选"
-        ),
-        GgufCatalogEntry(
-            fileName = "qwen2.5-1.5b-instruct-q8_0.gguf",
-            displayName = "Qwen2.5 1.5B Instruct（Q8_0 · GPU 用）",
-            url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q8_0.gguf",
-            approxBytes = 1_894_532_128,
-            paramSize = "1.5B",
-            description = "想用 GPU 加速就选它：Adreno 驱动编不过 Q4_K 的着色器，Q8_0 才能卸载到显卡"
-        ),
-        GgufCatalogEntry(
-            fileName = "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
-            displayName = "Qwen2.5 Coder 1.5B",
-            url = "https://huggingface.co/lmstudio-community/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
-            approxBytes = 1_037_000_000,
-            paramSize = "1.5B",
-            description = "写代码专用微调，工具调用更稳"
-        ),
-        GgufCatalogEntry(
-            fileName = "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-            displayName = "Llama 3.2 1B Instruct",
-            url = "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-            approxBytes = 807_000_000,
-            paramSize = "1B",
-            description = "体积最小，英文强、中文一般"
-        ),
-        GgufCatalogEntry(
-            fileName = "gemma-2-2b-it-Q4_K_M.gguf",
-            displayName = "Gemma 2 2B IT",
-            url = "https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/main/gemma-2-2b-it-Q4_K_M.gguf",
-            approxBytes = 1_710_000_000,
-            paramSize = "2B",
-            description = "轻量多语言；不支持系统提示词",
-            supportsSystemPrompt = false
-        ),
-        GgufCatalogEntry(
-            fileName = "qwen2.5-3b-instruct-q4_k_m.gguf",
-            displayName = "Qwen2.5 3B Instruct",
-            url = "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
-            approxBytes = 1_881_000_000,
-            paramSize = "3B",
-            description = "质量/速度平衡点，推荐 6GB+ 内存"
-        ),
-        GgufCatalogEntry(
-            fileName = "qwen2.5-3b-instruct-q8_0.gguf",
-            displayName = "Qwen2.5 3B Instruct（Q8_0 · GPU 用）",
-            url = "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q8_0.gguf",
-            approxBytes = 3_616_088_480,
-            paramSize = "3B",
-            description = "3B 里唯一能用 GPU 的版本（Q4_K 在 Adreno 上必崩）；3.4GB，建议 8GB 内存"
-        ),
-        GgufCatalogEntry(
-            fileName = "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-            displayName = "Llama 3.2 3B Instruct",
-            url = "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-            approxBytes = 1_880_000_000,
-            paramSize = "3B",
-            description = "英文任务更强，中文一般"
-        ),
-        GgufCatalogEntry(
-            fileName = "Qwen3-4B-Q4_K_M.gguf",
-            displayName = "Qwen3 4B",
-            url = "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
-            approxBytes = 2_497_000_000,
-            paramSize = "4B",
-            description = "新一代架构，本地质量天花板；需 8GB+ 内存"
-        )
-    )
+    /**
+     * 内置推荐表。数据在 [GgufCatalog]（纯 Kotlin，零 Android），这里只委托——
+     * 保留下这个入口是为了让页面与测试不用关心存储实现。
+     */
+    fun catalog(): List<GgufCatalogEntry> = GgufCatalog.entries
 
     /** 本地已下载的模型（按修改时间倒序；跳过 .part 半成品）。 */
     fun listDownloaded(): List<DownloadedModel> =

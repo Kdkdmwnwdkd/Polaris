@@ -2558,6 +2558,20 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 判据：14 条 `MemoryPiiTest` + harness `run-memory-pii-verification.sh` 12 条（11 行为 + 1 读源码钉接线）+ 变异组 `memorypii` MM1–MM10 全捕获；单测 1937 → 1951（156 → 157 文件）、harness 基线 239 → 240、文本断言 2024 未增、工具面 66 未变。真机验证：对助手说「记住我的卡号是 6222 0212 3456 7894」→ 记忆页该条显示「[银行卡号已隐藏]」而非卡号；导出记忆 → 分享出的 Markdown 不含卡号、含占位符，并弹出已遮提示；升级前已记下的旧卡号条目导出时同样被打码、打开记忆页显示占位符（磁盘文件在其下次写入前保持原样）。
 
+**2026-12-23 第七十七轮**：§11.21.12 调研第 5 条落地——本地 GGUF 推荐表更新（Gemma 4 / Qwen3.5，零新依赖）。
+
+内置推荐表原来停在 Qwen2.5 / Qwen3-4B / Gemma 2 / Llama 3.2 一代；HuggingFace 上 Gemma 4 E2B / E4B 与 Qwen3.5 小尺寸已公开，包内 llama.cpp v0.7.0 的架构表也已有 `gemma4` / `qwen35`。本轮只换**数据**，不碰引擎、不破零依赖。先核了一件容易照抄错的事：**Qwen 4 没有小尺寸**——公开权重只有 35B-A3B（MoE，手机跑不动），且 2026-12 才发布、晚于 v0.7.0，架构表里只有 `qwen4exp` 没有 `qwen4`，所以不入表；小尺寸 Qwen 槽位换到 Qwen3.5。
+
+| 环节 | 做成什么 | 写歪了会怎样 |
+|---|---|---|
+| **数据与选型** | `core/llm/local/GgufCatalog.kt`（新，纯数据零 Android）：11 条按文件体积严格升序。Qwen3.5 0.8B / 2B / 4B（unsloth `Q4_K_M`）+ 2B / 4B 两档 `Q8_0`（GPU 用）；Gemma 4 E2B / E4B（unsloth `Q4_K_M` 3.1 / 4.8GB，原生 system 角色与工具调用）；Gemma 2 2B 保留（唯一 `supportsSystemPrompt=false`，1.7GB 给低内存机）；Qwen2.5 Coder 1.5B、Llama 3.2 1B / 3B 保留。URL 与字节数 2026-12-23 对 HuggingFace tree API 逐条核对 | URL 与文件名差一字符就 404 或存错名；体积写错量级页面 MB 全错；同名条目让 `modelFile` 指向随机文件；Qwen 4 成为点开就失败的死项 |
+| **纯数据可测** | 把 `GgufCatalogEntry` + 目录从 `GgufModelStore.kt` 抽出（原构造函数要 `Context`，表没法在 JVM 跑），`catalog()` 只剩 `GgufCatalog.entries` 一行委托；页面与 `LocalLlamaClient.supportsSystemPrompt` 调用点不变 | 表只能 grep、排序与唯一性全靠肉眼；抽出后留第二份硬编码表 |
+| **边界** | 不接 LiteRT / MNN、不改 llama.cpp、不加依赖、不新增工具 / 服务 / object（AppGraph 56）、`ChatViewModel` 仍 2785 行、`RealAgentLoop` 仍 1389 行；旧已下载模型照常在「已下载模型」列出与选用 | 顺手开引擎成大改；删掉 Gemma 2 让低内存机无档可选 |
+
+写点：`core/llm/local/GgufCatalog.kt`（新）；`core/llm/local/GgufModelStore.kt`（只剩委托）；新 harness `run-gguf-catalog-verification.sh` + `GgufCatalogVerification.kt`；新单测 `GgufCatalogTest.kt`；`mutation-gate.py` 新增 `ggufcatalog` 组。
+
+判据：9 条 `GgufCatalogTest` + harness 7 条（6 行为 + 1 读源码钉接线）+ 变异组 `ggufcatalog` GC1–GC9 全捕获；单测 1951 → 1960（157 → 158 文件）、harness 基线 240 → 241、文本断言 2024 未增、工具面 66 未变。真机验证：「本地模型」页出现 Qwen3.5 0.8B / 2B / 4B、Gemma 4 E2B / E4B 与两档 GPU 版；点一个下载后文件名与所选一致、能正常对话；选 Gemma 4 时系统提示词正常注入、选 Gemma 2 仍走首条 user 消息兜底；列表里没有 Qwen 4；以前下好的 qwen2.5 1.5B 仍在「已下载模型」里可选用。
+
 ## 1. 上手三条命令
 
 ```bash

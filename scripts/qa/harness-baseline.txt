@@ -966,4 +966,11 @@
 #   截断边界先打码后截断不留半截卡号 / 旧库读入净化且只读不改磁盘 / restoreAll 恢复净化回写 /
 #   自动抽取先打码且判重键一致）+ 1 条读源码钉接线（MemoryStore 三处写入与 MemoryExport 正文·标签
 #   与 MemoryAutoCapture 都真调到 PiiMask.mask、导出 Toast 提示、三个纯文件零 Android）。
-240
+
+# 2026-12-23：240 → 241（新增 run-gguf-catalog-verification.sh，§11.21.12 第 5 条：GGUF 推荐表更新
+#   ——Gemma 4 E2B/E4B、Qwen3.5 0.8B/2B/4B 替换旧小尺寸 Qwen，Gemma 2 留作低内存兜底，Qwen 4 不入表）。
+#   7 条：6 条行为（按体积严格升序 / 文件名·显示名·地址唯一且 URL 末段等于文件名 / 体积量级·量化后缀·
+#   参数量·单行描述 / 新一代五项在表且 Gemma 4 支持系统提示词·不支持者只剩 Gemma 2 / Qwen 4 不入表 /
+#   GPU 档恰两个 Q8_0 且互标）+ 1 条读源码钉接线（GgufModelStore.catalog 只委托 GgufCatalog.entries·
+#   不再留第二份表·GgufCatalog 零 Android·客户端仍按表查 supportsSystemPrompt）。
+241

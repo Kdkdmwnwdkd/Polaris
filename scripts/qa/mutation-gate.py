@@ -1370,6 +1370,21 @@ GROUPS = {
             "com.beichen.polaris.skill.SkillMarkdownTest",
         ],
     },
+    # §11.21.12 第 5 条「GGUF 推荐表更新」（2026-12-23，纯数据）：
+    # GgufCatalog 从 GgufModelStore 抽出（零 Android）后才能真编真跑。坏法都是
+    # 「不崩、不报错，只是下不动 / 显示错 / 排序乱 / 模板走错」：URL 与文件名不一致、
+    # 体积写错量级或排序破坏、文件名重复、新一代缺项、Qwen 4 混入、Gemma 4 沿用旧
+    # supportsSystemPrompt=false、GPU 档不写 Q8_0 / 不标 GPU 用、Gemma 2 的系统提示词
+    # 兜底被抹掉。
+    "ggufcatalog": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+            "core/src/test/java/com/beichen/polaris/core/llm/local/GgufCatalogTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.llm.local.GgufCatalogTest",
+        ],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -9424,6 +9439,90 @@ MUTATIONS = [
         "new": r'''        .let { it }
         .take(MAX_CONTENT)''',
         "expect": ["自动抽取的候选"],
+    },
+    # ---------------- GGUF 推荐表（§11.21.12 第 5 条，2026-12-23） ----------------
+    {
+        # 地址指向同仓库另一个量化文件：文件名仍是 Q4_K_M，但下载回来的是 Q4_K_S。
+        "id": "GC1 URL 与文件名不一致",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            url = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",''',
+        "new": r'''            url = "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_S.gguf",''',
+        "expect": ["下载地址是 HuggingFace"],
+    },
+    {
+        # 体积写错量级：1.28GB 写成 12.8MB，页面显示与内存提示全错。
+        "id": "GC2 体积写错量级",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            approxBytes = 1_280_835_840,''',
+        "new": r'''            approxBytes = 12_808_358,''',
+        "expect": ["体积量级与量化口径自洽"],
+    },
+    {
+        # 两个条目同名：modelFile(active) 指向哪个文件由下载顺序决定。
+        "id": "GC3 文件名重复",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            fileName = "gemma-4-E4B-it-Q4_K_M.gguf",''',
+        "new": r'''            fileName = "gemma-4-E2B-it-Q4_K_M.gguf",''',
+        "expect": ["文件名与显示名唯一"],
+    },
+    {
+        # 排序破坏：最大文件被塞到中间，列表的「越小越靠前」不成立。
+        "id": "GC4 排序破坏",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            approxBytes = 4_977_171_584,''',
+        "new": r'''            approxBytes = 1_000_000_000,''',
+        "expect": ["推荐表按文件体积严格升序"],
+    },
+    {
+        # 新一代缺项：Gemma 4 E4B 没进表，只有 E2B。
+        "id": "GC5 缺 Gemma 4 E4B",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            displayName = "Gemma 4 E4B IT",''',
+        "new": r'''            displayName = "Gemma 4 E4B",''',
+        "expect": ["新一代在表内"],
+    },
+    {
+        # Qwen 4 混进表：35B-A3B 的权重在手机上下载 / 加载都不现实。
+        "id": "GC6 Qwen 4 混进表",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            displayName = "Qwen3.5 4B",''',
+        "new": r'''            displayName = "Qwen4 4B",''',
+        "expect": ["Qwen 4 不入表"],
+    },
+    {
+        # Gemma 4 沿用 Gemma 2 的 false：客户端把系统提示词塞进首条 user 消息。
+        "id": "GC7 Gemma 4 标成不支持系统提示词",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            description = "Gemma 4 小模型（E2B 生效约 2.3B），原生系统提示词与工具调用；建议 8GB 内存"''',
+        "new": r'''            description = "Gemma 4 小模型（E2B 生效约 2.3B），原生系统提示词与工具调用；建议 8GB 内存",
+            supportsSystemPrompt = false''',
+        "expect": ["Gemma 2 保留"],
+    },
+    {
+        # GPU 档不标「GPU 用」：用户不知道自己选的是显卡版。
+        "id": "GC8 GPU 档漏标",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            displayName = "Qwen3.5 2B（Q8_0 · GPU 用）",''',
+        "new": r'''            displayName = "Qwen3.5 2B（Q8_0）",''',
+        "expect": ["GPU 版只有 Q8_0"],
+    },
+    {
+        # Gemma 2 的系统提示词兜底被删：它会被当普通模板注入 system 角色。
+        "id": "GC9 Gemma 2 兜底被抹掉",
+        "group": "ggufcatalog",
+        "file": "core/src/main/java/com/beichen/polaris/core/llm/local/GgufCatalog.kt",
+        "old": r'''            description = "轻量多语言；不支持系统提示词（小内存机可选）",
+            supportsSystemPrompt = false''',
+        "new": r'''            description = "轻量多语言；不支持系统提示词（小内存机可选）"''',
+        "expect": ["Gemma 2 保留"],
     },
 ]
 
