@@ -2572,6 +2572,22 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 判据：9 条 `GgufCatalogTest` + harness 7 条（6 行为 + 1 读源码钉接线）+ 变异组 `ggufcatalog` GC1–GC9 全捕获；单测 1951 → 1960（157 → 158 文件）、harness 基线 240 → 241、文本断言 2024 未增、工具面 66 未变。真机验证：「本地模型」页出现 Qwen3.5 0.8B / 2B / 4B、Gemma 4 E2B / E4B 与两档 GPU 版；点一个下载后文件名与所选一致、能正常对话；选 Gemma 4 时系统提示词正常注入、选 Gemma 2 仍走首条 user 消息兜底；列表里没有 Qwen 4；以前下好的 qwen2.5 1.5B 仍在「已下载模型」里可选用。
 
+**2026-12-23 第七十八轮**：§11.21.12 调研第 6 条立项——背景屏 spike（Droidance 路线：shell 身份虚拟屏 + 纯截图）。**产品代码零改动，结论待真机。**
+
+§11.17.6(4) 的「把 agent 挪到另一块屏上」不能靠模拟器拍板：依赖隐藏 API、shell（uid 2000）身份与厂商 ROM。按原口径「立项 spike，不塞小步」，这轮只把**能失败的最小实验**立起来，不接产品路径。
+
+| 环节 | 结论 |
+|---|---|
+| **对面路线（2026-12-23 复核 README，290★）** | 自连无线调试（mDNS → SPAKE2 配对 → 本地 RSA 的 TLS ADB）或 Root/Shizuku 拉起常驻 shell 身份进程（Sidecar）→ 建独立虚拟屏并在上面打开已装 App（同一份账号数据）→ 只读该屏截图做纯视觉循环，点击 / 输入 / 滑动都发往同一块屏。限制：Android 11+；11–13 实验性（无独立焦点、按键/文字输入短暂占主屏焦点、11/12 锁屏后停）；低内存与 Android Go 不支持；小米系开「USB 调试（安全设置）」、OPPO/一加/realme 关「权限监控」；部分 App 检测开发者选项/无线调试 |
+| **我们已有 / 缺什么** | 已有前半段：`automation/adb/`（mDNS 发现、SPAKE2 配对、TLS ADB、shell v2、`AdbSession`）、`ShizukuShellUserService`（uid 2000 常驻）、`ShellChannels`（Shizuku → 无线 ADB）。缺后半段：shell 身份建虚拟屏、拉 Activity 上屏、`ImageReader` 取帧、定向输入（`input -d` 待验）；文字输入更硬——`input text` 只 ASCII，对面自建输入法。现有 `takeScreenshotViaA11y` 只截主屏；MediaProjection 已在 W-12 删除，不为它复活 |
+| **本轮交付** | `docs/research/14-background-screen-spike-2026-12-23.md`（路线、缺口、最小验证定义、隐藏 API 事实、风险、Go/No-go、不学清单）；`docs/qa/背景屏-spike-真机清单-v1.md`（B1–B5 人工清单）；`scripts/qa/device/background-screen-spike.sh`（13 项 AUTO 预检 + 报告骨架；不建屏、不拉 App、不改设置） |
+| **为什么本轮不写产品代码** | 隐藏 API 重载按 API 级别变（已核 AOSP `android14-release` 的 `DisplayManagerGlobal.createVirtualDisplay(Context, MediaProjection, VirtualDisplayConfig, VirtualDisplay.Callback, Executor)` 无 `@RequiresPermission`，30–32 要按各自分支核对）；沙箱没有 Android SDK / 真机，写出来无法验证；不把未验证的手塞进 `HandContract` / `AppGraph` / 工具面 |
+| **边界** | 不新建服务/工具/单例（AppGraph 56）、不接 `HandRouter`、不复活 MediaProjection、不改 `ChatViewModel`（2785 行）/`RealAgentLoop`（1389 行）；预检只读 `getprop` / `pm path` / `dumpsys` / help 文本，不安装、不卸载、不改设置；不学对面的默认留原始截图日志、软性人工确认、shell 目录卸载不删 |
+
+写点：`docs/research/14-background-screen-spike-2026-12-23.md`（新）；`docs/qa/背景屏-spike-真机清单-v1.md`（新）；`scripts/qa/device/background-screen-spike.sh`（新）；`scripts/qa/device/README.md`、`docs/research/README.md` 各一节；总表 §11.17.6(4) / §11.21.12 / §12 同步；HTML 重生成。
+
+判据：`bash -n` 通过；无 adb / 无设备 → SKIP exit 2；临时 mock adb 走通 PASS（exit 0）与 FAIL（exit 1）两路并生成报告骨架。产品代码零改动：单测 1960、harness 基线 241、文本断言 2024（87 文件）、工具面 66、AppGraph 56、`ChatViewModel` 2785 行、`RealAgentLoop` 1389 行均未变。真机验证/下一步：按 `docs/qa/背景屏-spike-真机清单-v1.md` 在 S1（11–12）/ S2（14–15）/ S3（小米系与 OPPO 系）上跑预检与（下轮写出的）最小验证入口，按 research 14 §6 填 GO / NO-GO / 仅部分机型。
+
 ## 1. 上手三条命令
 
 ```bash

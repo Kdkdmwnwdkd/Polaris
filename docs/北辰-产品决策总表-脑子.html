@@ -2490,6 +2490,7 @@ harness 基线仍 238（未加新脚本）、文本断言 2024 未增、工具�
 <p>需要 Android 14+ 和 Shizuku 或自连 ADB。Operit 也有 virtual displays。</p>
 <p><strong>这条解决的是手机 agent 最根本的体验问题：它干活的时候你不能用手机。</strong> 我们的方案里，agent 占着前台，用户只能干等——这正是"我十分钟它要一个多小时"的另一半原因。</p>
 <p>代价是它绕开了无障碍，走 ADB 注入。我们短期做不到，但<strong>这条得写进路线图</strong>：等哪天要解"长任务"，后台屏是绕不过去的。</p>
+<p><strong>已立项（2026-12-23）</strong>：spike 方案、真机清单与设备预检见 §11.21.12 第 6 条与 <a href="research/14-background-screen-spike-2026-12-23.md"><code>research/14-background-screen-spike-2026-12-23.md</code></a>——先做「用已有 shell 身份建一块虚拟屏 + 截一张图」，结论待真机。</p>
 <h4>11.17.7 还有四条零散的，都是几十行的事</h4>
 <div class="tblwrap"><table>
 <thead>

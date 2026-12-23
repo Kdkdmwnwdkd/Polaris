@@ -3593,7 +3593,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <td>6</td>
 <td><code>Droidance</code> 自连无线调试 → Sidecar → 虚拟屏 → 纯截图</td>
 <td>§11.17.6(4) 背景屏：公开路线有了，需真机、ROM 差异大</td>
-<td>立项 spike，不塞小步</td>
+<td><strong>已立项（2026-12-23）</strong>，见下</td>
 </tr>
 </tbody>
 </table></div>
@@ -3732,6 +3732,40 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 </table></div>
 <p>写点：<code>core/llm/local/GgufCatalog.kt</code>（新）；<code>core/llm/local/GgufModelStore.kt</code>（只剩委托）；新 harness <code>run-gguf-catalog-verification.sh</code> + <code>GgufCatalogVerification.kt</code>；新单测 <code>core/src/test/.../llm/local/GgufCatalogTest.kt</code>；<code>mutation-gate.py</code> 新增 <code>ggufcatalog</code> 组。</p>
 <p>判据：9 条 <code>GgufCatalogTest</code> + harness <code>run-gguf-catalog-verification.sh</code> 7 条（6 行为 + 1 读源码钉接线）+ 变异组 <code>ggufcatalog</code> GC1–GC9 全捕获；单测 1951 → 1960（157 → 158 文件）、harness 基线 240 → 241、文本断言 2024 未增、工具面 66 未变。真机验证：「本地模型」页出现 Qwen3.5 0.8B / 2B / 4B、Gemma 4 E2B / E4B 与两档 GPU 版；点一个下载后文件名与所选条目一致、能正常对话；选 Gemma 4 时系统提示词正常注入，选 Gemma 2 仍走首条 user 消息兜底；列表里没有 Qwen 4；以前下好的 qwen2.5 1.5B 仍在「已下载模型」里可选用。</p>
+<p><strong>已立项（2026-12-23）：调研第 6 条——背景屏 spike（Droidance 路线：shell 身份虚拟屏 + 纯截图），本轮产品代码零改动。</strong></p>
+<p>§11.17.6(4) 的「把 agent 挪到另一块屏上」不能靠模拟器拍板：它依赖隐藏 API、shell（uid 2000）身份与厂商 ROM。按原口径「立项 spike，不塞小步」，这一轮只把<strong>能失败的最小实验</strong>立起来，不接产品路径。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>对面路线（2026-12-23 复核 README，290★）</strong></td>
+<td>三件套：自连无线调试（mDNS → SPAKE2 配对 → 本地 RSA 的 TLS ADB 客户端）或 Root/Shizuku 拉起常驻 shell 身份进程（Sidecar）→ Sidecar 建独立虚拟屏并打开已装 App（同一份账号数据）→ 只读该屏截图做纯视觉循环，点击 / 输入 / 滑动都发往同一块屏。<strong>限制</strong>：Android 11+；11–13 实验性（无虚拟屏独立焦点，按键/文字输入会短暂占主屏焦点；11/12 锁屏后停）；低内存设备与 Android Go 不支持；小米系要开「USB 调试（安全设置）」，OPPO/一加/realme 要关「权限监控」；部分 App 会检测开发者选项/无线调试</td>
+</tr>
+<tr>
+<td><strong>我们已有 / 缺什么</strong></td>
+<td><strong>前半段已有</strong>：<code>automation/adb/</code>（mDNS 发现、SPAKE2 配对、TLS ADB 客户端、shell v2、<code>AdbSession</code>）、<code>ShizukuShellUserService</code>（uid 2000 常驻）、<code>ShellChannels</code>（Shizuku → 无线 ADB）。<strong>缺后半段</strong>：以 shell 身份建虚拟屏、把 Activity 拉到该屏、从 <code>ImageReader</code> 取帧、定向输入（<code>input -d</code> 待验）；<strong>文字输入是更硬的缺口</strong>（<code>input text</code> 只 ASCII，对面自建输入法）。现有 <code>takeScreenshotViaA11y</code> 只能截主屏；MediaProjection 已在 W-12 删除，不为这条复活</td>
+</tr>
+<tr>
+<td><strong>本轮交付</strong></td>
+<td><code>docs/research/14-background-screen-spike-2026-12-23.md</code>（路线、缺口、最小验证定义、隐藏 API 事实、风险、Go/No-go、不学清单）；<code>docs/qa/背景屏-spike-真机清单-v1.md</code>（照着跑/填）；<code>scripts/qa/device/background-screen-spike.sh</code>（设备预检 + 报告骨架；<strong>不建屏、不拉 App、不改设置</strong>）</td>
+</tr>
+<tr>
+<td><strong>为什么本轮不写产品代码</strong></td>
+<td>隐藏 API 重载按 API 级别变（已核 AOSP <code>android14-release</code> 的 <code>DisplayManagerGlobal.createVirtualDisplay(Context, MediaProjection, VirtualDisplayConfig, VirtualDisplay.Callback, Executor)</code> 无 <code>@RequiresPermission</code>，但 30–32 要按各自分支核对）；沙箱没有 Android SDK / 真机，写出来无法验证；不把未验证的手塞进 <code>HandContract</code> / <code>AppGraph</code> / 工具面</td>
+</tr>
+<tr>
+<td><strong>边界</strong></td>
+<td>不新建服务 / 工具 / 单例（AppGraph 56）、不接 <code>HandRouter</code>、不复活 MediaProjection、不改 <code>ChatViewModel</code>（2785 行）/ <code>RealAgentLoop</code>（1389 行）；预检只读 <code>getprop</code> / <code>pm path</code> / <code>dumpsys</code> / help 文本，不安装、不卸载、不改任何设置；不学对面的默认留原始截图日志、软性人工确认、shell 目录卸载不删</td>
+</tr>
+</tbody>
+</table></div>
+<p>写点：<code>docs/research/14-background-screen-spike-2026-12-23.md</code>（新）；<code>docs/qa/背景屏-spike-真机清单-v1.md</code>（新）；<code>scripts/qa/device/background-screen-spike.sh</code>（新）；<code>scripts/qa/device/README.md</code> 与 <code>docs/research/README.md</code> 各一节；总表本节、§11.17.6(4)、§12、<code>HANDOFF.md</code> 同步；HTML 重生成。</p>
+<p>判据：预检 13 项 AUTO（S1 API ≥ 30 / S2 非低内存·Go / S3 uid 2000 / S4 <code>app_process</code>·<code>am</code>·<code>input</code>·<code>pm</code> 齐 / S5 被测包 APK 可被 shell 读 / S6 <code>input -d</code> / S7 <code>am --display</code> / S8–S13 通道·主屏·锁屏·内存·品牌提醒）+ 人工清单（B1 通道与身份、B2 最小验证五步、B3 焦点/锁屏/后台、B4 兼容与归因、B5 结论）。本地验证：<code>bash -n</code> 通过；无 adb / 无设备 → SKIP exit 2；临时 mock adb 走通 PASS（exit 0）与 FAIL（exit 1）两路并生成报告骨架。产品代码零改动：单测 1960、harness 基线 241、文本断言 2024（87 文件）、工具面 66、AppGraph 56、<code>ChatViewModel</code> 2785 行、<code>RealAgentLoop</code> 1389 行均未变。<strong>结论待真机，不写成已通过</strong>。</p>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
 <p>这一节是回答一个具体问题：<strong>"是不是有些东西真机验完了，但没传上去？"</strong></p>
 <p>答案要先说清：<strong>没有。我没有真机，沙箱里也没有。</strong></p>

@@ -76,6 +76,7 @@
 | [11-deepseek-harness-2026-11-13.md](11-deepseek-harness-2026-11-13.md) | DeepSeek Harness（`dsh`）拆解：Cordis 五概念、五种事件分发、工具执行流水线、轮次生命周期、59 包切分粒度 |
 | [12-on-device-feasibility.md](12-on-device-feasibility.md) | **端上可行性**：按「断电脑可用」重新分类 16 个项目（端上自跑 / PC 侧控制 / 纯桌面）、B 类 star 最高的三个原因、端上六条硬约束、端上独有能力清单、功能可行性矩阵与六步路线 |
 | [13-public-scan-2026-12-22.md](13-public-scan-2026-12-22.md) | **2026-12 公开项目复查（代码零改动）**：context-mode 的工具输出存档（→ 我们的截断找回）、hermes-agent / ECC / OpenDroid 的技能「用中修正 + 置信度 + App 维度」、Droidance 的虚拟屏路线（§11.17.6(4)）、agentskills.io 技能标准、LiteRT-LM 0.21 / Gemma 4、Hindsight 记忆防线；含 A2UI / MCP Apps 等不学清单与旧记录校正 |
+| [14-background-screen-spike-2026-12-23.md](14-background-screen-spike-2026-12-23.md) | **背景屏 spike 立项（§11.17.6(4) / §11.21.12 第 6 条，产品代码零改动）**：Droidance 路线复核（自连无线调试 → shell 身份 → 虚拟屏 → 纯截图）、我们已有与缺口（ADB 客户端 / Shizuku UserService 已有；缺建屏 / 上屏 / 取帧 / 定向输入与文字输入）、最小验证定义与隐藏 API 事实、风险与 Go/No-go 判据、不学清单；真机清单见 `docs/qa/背景屏-spike-真机清单-v1.md`，预检脚本 `scripts/qa/device/background-screen-spike.sh` |
 
 ## 本目录与产品代码的关系
 

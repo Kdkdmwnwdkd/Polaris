@@ -40,6 +40,23 @@ ADB=… bash r1-interrupt.sh verify     # 重启后检查修复结果
 `executeOne` 开头，审批弹窗的 30 秒倒计时也被算进「已越过执行边界」，
 用户犹豫时进程被杀，重启后会被告知一个从未发生的写操作「可能已生效」。
 
+## background-screen-spike.sh —— 背景屏 spike 的设备预检 + 报告骨架（§11.21.12 第 6 条）
+
+```bash
+ADB=adb bash background-screen-spike.sh --out qa-logs --pkg com.beichen.polaris
+```
+
+产出 `qa-logs/background-screen-spike-<型号>-<API>-<时间>.md`：A 段是脚本判的 AUTO 前置项
+（API ≥ 30、非低内存/Go、adb shell = uid 2000、`app_process/am/input/pm` 在、被测包 APK 可被
+shell 读、`input -d` 与 `am --display` 是否在帮助里、Shizuku/无线调试状态、主屏参数、品牌已知
+开关），B 段是留给人勾的清单，C 段是结论。退出码：0 = AUTO 硬项通过（**不等于**背景屏可用），
+1 = 有硬项 FAIL，2 = 没设备 / 没 adb（什么都没测）。
+
+它**不建虚拟屏、不启动第三方 App、不改系统设置**——只读 `getprop` / `pm path` / `dumpsys` /
+`input`、`am` 的帮助文本。真正的「建一块屏 + 截一张图」最小验证入口要等 spike 立项评审之后
+再写；方案、缺口与 Go/No-go 判据见 `docs/research/14-background-screen-spike-2026-12-23.md`，
+操作清单见 `docs/qa/背景屏-spike-真机清单-v1.md`。
+
 ## 环境说明（2026-11-03 实测）
 
 在 4 vCPU / 8 GiB、`-accel off`、软件渲染的云端模拟器上：冷启动 50–60 秒，
