@@ -100,6 +100,8 @@ import androidx.core.content.ContextCompat
 import com.beichen.polaris.core.agent.AskUserBroker
 import com.beichen.polaris.core.agent.APPROVAL_TIMEOUT_MS
 import com.beichen.polaris.core.agent.PlanBroker
+import com.beichen.polaris.core.agent.SkillChatCard
+import com.beichen.polaris.core.agent.SkillDraftBox
 import com.beichen.polaris.core.llm.ModelPricing
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -187,7 +189,9 @@ fun ChatScreen(
     onOpenContainer: () -> Unit,
     onManagePrompts: () -> Unit,
     /** §11.21.7：停止气泡上的「去自动备份」——直达「编辑器 → 自动备份」区（不自动撤回）。 */
-    onOpenFileBackup: () -> Unit = {}
+    onOpenFileBackup: () -> Unit = {},
+    /** §11.17.5 对话内技能草稿卡的「查看全部」——去技能草稿页管合并 / 删除 / 恢复。 */
+    onOpenSkillDrafts: () -> Unit = {}
 ) {
     val messages by vm.messages.collectAsStateWithLifecycle()
     val streamDraft by vm.streamDraft.collectAsStateWithLifecycle()
@@ -609,6 +613,23 @@ fun ChatScreen(
         vm.relayPending.collectAsStateWithLifecycle().value?.let { card ->
             RelayCard(card = card, onHandBack = { vm.handBackRelay(card.id) })
         }
+        // §11.17.5 人工关卡的对话内卡片：有未过期的「待收下」技能草稿时，与上面几张卡同一槽。
+        // 挑哪张 / 截几步 / 回执说什么在纯逻辑 SkillChatCard；状态机调用在宿主，卡片里不持 VM。
+        SkillChatCard.of(SkillDraftBox.drafts.collectAsStateWithLifecycle().value, System.currentTimeMillis())
+            ?.let { card ->
+                SkillChatCardView(
+                    card = card,
+                    onAccept = {
+                        val r = SkillDraftBox.accept(card.draft.id, System.currentTimeMillis())
+                        Toast.makeText(ctx, SkillChatCard.acceptText(card.draft, r), Toast.LENGTH_SHORT).show()
+                    },
+                    onDismiss = {
+                        val r = SkillDraftBox.dismiss(card.draft.id, System.currentTimeMillis())
+                        Toast.makeText(ctx, SkillChatCard.dismissText(r), Toast.LENGTH_SHORT).show()
+                    },
+                    onOpenAll = onOpenSkillDrafts
+                )
+            }
         // W-28：输入框打 @ 时，上方出现工作区文件建议（选中即替换为 @路径）
         val mentionQuery = com.beichen.polaris.core.text.MentionLogic.activeQueryAtEnd(input)
         if (mentionQuery != null) {

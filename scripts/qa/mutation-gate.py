@@ -1385,6 +1385,27 @@ GROUPS = {
             "com.beichen.polaris.core.llm.local.GgufCatalogTest",
         ],
     },
+    # §11.17.5 第六格「技能草稿的对话内卡片」（2026-12-24）：SkillChatCard 纯选择 / 措辞 +
+    # 宿主接线。坏法都是「不崩、不报错，只是把卡递错 / 递错人」：把试用常用也当待收下、
+    # 过期没扫掉的也递出来、多张时给最旧的（刚办完的那张看不到）、总数把过期也算上、步骤
+    # 不封顶把输入栏挤出屏、修订版不提、修订版回执说成「先在试用中」、过期说成已收下、
+    # 不要回执写成收下、另有张数少减一。
+    "skillchat": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/SkillChatCardTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.SkillChatCardTest",
+        ],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -9523,6 +9544,114 @@ MUTATIONS = [
             supportsSystemPrompt = false''',
         "new": r'''            description = "轻量多语言；不支持系统提示词（小内存机可选）"''',
         "expect": ["Gemma 2 保留"],
+    },
+    # ---------------- 技能草稿对话内卡片（§11.17.5 第六格，2026-12-24） ----------------
+    {
+        # 不滤状态：试用中 / 常用 / 已停用也进卡，用户以为还能再收一次。
+        "id": "SC1 不滤状态（活跃 / 已停用也当待收下）",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''            it.status == SkillDraftBox.Status.PENDING && nowMs < it.expiresAtMs''',
+        "new": r'''            nowMs < it.expiresAtMs''',
+        "expect": ["只认待收下"],
+    },
+    {
+        # 不看过期：sweep 之前到点的待收下仍递出来，点收下只得到「已过期」。
+        "id": "SC2 过期的不排除",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''            it.status == SkillDraftBox.Status.PENDING && nowMs < it.expiresAtMs''',
+        "new": r'''            it.status == SkillDraftBox.Status.PENDING''',
+        "expect": ["过期"],
+    },
+    {
+        # 多张给最旧的：刚办完的那件事对应的卡看不到。
+        "id": "SC3 多张时给最旧的",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''        val top = pending.maxByOrNull { it.id } ?: return null''',
+        "new": r'''        val top = pending.minByOrNull { it.id } ?: return null''',
+        "expect": ["多张待收下时先给最新"],
+    },
+    {
+        # 总数把过期的也数上：卡上「另有 N 张」比真实可收的多。
+        "id": "SC4 待收下总数把过期的也算上",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''            pendingTotal = pending.size''',
+        "new": r'''            pendingTotal = drafts.size''',
+        "expect": ["待收下总数只数未过期"],
+    },
+    {
+        # 另有张数少减一：只有一张时也说「另有 1 张」。
+        "id": "SC5 另有张数没减一",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''        val others: Int get() = pendingTotal - 1''',
+        "new": r'''        val others: Int get() = pendingTotal''',
+        "expect": ["待收下总数只数未过期"],
+    },
+    {
+        # 步骤不封顶：24 步把输入栏挤出屏幕。
+        "id": "SC6 步骤不封顶",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''        val shown = top.steps.take(MAX_STEPS)''',
+        "new": r'''        val shown = top.steps''',
+        "expect": ["步骤封顶 5 步"],
+    },
+    {
+        # 上限改成 4：卡上少画一步、隐藏步数多一。
+        "id": "SC7 步骤上限改成 4",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''    const val MAX_STEPS: Int = 5''',
+        "new": r'''    const val MAX_STEPS: Int = 4''',
+        "expect": ["步骤封顶 5 步"],
+    },
+    {
+        # 修订版标记恒 false：修订版被画成「学会一个新做法」。
+        "id": "SC8 修订版不提",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''        val revision: Boolean get() = draft.revisionOf > 0L''',
+        "new": r'''        val revision: Boolean get() = false''',
+        "expect": ["修订版带修订标记"],
+    },
+    {
+        # 修订版回执按普通说：已在常用的原技能被说成「先在试用中」。
+        "id": "SC9 修订版回执按普通说",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''            if (was.revisionOf > 0L && result.draft.id != was.id) {''',
+        "new": r'''            if (false) {''',
+        "expect": ["收下修订版且换到原技能"],
+    },
+    {
+        # 过期说成已收下：根本没有收进试用。
+        "id": "SC10 收下时过期说成已收下",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''        is SkillDraftBox.Decide.Expired -> EXPIRED_TEXT
+        else -> GONE_TEXT
+    }
+
+    /** 点「不要」之后的回执（与技能草稿页同一套话）。 */''',
+        "new": r'''        is SkillDraftBox.Decide.Expired -> "已收下：先在试用中，办成一次才转常用"
+        else -> GONE_TEXT
+    }
+
+    /** 点「不要」之后的回执（与技能草稿页同一套话）。 */''',
+        "expect": ["过期或已不在的回执"],
+    },
+    {
+        # 不要的回执写成收下：用户以为这张草稿被收下了。
+        "id": "SC11 不要回执写成收下",
+        "group": "skillchat",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+        "old": r'''        is SkillDraftBox.Decide.Dismissed -> "已不要：这张草稿撤下了"''',
+        "new": r'''        is SkillDraftBox.Decide.Dismissed -> "已收下：先在试用中，办成一次才转常用"''',
+        "expect": ["过期或已不在的回执"],
     },
 ]
 

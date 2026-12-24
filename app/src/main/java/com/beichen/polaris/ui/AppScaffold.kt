@@ -649,7 +649,8 @@ private fun ScreenHost(
                         onOpenGuide = { onNavigate(AppDest.PERMISSION_GUIDE) },
                         onOpenContainer = { onNavigate(AppDest.CONTAINER) },
                         onManagePrompts = { onNavigate(AppDest.PROMPTS) },
-                        onOpenFileBackup = onOpenEditorBackup
+                        onOpenFileBackup = onOpenEditorBackup,
+                        onOpenSkillDrafts = { onNavigate(AppDest.SKILL_DRAFTS) }
                     )
                     // 功能一：模型页不再硬跳对话页——从哪来往哪回（抽屉来的回抽屉关闭态，空态直达的回对话页）
                     AppDest.MODEL -> ModelConfigScreen(vm) { onBack() }

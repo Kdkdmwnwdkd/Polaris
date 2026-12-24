@@ -1990,8 +1990,8 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p>判据：24 条单测（<code>SkillDraftTest</code> 9 + <code>SkillDraftBoxTest</code> 15）+ harness <code>run-skill-draft-verification.sh</code><br />
 10 条（5 行为 + 5 读源码钉接线）+ 变异组 <code>skilldraft</code> SD1–SD26 全捕获；单测 1836 → 1860（148 → 150 文件）、<br />
 harness 基线 234 → 235、文本断言 2024 未增、工具面 66 未变。</p>
-<p><strong>未做（截至 2026-12-22 第五格后）</strong>：让模型润色 / 「改一改」、草稿的对话内卡片（现在在设置页）；<br />
-其余（进提示 / 落盘 / 合并删除 / App 维度 / 用中修正）见下方各格「已做」。</p>
+<p><strong>未做（截至 2026-12-24 第六格后）</strong>：让模型润色 / 「改一改」；<br />
+其余（进提示 / 落盘 / 合并删除 / App 维度 / 用中修正 / 对话内卡片）见下方各格「已做」。</p>
 <p><strong>已做（2026-12-22）：技能注入系统提示（第二格）——收下的做法真进提示、按目标认领一次使用、按结果记账。</strong></p>
 <p>第一格把状态机立起来之后，收下的草稿只是状态变了：模型看不到它，<code>recordUse</code> 在生产里也零调用。<br />
 这一格补上闭环（<code>core/agent/SkillPrompt.kt</code>，零 Android，纯函数）：</p>
@@ -2210,6 +2210,42 @@ SD-09 读源码钉页面合并 / 删除入口）+ 变异组 <code>skilldraft</co
 （SP-11 + SP-07 钉 App 参数）、<code>run-skill-store</code> 10 条断言更新（版本 2 / 兼容 1 / 16 处 saveLocked）；<br />
 变异组 <code>skilldraft</code> 37 → 45（SD38–SD45）、<code>skillprompt</code> 14 → 25（SP15–SP25）、<code>skillstore</code> 24 → 29（SK25–SK29）全捕获；<br />
 harness 基线仍 238（未加新脚本）、文本断言 2024 未增、工具面 66 未变。</p>
+<p><strong>已做（2026-12-24）：对话内草稿卡（第六格）——待收下的做法回到对话页，不必再去设置页找。</strong></p>
+<p>第一格起「人工关卡」的卡只在「设置 → 数据 → 技能草稿」里；办完一件事用户不会专门去设置页翻，草稿攒着没人收就等于没有学。这一格把卡片放回对话页输入栏上方（与 <code>AskUserCard</code> / <code>RelayCard</code> / <code>PlanCard</code> 同一个槽），纯选择与措辞在 <code>core/agent/SkillChatCard.kt</code>（零 Android、零状态），界面只画数据。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>递哪张</strong></td>
+<td>只挑 <code>PENDING</code> 且 <code>now &lt; expiresAtMs</code> 的待收下；有的话给 <strong>id 最大</strong>（最新起草）那张，不依赖列表顺序；没有就整张不出现</td>
+<td>试用 / 常用 / 已停用也进卡，用户以为还能再收；sweep 之前到点的也递出来，点「收下」只得到「已过期」还挡住下一张；给最旧那张，刚办完的那件事看不到</td>
+</tr>
+<tr>
+<td><strong>卡上显示</strong></td>
+<td>「学会一个新做法 / 做法有更新（修订版）」+ 标题、当时说、步骤<strong>最多 5 步</strong>（超出只报「还有 N 步」）、App 归属、另有 N 张待收下</td>
+<td>24 步把输入栏挤出屏幕；标题缺修订版标记</td>
+</tr>
+<tr>
+<td><strong>两个动作</strong></td>
+<td>「收下」/「不要」调用 <code>SkillDraftBox.accept / dismiss</code>，回执走 <code>SkillChatCard.acceptText / dismissText</code>：<strong>按结果说</strong>——普通草稿「先在试用中」，修订版真换到原技能时说「原做法步骤已换掉，使用记录保留」，原技能已不在按新草稿说，过期 / 不在不假装办成；「查看全部」跳技能草稿页（合并 / 删除 / 恢复还在那里）</td>
+<td>点「收下」对已过期的说已收下；修订版被说成「先在试用中」（原技能本来可能在常用里）；警报与页面两套文案漂移</td>
+</tr>
+<tr>
+<td><strong>接线</strong></td>
+<td><code>SkillChatCardView.kt</code>（新）只画 <code>SkillChatCard.Card</code> 并回调 <code>onAccept / onDismiss / onOpenAll</code>，不直接调状态机、不持视图模型；<code>ChatScreen</code> 收集 <code>SkillDraftBox.drafts</code>、挑卡、调用与 Toast；<code>AppScaffold</code> 把「查看全部」接 <code>AppDest.SKILL_DRAFTS</code>；<code>SkillDraftScreen</code> 的收下 / 不要也改用同一套回执文案（修掉「修订版收下却说先在试用中」）</td>
+<td>卡片藏第二份取数口径；接线只写了组件没人用；两页各写一套话</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：仍无模型润色 /「改一改」（卡上只有收下 / 不要 / 查看全部）；不做相似度合并；卡片只在对话页出现，管合并 / 删除 / 恢复 / 查看试用状态仍去设置页；不新增工具 / 服务 / 单例 object（<code>SkillChatCard</code> 纯函数零状态不入 AppGraph，仍 56）、不改 <code>ChatViewModel</code>（仍 2785 行）、<code>RealAgentLoop</code> 仍 1389 行、<code>ChatScreen</code> 2680 → 2701（上限 3053）。</p>
+<p>写点：<code>core/agent/SkillChatCard.kt</code>（新）；<code>ui/SkillChatCardView.kt</code>（新）；<code>ChatScreen.kt</code>（入参 <code>onOpenSkillDrafts</code> + 输入栏上方槽位）；<code>AppScaffold.kt</code>（导航）；<code>ui/SkillDraftScreen.kt</code>（回执文案共用）；新单测 <code>SkillChatCardTest.kt</code>；新 harness <code>SkillChatCardVerification.kt</code> + <code>run-skill-chat-card-verification.sh</code>；<code>mutation-gate.py</code> 新增 <code>skillchat</code> 组（SC1–SC11）。</p>
+<p>判据：12 条 <code>SkillChatCardTest</code> + harness <code>run-skill-chat-card-verification.sh</code> 9 条（5 行为 + 4 读源码钉接线）+ 变异组 <code>skillchat</code> SC1–SC11 全捕获；单测 1960 → 1972（158 → 159 文件）、harness 基线 241 → 242、文本断言 2024（87 文件）未增、工具面 66 未变。真机验证：办成一件 ≥3 步的新任务（未照已有技能）→ 对话页输入栏上方出现「学会一个新做法」卡；点「收下」→ 弹「已收下：先在试用中…」卡消失、设置 → 技能草稿里该张变「试用中」；点「不要」→ 弹「已不要…」卡消失；多张待收下时先显示最新那张并写「另有 N 张」，「查看全部」直达草稿页；生成修订版时卡头显示「做法有更新（修订版）」，收下后原做法步骤替换、状态与使用记录不变；重启后仍在。</p>
 <p><strong>2026-12-22 调研带回（外部，见 §11.21.12）</strong>：下一格候选变成三条可落地的——用中修正（命中技能且办成但步骤不同 → 起草修订版）、置信度排序（按最近 3 次成功率排，不改 5 条 / 800 字符上限）、App 维度（记起草与前台的包名，按当前 App 优先）。</p>
 <h4>11.17.6 三件只有手机才有的物理问题</h4>
 <p>这三条全部来自 IRIDIS 和 DSH-Go 的实测文档，论文里不会有，因为我们上一轮搜的那些论文都是跑在服务器上的。</p>

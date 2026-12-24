@@ -2588,6 +2588,23 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 判据：`bash -n` 通过；无 adb / 无设备 → SKIP exit 2；临时 mock adb 走通 PASS（exit 0）与 FAIL（exit 1）两路并生成报告骨架。产品代码零改动：单测 1960、harness 基线 241、文本断言 2024（87 文件）、工具面 66、AppGraph 56、`ChatViewModel` 2785 行、`RealAgentLoop` 1389 行均未变。真机验证/下一步：按 `docs/qa/背景屏-spike-真机清单-v1.md` 在 S1（11–12）/ S2（14–15）/ S3（小米系与 OPPO 系）上跑预检与（下轮写出的）最小验证入口，按 research 14 §6 填 GO / NO-GO / 仅部分机型。
 
+**2026-12-24 第七十九轮**：§11.17.5 第六格——技能草稿的对话内卡片（待收下的做法回到对话页）。
+
+第一格起「人工关卡」的卡只在「设置 → 数据 → 技能草稿」里；办完一件事用户不会专门去设置页翻，草稿攒着没人收就等于没有学。这格把卡放回对话页输入栏上方（与 `AskUserCard` / `RelayCard` / `PlanCard` 同一个槽），纯选择与措辞在 `core/agent/SkillChatCard.kt`（零 Android、零状态），界面只画数据。
+
+| 环节 | 口径 | 写歪了会怎样 |
+|---|---|---|
+| **递哪张** | 只挑 `PENDING` 且 `now < expiresAtMs` 的待收下；有则给 id 最大（最新起草）那张、不依赖列表顺序；没有整张不出现 | 试用 / 常用 / 已停用也进卡；sweep 前到点的也递出来，点收下只得到「已过期」还挡住下一张；给最旧的让刚办完的事看不到 |
+| **卡上显示** | 「学会一个新做法 / 做法有更新（修订版）」+ 标题、当时说、步骤最多 5 步（超出报「还有 N 步」）、App 归属、另有 N 张待收下 | 24 步把输入栏挤出屏幕；缺修订版标记 |
+| **两个动作** | 收下 / 不要调 `SkillDraftBox.accept / dismiss`，回执走 `SkillChatCard.acceptText / dismissText` 按**结果**说（普通先说试用中；修订版真换到原技能说「原做法步骤已换掉，使用记录保留」；原技能不在按新草稿说；过期 / 不在不假装办成）；「查看全部」跳技能草稿页 | 过期说成已收下；修订版被说成「先在试用中」；两页文案漂移 |
+| **接线** | `ui/SkillChatCardView.kt`（新）只画 `SkillChatCard.Card` 并回调，不直接调状态机不持 VM；`ChatScreen` 收集 `SkillDraftBox.drafts`、挑卡、调用 + Toast；`AppScaffold` 接 `AppDest.SKILL_DRAFTS`；`SkillDraftScreen` 的收下 / 不要改用同一套回执文案 | 接线只写组件没人用；卡片藏第二份取数口径 |
+
+边界：仍无模型润色 /「改一改」；不做相似度合并；合并 / 删除 / 恢复 / 试用状态仍在设置页；不新增工具 / 服务 / 单例（AppGraph 56）、`ChatViewModel` 仍 2785 行、`RealAgentLoop` 1389 行、`ChatScreen` 2680 → 2701（上限 3053）。
+
+写点：`core/agent/SkillChatCard.kt`（新）；`ui/SkillChatCardView.kt`（新）；`ChatScreen.kt`、`AppScaffold.kt`、`ui/SkillDraftScreen.kt`；新单测 `SkillChatCardTest.kt`；新 harness `SkillChatCardVerification.kt` + `run-skill-chat-card-verification.sh`；`mutation-gate.py` 新增 `skillchat` 组。
+
+判据：12 条 `SkillChatCardTest` + harness 9 条（5 行为 + 4 读源码钉接线）+ 变异组 `skillchat` SC1–SC11 全捕获；单测 1960 → 1972（158 → 159 文件）、harness 基线 241 → 242、文本断言 2024（87 文件）未增、工具面 66 未变。真机验证：办成一件 ≥3 步的新任务 → 对话页输入栏上方出现「学会一个新做法」卡；收下 → 弹「已收下：先在试用中…」卡消失、设置 → 技能草稿里该张变「试用中」；不要 → 弹「已不要…」卡消失；多张时先显示最新那张并写「另有 N 张」，「查看全部」直达草稿页；修订版卡头显示「做法有更新（修订版）」，收下后原做法步骤替换、状态与使用记录不变；重启后仍在。
+
 ## 1. 上手三条命令
 
 ```bash

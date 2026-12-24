@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.beichen.polaris.core.agent.SkillChatCard
 import com.beichen.polaris.core.agent.SkillDraftBox
 
 /**
@@ -134,22 +135,18 @@ fun SkillDraftScreen() {
                         text = "不要",
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {
-                            when (SkillDraftBox.dismiss(d.id, System.currentTimeMillis())) {
-                                is SkillDraftBox.Decide.Dismissed -> toast("已不要：这张草稿撤下了")
-                                is SkillDraftBox.Decide.Expired -> toast("已超过 30 天，这张草稿过期了")
-                                else -> toast("这张草稿已经不在了")
-                            }
+                            // 与对话内卡片同一个回执口径（SkillChatCard.dismissText）
+                            val r = SkillDraftBox.dismiss(d.id, System.currentTimeMillis())
+                            toast(SkillChatCard.dismissText(r))
                         }
                     )
                     Spacer(Modifier.width(8.dp))
                     AkTextButton(
                         text = "收下",
                         onClick = {
-                            when (SkillDraftBox.accept(d.id, System.currentTimeMillis())) {
-                                is SkillDraftBox.Decide.Accepted -> toast("已收下：先在试用中，办成一次才转常用")
-                                is SkillDraftBox.Decide.Expired -> toast("已超过 30 天，这张草稿过期了")
-                                else -> toast("这张草稿已经不在了")
-                            }
+                            // 修订版收下是「替换原做法步骤」，文案不能再说是「先在试用中」
+                            val r = SkillDraftBox.accept(d.id, System.currentTimeMillis())
+                            toast(SkillChatCard.acceptText(d, r))
                         }
                     )
                 }
