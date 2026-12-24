@@ -1990,8 +1990,7 @@ Letta 的原话意思是：旧版 MemGPT 把记忆管理和对话捆在一个 Ag
 <p>判据：24 条单测（<code>SkillDraftTest</code> 9 + <code>SkillDraftBoxTest</code> 15）+ harness <code>run-skill-draft-verification.sh</code><br />
 10 条（5 行为 + 5 读源码钉接线）+ 变异组 <code>skilldraft</code> SD1–SD26 全捕获；单测 1836 → 1860（148 → 150 文件）、<br />
 harness 基线 234 → 235、文本断言 2024 未增、工具面 66 未变。</p>
-<p><strong>未做（截至 2026-12-24 第六格后）</strong>：让模型润色 / 「改一改」；<br />
-其余（进提示 / 落盘 / 合并删除 / App 维度 / 用中修正 / 对话内卡片）见下方各格「已做」。</p>
+<p><strong>未做（截至 2026-12-24 第七格后）</strong>：无——§11.17.5 的七格（起草闸门 / 进提示 / 落盘 / 合并删除 / 用中修正 + 置信度 + App 维度 / 对话内卡片 / 模型润色）全部落地，见下方各格「已做」。仍不做：相似度合并（按步骤逐条相同才合并）；模型绕过人工关卡直接改活跃技能（仍只能改待收下草稿，活跃做法走用中修正 + 收下修订版）。</p>
 <p><strong>已做（2026-12-22）：技能注入系统提示（第二格）——收下的做法真进提示、按目标认领一次使用、按结果记账。</strong></p>
 <p>第一格把状态机立起来之后，收下的草稿只是状态变了：模型看不到它，<code>recordUse</code> 在生产里也零调用。<br />
 这一格补上闭环（<code>core/agent/SkillPrompt.kt</code>，零 Android，纯函数）：</p>
@@ -2246,6 +2245,70 @@ harness 基线仍 238（未加新脚本）、文本断言 2024 未增、工具�
 <p>边界：仍无模型润色 /「改一改」（卡上只有收下 / 不要 / 查看全部）；不做相似度合并；卡片只在对话页出现，管合并 / 删除 / 恢复 / 查看试用状态仍去设置页；不新增工具 / 服务 / 单例 object（<code>SkillChatCard</code> 纯函数零状态不入 AppGraph，仍 56）、不改 <code>ChatViewModel</code>（仍 2785 行）、<code>RealAgentLoop</code> 仍 1389 行、<code>ChatScreen</code> 2680 → 2701（上限 3053）。</p>
 <p>写点：<code>core/agent/SkillChatCard.kt</code>（新）；<code>ui/SkillChatCardView.kt</code>（新）；<code>ChatScreen.kt</code>（入参 <code>onOpenSkillDrafts</code> + 输入栏上方槽位）；<code>AppScaffold.kt</code>（导航）；<code>ui/SkillDraftScreen.kt</code>（回执文案共用）；新单测 <code>SkillChatCardTest.kt</code>；新 harness <code>SkillChatCardVerification.kt</code> + <code>run-skill-chat-card-verification.sh</code>；<code>mutation-gate.py</code> 新增 <code>skillchat</code> 组（SC1–SC11）。</p>
 <p>判据：12 条 <code>SkillChatCardTest</code> + harness <code>run-skill-chat-card-verification.sh</code> 9 条（5 行为 + 4 读源码钉接线）+ 变异组 <code>skillchat</code> SC1–SC11 全捕获；单测 1960 → 1972（158 → 159 文件）、harness 基线 241 → 242、文本断言 2024（87 文件）未增、工具面 66 未变。真机验证：办成一件 ≥3 步的新任务（未照已有技能）→ 对话页输入栏上方出现「学会一个新做法」卡；点「收下」→ 弹「已收下：先在试用中…」卡消失、设置 → 技能草稿里该张变「试用中」；点「不要」→ 弹「已不要…」卡消失；多张待收下时先显示最新那张并写「另有 N 张」，「查看全部」直达草稿页；生成修订版时卡头显示「做法有更新（修订版）」，收下后原做法步骤替换、状态与使用记录不变；重启后仍在。</p>
+<p><strong>已做（2026-12-24）：模型润色 /「改一改」（第七格）——让模型只改写标题与步骤，先给提案，点「用这一版」才落回待收下草稿。</strong></p>
+<p>前六格把「起草 → 收下 → 进提示 → 落盘 → 合并删除 → 用中修正 / 置信度 / App 维度 → 对话内卡片」走通，<br />
+但草稿步骤仍是工具名逐条翻的模板、标题是目标原话开头；用户嫌啰嗦 / 说法怪时只能收下或不要。<br />
+这一格补上用户主动发起的润色：纯逻辑在 <code>core/agent/SkillPolish.kt</code>（零 Android、零状态，不进 <code>AppGraph</code>），<br />
+模型出口在 <code>ui/SkillPolishRunner.kt</code>，界面在 <code>ui/SkillPolishDialog.kt</code>。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>口径</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>只出提案</strong></td>
+<td>点「改一改」→ 输入一句要求（可留空 = 默认润色）→ 调一次模型 → 解析出「新标题 + 步骤」只展示在弹窗；点「用这一版」才由弹窗调 <code>SkillDraftBox.revise(id, title, steps, now)</code> 落回<strong>同一张待收下草稿</strong>；「再改一改 / 不用了 / 取消」不改任何东西</td>
+<td>模型一次回复直接把活跃技能改掉；用户没确认步骤就换</td>
+</tr>
+<tr>
+<td><strong>只改待收下</strong></td>
+<td><code>revise</code> 结果六态 <code>Revised / Unchanged / Expired / NotPending / Invalid / Missing</code>：只有 <code>PENDING</code> 能改，标题与步骤换掉、<code>id / goal / appPkg / revisionOf / createdAtMs / expiresAtMs / uses / everSucceeded / status</code> 全不动；到点顺手移除并告知；非待收下（试用 / 常用 / 已停用）不动（改活跃做法仍走用中修正起草修订版）；与现有完全一致返回 <code>Unchanged</code> 不写盘；改完仍待收下、经 <code>saveLocked</code> 落盘</td>
+<td>试用 / 常用技能被「改一改」绕过修订版与人工关卡；改字顺手续上 30 天；和现在一样还报成功</td>
+</tr>
+<tr>
+<td><strong>修订版收下</strong></td>
+<td><code>accept</code> 修订版时把原技能的标题<strong>与</strong>步骤一起换成修订版所带（<code>copy(title = d.title, steps = d.steps)</code>），<code>id / uses / status / everSucceeded / appPkg</code> 保留</td>
+<td>改一改过的标题白改（只换步骤）</td>
+</tr>
+<tr>
+<td><strong>输入先打码</strong></td>
+<td><code>messages(title, goal, steps, instruction)</code>：四个字段全过 <code>SkillDraft.scrub</code>（标题 / 目标 / 步骤 / 要求各自上限；步骤去空封顶 24；要求空换 <code>DEFAULT_ASK</code>、截到 80 字带省略号）；系统提示要求只输出「标题：…」+ 编号步骤（≤8 步）、不改顺序 / 不新增没做过的操作、不写具体数字金额人名、用 <code>【{内容}】</code> 占位符；只发系统 + 用户两条消息</td>
+<td>用户写的证件号 / 卡号跟着要求出设备；模型被旧步骤里的脏字带偏</td>
+</tr>
+<tr>
+<td><strong>输出再打码并宽容解析</strong></td>
+<td><code>rewrite(reply, wasTitle, wasSteps)</code> 容忍围栏 / 行内粗体 / <code>#</code> 标题 / <code>-</code>·<code>1.</code>·<code>1、</code>·<code>1)</code>·<code>第 N 步</code> 变体 / 结尾说明；标题与步骤<strong>再</strong> <code>scrub</code>，步骤去空去重封顶 24；无标题 / 无步骤 / 空 / 整段散文一律 <code>Rejected</code>（<code>## 步骤</code> 小标题不能顶成标题）；清理后与现有完全一致 → <code>Same</code>，否则 <code>Changed</code></td>
+<td>模型回复的卡号 / 金额写进草稿；「好的，我帮你改成…」被当步骤；<code>## 步骤</code> 变新标题；与现在一样还弹「已改成」</td>
+</tr>
+<tr>
+<td><strong>本地档不调模型</strong></td>
+<td><code>SkillPolishRunner</code> 先判 <code>isLocal</code>（本地模型档）→ 直接 <code>Failed(TEXT_LOCAL)</code>，连客户端都不取；<code>taskClient</code> 每次现取，弹窗优先任务模型档案 → 生效档案 → 第一个档案，BaseUrl / Key / Model 空白先给 <code>PolishUnavailable</code> 中文原因；<code>CancellationException</code> 原样抛；其它异常按状态码 / 类型翻中文，绝不回显 <code>message</code></td>
+<td>本地档白白抢 prefill；关窗取消被写成「失败」；服务端报错把 Key 片段带上屏</td>
+</tr>
+<tr>
+<td><strong>入口与状态</strong></td>
+<td>对话内卡片按钮行加「改一改」（在「查看全部」与「不要」之间）；设置页技能草稿每个待收下卡也加「改一改」；弹窗三态（空闲：原做法 + 要求输入框 + 计数；忙碌：转圈说明草稿没动；提案：新标题 + 新步骤 + 再改 / 不用了 / 用这一版）；Toast 走 <code>applyText</code> 六句话（不假装改过）</td>
+<td>只有一处入口 / 没提示「草稿还没动」/ 失败也弹「已改成」</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：<strong>起草仍零模型</strong>（只有用户主动点「改一改」才发一次请求；不自动润色、不在 <code>offer</code> 时调模型）；<br />
+模型不能直接改活跃技能（点「用这一版」只改待收下草稿，活跃技能仍只能走用中修正 + 收下修订版）；<br />
+弹窗只做标题和步骤，不碰目标 / App；本地模型档整体不支持润色；不做流式（等一次回复）；<br />
+不改「最多 5 条 / 800 字符」；不新增工具 / 服务 / object 单例（<code>SkillPolish</code> 纯 object 零状态不入 <code>AppGraph</code>，仍 56；<br />
+<code>SkillPolishRunner</code> 随弹窗构造、<code>SkillPolishDialog</code> 只调 runner + <code>SkillDraftBox.revise</code>）。</p>
+<p>写点：<code>core/agent/SkillPolish.kt</code>（新）；<code>SkillDraftBox.kt</code>（<code>Revise</code> 六态 + <code>revise</code>；<code>accept</code> 修订版换标题 + 步骤）；<br />
+<code>ui/SkillPolishRunner.kt</code>（新）；<code>ui/SkillPolishDialog.kt</code>（新）；<code>ui/SkillChatCardView.kt</code> / <code>ui/SkillDraftScreen.kt</code><br />
+（待收下卡加「改一改」入口）；新单测 <code>SkillPolishTest.kt</code>、<code>SkillPolishRunnerTest.kt</code> + <code>SkillDraftBoxTest.kt</code> +3；<br />
+新 harness <code>SkillPolishVerification.kt</code> + <code>run-skill-polish-verification.sh</code>；<code>mutation-gate.py</code> 新增 <code>skillpolish</code> 组（PL1–PL15）。</p>
+<p>判据：9 条 <code>SkillPolishTest</code> + 6 条 <code>SkillPolishRunnerTest</code> + <code>SkillDraftBoxTest</code> +3（<code>skillpolish</code> 组共 36 条断言）<br />
++ harness <code>run-skill-polish-verification.sh</code> 9 条（5 行为 + 4 读源码钉接线）+ 变异组 <code>skillpolish</code> PL1–PL15 全捕获；<br />
+单测 1972 → 1990（159 → 161 文件）、harness 基线 242 → 243、文本断言 2024（87 文件）未增、工具面 66 未变、<br />
+<code>AppGraph</code> 仍 56、<code>ChatViewModel</code> 仍 2785 行、<code>RealAgentLoop</code> 仍 1389 行、<code>ChatScreen</code> 仍 2701（上限 3053）。</p>
 <p><strong>2026-12-22 调研带回（外部，见 §11.21.12）</strong>：下一格候选变成三条可落地的——用中修正（命中技能且办成但步骤不同 → 起草修订版）、置信度排序（按最近 3 次成功率排，不改 5 条 / 800 字符上限）、App 维度（记起草与前台的包名，按当前 App 优先）。</p>
 <h4>11.17.6 三件只有手机才有的物理问题</h4>
 <p>这三条全部来自 IRIDIS 和 DSH-Go 的实测文档，论文里不会有，因为我们上一轮搜的那些论文都是跑在服务器上的。</p>

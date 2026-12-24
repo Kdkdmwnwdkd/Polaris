@@ -2605,6 +2605,24 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 判据：12 条 `SkillChatCardTest` + harness 9 条（5 行为 + 4 读源码钉接线）+ 变异组 `skillchat` SC1–SC11 全捕获；单测 1960 → 1972（158 → 159 文件）、harness 基线 241 → 242、文本断言 2024（87 文件）未增、工具面 66 未变。真机验证：办成一件 ≥3 步的新任务 → 对话页输入栏上方出现「学会一个新做法」卡；收下 → 弹「已收下：先在试用中…」卡消失、设置 → 技能草稿里该张变「试用中」；不要 → 弹「已不要…」卡消失；多张时先显示最新那张并写「另有 N 张」，「查看全部」直达草稿页；修订版卡头显示「做法有更新（修订版）」，收下后原做法步骤替换、状态与使用记录不变；重启后仍在。
 
+**2026-12-24 第八十轮**：§11.17.5 第七格（最后一格）——模型润色 /「改一改」（给待收下草稿改写标题与步骤，先出提案，点「用这一版」才落回草稿）。
+
+前六格把草稿从起草、进提示、落盘、合并删除、用中修正 / 置信度 / App 维度到对话内卡片都走通了，但步骤仍是工具名逐条翻的模板、标题是目标原话开头；用户嫌啰嗦 / 说法怪时只能收下或不要。这一格补上用户主动发起的润色：纯逻辑 `core/agent/SkillPolish.kt`（零 Android、零状态，不进 AppGraph），模型出口 `ui/SkillPolishRunner.kt`，界面 `ui/SkillPolishDialog.kt`。
+
+| 环节 | 口径 | 写歪了会怎样 |
+|---|---|---|
+| **只出提案** | 点「改一改」→ 写一句要求（可留空 = 默认润色）→ 调一次模型 → 新标题 + 步骤只在弹窗展示；点「用这一版」才由弹窗调 `SkillDraftBox.revise(id, title, steps, now)` 落回同一张待收下草稿；「再改一改 / 不用了 / 取消」不改任何东西 | 模型回复直接改活跃技能；用户没确认步骤就换 |
+| **只改待收下** | `revise` 六态 `Revised / Unchanged / Expired / NotPending / Invalid / Missing`：仅 `PENDING` 能改，换标题与步骤，其余字段（goal / appPkg / revisionOf / createdAtMs / expiresAtMs / uses / everSucceeded / status）不动；过期顺手移除；非待收下不动（活跃做法仍走用中修正 + 收下修订版）；与现有完全一致 `Unchanged` 不写盘；改动经 `saveLocked` 落盘；`accept` 修订版把标题与步骤一起换到原技能 | 试用 / 常用被绕过修订版与人工关卡；改字顺手续 30 天；标题只改一半（accept 只换步骤） |
+| **输入 / 输出打码** | `messages` 四个字段（标题 / 目标 / 步骤 / 要求）全过 `SkillDraft.scrub`，步骤去空封顶 24、要求截 80 带省略号、空换 `DEFAULT_ASK`；系统提示只要「标题：…」+ 编号步骤（≤8 步）、不新增没做过的操作、不写具体数字金额人名、用 `【{内容}】` 占位符；`rewrite` 容忍围栏 / 粗体 / `#` 标题 / `-`·`1.`·`1、`·`1)`·`第 N 步` 变体 / 结尾说明，标题与步骤再 `scrub`、去空去重封顶 24，无标题 / 无步骤 / 散文 → `Rejected`（`## 步骤` 小标题不顶成标题），与现有完全一致 → `Same` 否则 `Changed` | 用户证件号 / 卡号跟着要求出设备；模型回复的卡号 / 金额写进草稿；「好的，我帮你改成…」被当步骤；「## 步骤」变新标题；和现在一样还弹「已改成」 |
+| **不发 / 失败** | `SkillPolishRunner` 本地模型档先判 `isLocal` 直接 `Failed(TEXT_LOCAL)` 不取客户端；`taskClient` 每次现取（任务模型档案 → 生效档案 → 第一个档案，空白 BaseUrl / Key / Model → `PolishUnavailable` 中文原因）；`CancellationException` 原样抛；其它异常按 `LlmHttpException` 状态码（401/403 Key 不对 · 429 限流 · 5xx 服务端）/ `SocketTimeoutException` / `IOException` / 兜底类名翻中文，不原样回显 `message`；Toast 走 `applyText` 六句话 | 本地档白抢 prefill；关窗取消被写成「失败」；服务端报错带出 Key 片段；失败也弹「已改成」 |
+| **入口与状态** | 对话内卡片按钮行（「查看全部」与「不要」之间）与设置页草稿每个待收下卡都加「改一改」；弹窗空闲 / 忙碌 / 提案三态，空闲有要求输入框 + 计数、忙碌写明草稿没动、提案有新标题 + 步骤 + 再改 / 不用了 / 用这一版；`Invalid` 停留弹窗；视图仍不直接调 `SkillDraftBox`、不持 VM | 只有一处入口；没提示草稿没动；不完整提案直接关窗 |
+
+边界：起草仍零模型、只有用户主动点才请求；模型不能直接改活跃技能；本地模型档不支持润色；弹窗只碰标题与步骤、不碰目标 / App；不做流式；不改「最多 5 条 / 800 字符」；不新增工具 / 服务 / object（`SkillPolish` 纯 object 零状态不入 `AppGraph`，仍 56）、`ChatViewModel` 仍 2785 行、`RealAgentLoop` 1389 行、`ChatScreen` 仍 2701（上限 3053）。
+
+写点：`core/agent/SkillPolish.kt`（新）；`SkillDraftBox.kt`（`Revise` 六态 + `revise`；`accept` 修订版换标题 + 步骤）；`ui/SkillPolishRunner.kt`（新）；`ui/SkillPolishDialog.kt`（新）；`ui/SkillChatCardView.kt` / `ui/SkillDraftScreen.kt`（「改一改」入口）；新单测 `SkillPolishTest.kt`、`SkillPolishRunnerTest.kt` + `SkillDraftBoxTest.kt` +3；新 harness `SkillPolishVerification.kt` + `run-skill-polish-verification.sh`；`mutation-gate.py` 新增 `skillpolish` 组（PL1–PL15）。
+
+判据：9 条 `SkillPolishTest` + 6 条 `SkillPolishRunnerTest` + `SkillDraftBoxTest` +3（`skillpolish` 组共 36 条断言）+ harness 9 条（5 行为 + 4 读源码钉接线）+ 变异组 `skillpolish` PL1–PL15 全捕获（PL8 初跑 PARTIAL，原因是输入要求打码断言不在 `messages 只带打码后的内容` 那条测试里——在该测试补自定义要求身份证号打码断言后复跑全 CAUGHT）；单测 1972 → 1990（159 → 161 文件）、harness 基线 242 → 243、文本断言 2024（87 文件）未增、工具面 66 未变；全量 `run-all.sh` PASS=200 SKIP=43 FAIL=0、`gate.sh` 六条全过（顺带补登 `skip-allowlist.txt` 里 7 条 12-15/16 加入却漏登的跳过 harness，上限 40 → 47——均因本机缺 AGP 产物而 SKIP，CI 编译后真跑，不改断言）。真机验证待做：切云端模型 → 对话内卡片点「改一改」→ 留空或写「步骤短一点」→ 出提案 → 点「用这一版」→ 弹「已改成这一版（草稿仍是待收下，收下之后才生效）」且设置页该卡标题 / 步骤已变、其它字段与过期时刻未变；点「不用了」草稿不动；切本地模型档点「改一改」→ 弹「本地模型档不额外调模型做润色……草稿没动」且不发请求；断网 / Key 错 → Toast 说明原因且不出现服务端原文。
+
 ## 1. 上手三条命令
 
 ```bash

@@ -19,6 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -48,6 +51,8 @@ import com.beichen.polaris.core.agent.SkillDraftBox
 fun SkillDraftScreen() {
     val ctx = LocalContext.current
     val drafts by SkillDraftBox.drafts.collectAsStateWithLifecycle()
+    // §11.17.5 第七格：正在「改一改」的那张待收下草稿（弹窗关闭即清空）。
+    var polishing by remember { mutableStateOf<SkillDraftBox.Draft?>(null) }
 
     // 进页面先扫一遍过期的待收下（30 天没看就撤下，不留一列没人要的旧卡）。
     LaunchedEffect(Unit) {
@@ -132,6 +137,11 @@ fun SkillDraftScreen() {
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     AkTextButton(
+                        text = "改一改",
+                        onClick = { polishing = d }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    AkTextButton(
                         text = "不要",
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {
@@ -203,10 +213,16 @@ fun SkillDraftScreen() {
             text = "草稿存在本机（重启后仍在，但不进备份）；待收下最多 20 份，满了不再收新的；总量最多 80 张，超了先丢最旧的已停用。" +
                 "提示里按最近三次成功率排先后（同分常用在前），当前前台 App 已知时只列同 App 与通用的做法。" +
                 "照着收下的做法办成、但这次步骤与存的不一样时，会自动起草一张修订版待收下；收下才替换原做法。" +
-                "重样的草稿（步骤逐条相同、标题说法不同）可一键合并，留最早起草的那张；删除是永久的，删了不再进提示。",
+                "重样的草稿（步骤逐条相同、标题说法不同）可一键合并，留最早起草的那张；删除是永久的，删了不再进提示。" +
+                "待收下的卡可以点「改一改」让模型润色标题和步骤：只出一版提案，点「用这一版」才落回草稿，仍要收下才生效；" +
+                "本地模型档不调模型；收下后的做法不在这里改，只能等用中修正起草修订版。",
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
         )
         Spacer(Modifier.height(32.dp))
+    }
+
+    polishing?.let { d ->
+        SkillPolishDialog(draft = d, onDismiss = { polishing = null })
     }
 }

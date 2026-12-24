@@ -18,7 +18,7 @@
 #   反而会触发「SKIP 未登记」FAIL。只有当所有目标环境都常备该依赖时才删行，
 #   并把下面的上限数字一起调小；单台机器偶尔补齐不构成删除理由。
 #
-# 条目上限：40
+# 条目上限：47
 #
 # 只减不增：新增 harness 必须能在本机真跑。实在只能 SKIP，就显式改这个数字——
 # 让「又多了一个零覆盖的 harness」成为一次需要人点头的决定，而不是一次
@@ -68,6 +68,16 @@ run-t07t08-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gra
 run-truncation-ui-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
 run-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
 run-w9-screenshot-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
+
+# 2026-12-24 补登记：以下 7 条在 12-15/16 加入时漏登（本机无 AGP 产物 → SKIP，
+# CI 先 ./gradlew :app:compileDebugKotlin 后照常真跑）；不改代码/断言，只补齐门禁 6 台账。
+run-injection-notice-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
+run-notdone-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
+run-pii-mask-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
+run-rehearsal-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
+run-shell-command-limit-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
+run-stop-summary-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
+run-unknown-replay-verification.sh	缺少 app/build/tmp/kotlin-classes/debug（先 ./gradlew :app:compileDebugKotlin）
 
 # ── 缺依赖 jar（Gradle 缓存未就绪）
 # 这三条连 kotlinx / 序列化的 jar 都解析不到，属于缓存没下全；CI 预热后即可跑。

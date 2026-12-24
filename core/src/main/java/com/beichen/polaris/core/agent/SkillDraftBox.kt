@@ -46,6 +46,9 @@ import kotlinx.coroutines.flow.asStateFlow
  *    再次观察到不同步骤时原地更新步骤与过期时刻（不叠卡）。
  * 9. **App 维度**：草稿记一个 `appPkg`（起草时前台包名，拿不到就是空串 = 通用）。标题去重
  *    只在同一个 App 内判——同一句话在 A App 与 B App 是两套不同的做法，不能互相挤掉。
+ * 10. **改一改只改待收下**：[revise] 只换待收下草稿的标题与步骤（模型润色的结果，用户点
+ *    「用这一版」才进来），其它字段与 30 天过期时刻都不动；试用 / 常用 / 已停用不许在这里改
+ *    （它们要变步骤只能等用中修正起草修订版，仍过人工关卡）。
  *
  * 线程语义：执行器在回合收尾的协程里调用（采集器），界面在同一进程里读；所有读写同锁。
  */
@@ -129,6 +132,27 @@ object SkillDraftBox {
 
         /** 找不到这个 id（重启过、已过期被清、已不要）。 */
         data object Missing : Decide
+    }
+
+    /** [revise]（模型润色 /「改一改」用这一版）的结果：六种结果分开说，不假装改过。 */
+    sealed interface Revise {
+        /** 已改：只换了标题与步骤，其它字段不变。 */
+        data class Revised(val draft: Draft) : Revise
+
+        /** 清理后的标题与步骤和现在完全一致：没有改动，不写盘。 */
+        data class Unchanged(val draft: Draft) : Revise
+
+        /** 到点时刚发现已过期：移除并告知。 */
+        data class Expired(val draft: Draft) : Revise
+
+        /** 不是待收下（已收下 / 已停用）：活跃做法不能在这里改，走「用中修正」。 */
+        data class NotPending(val draft: Draft) : Revise
+
+        /** 标题或步骤空 / 清理后为空：不成。 */
+        data object Invalid : Revise
+
+        /** 找不到这个 id。 */
+        data object Missing : Revise
     }
 
     /** [merge] 的结果：合并成一张 / 步骤不同不能合并 / 同一个 id / 找不到。 */
@@ -335,12 +359,13 @@ object SkillDraftBox {
             saveLocked()
             return Decide.Expired(d)
         }
-        // 用中修正（类注释第 8 条）：收下修订版 = 把原技能的步骤换掉，原 id / 记录 / 状态留着；
+        // 用中修正（类注释第 8 条）：收下修订版 = 把原技能的标题与步骤换掉，原 id / 记录 / 状态留着
+        // （标题也换：修订版卡可能被「改一改」改过标题，用户点「用这一版」+「收下」就是认可它）。
         // 原技能已经不在（被删 / 被并掉）时，修订版自己直接进试用中，不再挂着已不存在的指针。
         if (d.revisionOf > 0L) {
             val oldIdx = items.indexOfFirst { it.id == d.revisionOf && it.id != d.id }
             if (oldIdx >= 0) {
-                val updated = items[oldIdx].copy(steps = d.steps)
+                val updated = items[oldIdx].copy(title = d.title, steps = d.steps)
                 items[oldIdx] = updated
                 items.removeAt(i)
                 publish()
@@ -375,6 +400,42 @@ object SkillDraftBox {
         publish()
         saveLocked()
         Decide.Dismissed(d)
+    }
+
+    /**
+     * 改一改（§11.17.5 第七格）：只换一张**待收下**草稿的标题与步骤。
+     *
+     * 入口是界面上的「用这一版」（模型润色的提案得用户点了才进来），所以这里不关心模型；
+     * 校验与 [offer] 同一口径：标题 / 步骤先 [SkillDraft.scrub]，去空、去重、步骤封顶
+     * [SkillDraft.MAX_STEPS]。**其它字段全不动**：id、目标、起草时刻、过期时刻（30 天窗口
+     * 不因改字续期）、状态（仍是待收下）、使用记录、App 归属、修订指针。
+     *
+     * 为什么只许改待收下：试用 / 常用已经进了系统提示、在真实使用里算账；在那里直接改步骤
+     * 等于绕过人工关卡与「用中修正」的修订版流程。它们要变步骤只能等用中修正起草修订版。
+     */
+    fun revise(id: Long, title: String, steps: List<String>, nowMs: Long): Revise = synchronized(lock) {
+        val i = items.indexOfFirst { it.id == id }
+        if (i < 0) return Revise.Missing
+        val d = items[i]
+        if (d.status != Status.PENDING) return Revise.NotPending(d)
+        val cleanTitle = SkillDraft.scrub(title, SkillDraft.TITLE_MAX)
+        val cleanSteps = steps.map { SkillDraft.scrub(it, SkillDraft.STEP_MAX) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(SkillDraft.MAX_STEPS)
+        if (cleanTitle.isEmpty() || cleanSteps.isEmpty()) return Revise.Invalid
+        if (nowMs >= d.expiresAtMs) {
+            items.removeAt(i)
+            publish()
+            saveLocked()
+            return Revise.Expired(d)
+        }
+        if (d.title == cleanTitle && d.steps == cleanSteps) return Revise.Unchanged(d)
+        val u = d.copy(title = cleanTitle, steps = cleanSteps)
+        items[i] = u
+        publish()
+        saveLocked()
+        Revise.Revised(u)
     }
 
     /**

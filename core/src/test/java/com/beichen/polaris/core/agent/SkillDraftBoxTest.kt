@@ -590,4 +590,82 @@ class SkillDraftBoxTest {
         SkillDraftCollector.onEvent(ended("t5", "completed"))
         assertEquals("自己的结束才起草", 2, SkillDraftBox.snapshot().size)
     }
+
+    // ———————————————————————— 第七格：模型润色 /「改一改」 ————————————————————————
+
+    @Test
+    fun `改一改：只换待收下草稿的标题与步骤，其他字段不动，清理去重并落盘`() {
+        val dir = java.nio.file.Files.createTempDirectory("skill-revise-store").toFile()
+        val file = java.io.File(dir, "skill-drafts.json")
+        try {
+            SkillDraftBox.attach(SkillDraftStore(file), t0)
+            val d = (SkillDraftBox.offer("退单", "在京东退单", listOf("点A", "点B"), t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+            val r = SkillDraftBox.revise(
+                d.id,
+                "退款 6222020200000005",
+                listOf(" 点A ", "点A", "付 ￥89", "点C"),
+                t0 + 5
+            )
+            assertTrue("应该是 Revised：$r", r is SkillDraftBox.Revise.Revised)
+            val u = (r as SkillDraftBox.Revise.Revised).draft
+            assertEquals("id 不变", d.id, u.id)
+            assertEquals("目标不变", "在京东退单", u.goal)
+            assertEquals("起草时刻不变", d.createdAtMs, u.createdAtMs)
+            assertEquals("过期时刻不变（改字不续期）", d.expiresAtMs, u.expiresAtMs)
+            assertEquals("仍是待收下", SkillDraftBox.Status.PENDING, u.status)
+            assertEquals("App 归属不变", "com.jd.app", u.appPkg)
+            assertEquals("修订指针不变", 0L, u.revisionOf)
+            assertTrue("标题里的卡号被遮", PiiMask.CARD_MASK in u.title)
+            assertFalse("卡号原文不留在标题", "6222020200000005" in u.title)
+            assertEquals("步骤去重、打码、保持顺序", listOf("点A", "付 {金额}", "点C"), u.steps)
+
+            val reopened = SkillDraftBox.attach(SkillDraftStore(file), t0 + 10)
+            assertEquals("重启读回还是改后的那张", 1, reopened)
+            assertEquals("标题落盘", u.title, SkillDraftBox.find(d.id)?.title)
+            assertEquals("步骤落盘", u.steps, SkillDraftBox.find(d.id)?.steps)
+        } finally {
+            SkillDraftBox.reset()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `改一改：六种结果分得清——未变、无效、不存在、已收下、过期并移除、正常改`() {
+        val d = (SkillDraftBox.offer("退单", "退单", listOf("点A", "点B"), t0) as SkillDraftBox.Offer.Added).draft
+        assertTrue("标题与步骤都没变 → Unchanged", SkillDraftBox.revise(d.id, "退单", listOf("点A", "点B"), t0 + 1) is SkillDraftBox.Revise.Unchanged)
+        assertTrue("空标题 → Invalid", SkillDraftBox.revise(d.id, "  ", listOf("点A"), t0 + 1) is SkillDraftBox.Revise.Invalid)
+        assertTrue("空步骤 → Invalid", SkillDraftBox.revise(d.id, "新标题", emptyList(), t0 + 1) is SkillDraftBox.Revise.Invalid)
+        assertTrue("找不到 → Missing", SkillDraftBox.revise(9999L, "新标题", listOf("点A"), t0 + 1) is SkillDraftBox.Revise.Missing)
+
+        SkillDraftBox.accept(d.id, t0 + 2)
+        assertTrue("已收下（活跃做法）不能在这里改 → NotPending", SkillDraftBox.revise(d.id, "新标题", listOf("点A"), t0 + 3) is SkillDraftBox.Revise.NotPending)
+        assertEquals("NotPending 后草稿原样", "退单", SkillDraftBox.find(d.id)?.title)
+
+        val expiring = (SkillDraftBox.offer("过期", "过期", listOf("点X", "点Y"), t0) as SkillDraftBox.Offer.Added).draft
+        val r = SkillDraftBox.revise(expiring.id, "新标题", listOf("点X"), expiring.expiresAtMs)
+        assertTrue("到点即过期 → Expired：$r", r is SkillDraftBox.Revise.Expired)
+        assertNull("过期的待收下被移除", SkillDraftBox.find(expiring.id))
+    }
+
+    @Test
+    fun `改一改后的修订版收下：标题与步骤一起换到原技能上，使用记录与状态保留`() {
+        val old = (SkillDraftBox.offer("退单", "在京东退单", listOf("点A", "点B"), t0, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(old.id, t0 + 1)
+        SkillDraftBox.recordUse(old.id, true)
+        val rev = (SkillDraftBox.offerRevision(old.id, listOf("点A", "点C"), t0 + 2) as SkillDraftBox.Offer.Added).draft
+        val revised = SkillDraftBox.revise(rev.id, "快速退单", listOf("点A", "点D"), t0 + 3)
+        assertTrue("修订版也能改一改：$revised", revised is SkillDraftBox.Revise.Revised)
+        assertEquals("修订卡仍是修订版", old.id, (revised as SkillDraftBox.Revise.Revised).draft.revisionOf)
+
+        val r = SkillDraftBox.accept(rev.id, t0 + 4)
+        assertTrue("收下修订版", r is SkillDraftBox.Decide.Accepted)
+        val kept = (r as SkillDraftBox.Decide.Accepted).draft
+        assertEquals("返回原技能", old.id, kept.id)
+        assertEquals("标题一起换成改后的", "快速退单", kept.title)
+        assertEquals("步骤换成改后的", listOf("点A", "点D"), kept.steps)
+        assertEquals("使用记录保留", listOf(true), kept.uses)
+        assertEquals("状态保留常用", SkillDraftBox.Status.COMMON, kept.status)
+        assertEquals("App 归属保留", "com.jd.app", kept.appPkg)
+        assertEquals("只剩原技能", listOf(old.id), SkillDraftBox.snapshot().map { it.id })
+    }
 }
