@@ -29,8 +29,9 @@ import com.beichen.polaris.core.agent.SkillChatCard
  * 「挑哪张 / 截几步 / 回执说什么」都在纯逻辑 [SkillChatCard] 里，状态机调用由宿主
  * `ChatScreen` 负责（这样这页不持视图模型，也不藏第二份取数口径）。
  *
- * 四个按钮：**查看全部**（去技能草稿页管合并 / 删除 / 恢复）、**改一改**（§11.17.5 第七格：
- * 弹模型润色窗，出一版提案）、**不要**、**收下**。
+ * 底部三个按钮：**改一改**（§11.17.5 第七格：弹模型润色窗，出一版提案）、**不要**、**收下**；
+ * **查看全部**（去技能草稿页管合并 / 删除 / 恢复）挪到标题行右侧——四个按钮挤一行时，
+ * 360dp 宽下「收下」主按钮会被压成两行竖排。
  * 「收下」是主按钮、实心；「不要」是次按钮、描边色——与计划卡片同一条：别让人误触。
  */
 @Composable
@@ -52,23 +53,31 @@ internal fun SkillChatCardView(
             .padding(horizontal = AgentSpacing.space4, vertical = AgentSpacing.space2)
     ) {
         Column(Modifier.padding(AgentSpacing.space4)) {
-            Text(
-                text = if (card.revision) "做法有更新（修订版）" else "学会一个新做法",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(AgentSpacing.space1))
-            Text(
-                text = card.draft.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (card.draft.goal.isNotBlank()) {
-                Text(
-                    text = "当时说：${card.draft.goal}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (card.revision) "做法有更新（修订版）" else "学会一个新做法",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(AgentSpacing.space1))
+                    Text(
+                        text = card.draft.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (card.draft.goal.isNotBlank()) {
+                        Text(
+                            text = "当时说：${card.draft.goal}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                AkTextButton(text = "查看全部", onClick = onOpenAll)
             }
             Spacer(Modifier.height(AgentSpacing.space2))
             card.steps.forEachIndexed { i, step ->
@@ -99,7 +108,6 @@ internal fun SkillChatCardView(
             }
             Spacer(Modifier.height(AgentSpacing.space3))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AkTextButton(text = "查看全部", onClick = onOpenAll)
                 Spacer(Modifier.weight(1f))
                 AkTextButton(text = "改一改", onClick = { polishing = true })
                 Spacer(Modifier.width(4.dp))
