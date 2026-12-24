@@ -1390,6 +1390,22 @@ GROUPS = {
     # 过期没扫掉的也递出来、多张时给最旧的（刚办完的那张看不到）、总数把过期也算上、步骤
     # 不封顶把输入栏挤出屏、修订版不提、修订版回执说成「先在试用中」、过期说成已收下、
     # 不要回执写成收下、另有张数少减一。
+    "skillchat": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/ToolResult.kt",
+            "core/src/main/java/com/beichen/polaris/core/AgentContract.kt",
+            "core/src/main/java/com/beichen/polaris/core/io/AtomicJsonFile.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/PiiMask.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraft.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillDraftStore.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/SkillChatCard.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/SkillChatCardTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.SkillChatCardTest",
+        ],
+    },
     # §11.17.5 第七格「模型润色 / 改一改」（2026-12-24）：SkillPolish 的提示词打码 / 解析 /
     # 输出再打码 / Same 判定 + SkillDraftBox.revise 的只改待收下 / 不动过期 / 落盘 +
     # accept 修订版换标题。坏法都是「不报错、只是把草稿改坏或把敏感值带出设备」。
