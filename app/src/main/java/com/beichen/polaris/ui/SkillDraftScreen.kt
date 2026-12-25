@@ -66,159 +66,167 @@ fun SkillDraftScreen() {
     // 步骤逐条相同的草稿算一组重复（标题 / 目标说法不同也算）——只数给用户看，合并由用户点。
     val dupCount = drafts.groupBy { it.steps }.values.count { it.size > 1 }
 
-    if (drafts.isEmpty()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            AkEmptyState(
-                icon = Icons.Outlined.AutoAwesome,
-                title = "还没有技能草稿",
-                description = "一次任务正常跑完、至少 3 步操作成功、且不是照着已有技能办的，" +
-                    "会把走过的步骤起草成一张草稿放在这里。收下之后先试用，办成一次才算常用；" +
-                    "最近三次里两次不灵会自动停用。"
-            )
-        }
-        return
-    }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-    ) {
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "每次正常办完一件事，它会记下「这类事怎么走」的抽象步骤——不含坐标、屏幕原文和" +
-                "参数值。收下只是进试用，此后会作为参考做法进系统提示（不是指令）；再办成一次才算常用；" +
-                "最近三次里两次不灵会自动停用并撤出提示，可随时恢复。",
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 21.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        if (dupCount > 0) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                AkTextButton(
-                    text = "合并重复（$dupCount 组）",
-                    onClick = {
-                        val n = SkillDraftBox.mergeDuplicates(System.currentTimeMillis())
-                        toast(
-                            if (n > 0) "已合并 $n 张重复草稿（每组留最早起草的那张）"
-                            else "没有可合并的重复草稿"
-                        )
-                    }
+    Column(Modifier.fillMaxSize()) {
+        // 2026-12-25 水墨换肤顺手补回页面顶栏：此前这页既没有页名，也没有汉堡入口，只能靠系统返回。
+        PageTopBar(title = AppDest.SKILL_DRAFTS.title)
+        if (drafts.isEmpty()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                AkEmptyState(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "还没有技能草稿",
+                    description = "一次任务正常跑完、至少 3 步操作成功、且不是照着已有技能办的，" +
+                        "会把走过的步骤起草成一张草稿放在这里。收下之后先试用，办成一次才算常用；" +
+                        "最近三次里两次不灵会自动停用。"
                 )
             }
-        }
-
-        pending.forEach { d ->
-            val base = if (d.revisionOf > 0L) {
-                "修订版 · 收下后替换原做法的步骤（保留它的使用记录与状态）· 30 天后自动撤下"
-            } else {
-                "待收下 · 30 天后自动撤下"
-            }
-            AkSectionCard(
-                title = d.title,
-                description = if (d.appPkg.isNotBlank()) "$base · 在 ${d.appPkg}" else base
+        } else {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
             ) {
-                if (d.goal.isNotBlank()) {
-                    Text(
-                        text = "当时说：${d.goal}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(6.dp))
-                }
-                d.steps.forEachIndexed { i, s ->
-                    Text(
-                        text = "${i + 1}. $s",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    AgentTonalAction(
-                        text = "改一改",
-                        onClick = { polishing = d }
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    AgentGhostAction(
-                        text = "不要",
-                        onClick = {
-                            // 与对话内卡片同一个回执口径（SkillChatCard.dismissText）
-                            val r = SkillDraftBox.dismiss(d.id, System.currentTimeMillis())
-                            toast(SkillChatCard.dismissText(r))
-                        }
-                    )
-                    Spacer(Modifier.weight(1f))
-                    AgentPrimaryAction(
-                        text = "收下",
-                        onClick = {
-                            // 修订版收下是「替换原做法步骤」，文案不能再说是「先在试用中」
-                            val r = SkillDraftBox.accept(d.id, System.currentTimeMillis())
-                            toast(SkillChatCard.acceptText(d, r))
-                        }
-                    )
-                }
-            }
-        }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "每次正常办完一件事，它会记下「这类事怎么走」的抽象步骤——不含坐标、屏幕原文和" +
+                        "参数值。收下只是进试用，此后会作为参考做法进系统提示（不是指令）；再办成一次才算常用；" +
+                        "最近三次里两次不灵会自动停用并撤出提示，可随时恢复。",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 21.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-        others.forEach { d ->
-            val note = when (d.status) {
-                SkillDraftBox.Status.TRIAL -> "试用中 · 已进提示词 · 办成一次转常用"
-                SkillDraftBox.Status.COMMON -> "常用 · 已进提示词 · 最近三次里 ${d.failures} 次不灵"
-                SkillDraftBox.Status.RETIRED -> "已停用 · 不进提示词 · 最近三次里 ${d.failures} 次不灵"
-                else -> d.status.label
-            } + if (d.appPkg.isNotBlank()) " · 在 ${d.appPkg}" else ""
-            AkSectionCard(title = d.title, description = note) {
-                d.steps.forEachIndexed { i, s ->
-                    Text(
-                        text = "${i + 1}. $s",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    if (d.status == SkillDraftBox.Status.RETIRED) {
+                if (dupCount > 0) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         AkTextButton(
-                            text = "恢复",
+                            text = "合并重复（$dupCount 组）",
                             onClick = {
-                                if (SkillDraftBox.restore(d.id) != null) {
-                                    toast("已恢复并重新计数")
-                                } else {
-                                    toast("这条不是已停用，不需要恢复")
-                                }
+                                val n = SkillDraftBox.mergeDuplicates(System.currentTimeMillis())
+                                toast(
+                                    if (n > 0) "已合并 $n 张重复草稿（每组留最早起草的那张）"
+                                    else "没有可合并的重复草稿"
+                                )
                             }
                         )
-                        Spacer(Modifier.width(8.dp))
                     }
-                    AkTextButton(
-                        text = "删除",
-                        tint = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            if (SkillDraftBox.delete(d.id)) {
-                                toast("已删除：这张草稿永久移除了")
-                            } else {
-                                toast("这张草稿已经不在了")
-                            }
-                        }
-                    )
                 }
+
+                pending.forEach { d ->
+                    val base = if (d.revisionOf > 0L) {
+                        "修订版 · 收下后替换原做法的步骤（保留它的使用记录与状态）· 30 天后自动撤下"
+                    } else {
+                        "待收下 · 30 天后自动撤下"
+                    }
+                    AkSectionCard(
+                        title = d.title,
+                        description = if (d.appPkg.isNotBlank()) "$base · 在 ${d.appPkg}" else base
+                    ) {
+                        if (d.goal.isNotBlank()) {
+                            Text(
+                                text = "当时说：${d.goal}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 20.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        d.steps.forEachIndexed { i, s ->
+                            Text(
+                                text = "${i + 1}. $s",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth()) {
+                            AgentTonalAction(
+                                text = "改一改",
+                                onClick = { polishing = d }
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            AgentGhostAction(
+                                text = "不要",
+                                onClick = {
+                                    // 与对话内卡片同一个回执口径（SkillChatCard.dismissText）
+                                    val r = SkillDraftBox.dismiss(d.id, System.currentTimeMillis())
+                                    toast(SkillChatCard.dismissText(r))
+                                }
+                            )
+                            Spacer(Modifier.weight(1f))
+                            AgentPrimaryAction(
+                                text = "收下",
+                                onClick = {
+                                    // 修订版收下是「替换原做法步骤」，文案不能再说是「先在试用中」
+                                    val r = SkillDraftBox.accept(d.id, System.currentTimeMillis())
+                                    toast(SkillChatCard.acceptText(d, r))
+                                }
+                            )
+                        }
+                    }
+                }
+
+                others.forEach { d ->
+                    val note = when (d.status) {
+                        SkillDraftBox.Status.TRIAL -> "试用中 · 已进提示词 · 办成一次转常用"
+                        SkillDraftBox.Status.COMMON -> "常用 · 已进提示词 · 最近三次里 ${d.failures} 次不灵"
+                        SkillDraftBox.Status.RETIRED -> "已停用 · 不进提示词 · 最近三次里 ${d.failures} 次不灵"
+                        else -> d.status.label
+                    } + if (d.appPkg.isNotBlank()) " · 在 ${d.appPkg}" else ""
+                    AkSectionCard(title = d.title, description = note) {
+                        d.steps.forEachIndexed { i, s ->
+                            Text(
+                                text = "${i + 1}. $s",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 21.sp),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            if (d.status == SkillDraftBox.Status.RETIRED) {
+                                AkTextButton(
+                                    text = "恢复",
+                                    onClick = {
+                                        if (SkillDraftBox.restore(d.id) != null) {
+                                            toast("已恢复并重新计数")
+                                        } else {
+                                            toast("这条不是已停用，不需要恢复")
+                                        }
+                                    }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            AkTextButton(
+                                text = "删除",
+                                tint = MaterialTheme.colorScheme.error,
+                                onClick = {
+                                    if (SkillDraftBox.delete(d.id)) {
+                                        toast("已删除：这张草稿永久移除了")
+                                    } else {
+                                        toast("这张草稿已经不在了")
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(26.dp))
+                Text(
+                    text = "草稿存在本机（重启后仍在，但不进备份）；待收下最多 20 份，满了不再收新的；总量最多 80 张，超了先丢最旧的已停用。" +
+                        "提示里按最近三次成功率排先后（同分常用在前），当前前台 App 已知时只列同 App 与通用的做法。" +
+                        "照着收下的做法办成、但这次步骤与存的不一样时，会自动起草一张修订版待收下；收下才替换原做法。" +
+                        "重样的草稿（步骤逐条相同、标题说法不同）可一键合并，留最早起草的那张；删除是永久的，删了不再进提示。" +
+                        "待收下的卡可以点「改一改」让模型润色标题和步骤：只出一版提案，点「用这一版」才落回草稿，仍要收下才生效；" +
+                        "本地模型档不调模型；收下后的做法不在这里改，只能等用中修正起草修订版。",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                )
+                Spacer(Modifier.height(32.dp))
             }
         }
-
-        Spacer(Modifier.height(26.dp))
-        Text(
-            text = "草稿存在本机（重启后仍在，但不进备份）；待收下最多 20 份，满了不再收新的；总量最多 80 张，超了先丢最旧的已停用。" +
-                "提示里按最近三次成功率排先后（同分常用在前），当前前台 App 已知时只列同 App 与通用的做法。" +
-                "照着收下的做法办成、但这次步骤与存的不一样时，会自动起草一张修订版待收下；收下才替换原做法。" +
-                "重样的草稿（步骤逐条相同、标题说法不同）可一键合并，留最早起草的那张；删除是永久的，删了不再进提示。" +
-                "待收下的卡可以点「改一改」让模型润色标题和步骤：只出一版提案，点「用这一版」才落回草稿，仍要收下才生效；" +
-                "本地模型档不调模型；收下后的做法不在这里改，只能等用中修正起草修订版。",
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 19.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
-        )
-        Spacer(Modifier.height(32.dp))
     }
 
     polishing?.let { d ->

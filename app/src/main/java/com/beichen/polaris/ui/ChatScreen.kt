@@ -1030,7 +1030,7 @@ private fun ModelSwitchDialog(
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = AgentCardShape,
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .widthIn(max = 344.dp)
@@ -1533,7 +1533,7 @@ private fun MessageActionsDialog(
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = AgentCardShape,
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .widthIn(max = 344.dp)
@@ -1604,7 +1604,7 @@ private fun ReaskDialog(
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = AgentCardShape,
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.widthIn(max = 344.dp)
             ) {
@@ -1714,7 +1714,7 @@ private fun OnboardingDialog(
             // 取 0.88 留够余量，内容更少时 Surface 自己 wrapContent 缩小。
             val cardMax = (maxHeight * 0.88f).coerceAtLeast(240.dp)
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = AgentCardShape,
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .widthIn(max = 348.dp)
@@ -1888,7 +1888,7 @@ private fun ChatInputBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 18.dp),
-                shape = RoundedCornerShape(24.dp),
+                shape = AgentCardShape,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 shadowElevation = 1.dp
@@ -2024,7 +2024,7 @@ private fun AttachPickerDialog(
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = AgentCardShape,
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .widthIn(max = 344.dp)
@@ -2416,7 +2416,7 @@ internal fun ApprovalDialog(request: ApprovalRequest, visible: Boolean, vm: Chat
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
+                shape = AgentCardShape,
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier
                     .widthIn(max = 344.dp)

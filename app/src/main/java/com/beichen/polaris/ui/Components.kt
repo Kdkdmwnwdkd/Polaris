@@ -72,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -187,9 +188,10 @@ fun AkTopBar(
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.5.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    letterSpacing = 0.8.sp
+                    letterSpacing = 1.2.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -535,13 +537,16 @@ fun AkSectionCard(
     Column(modifier.fillMaxWidth().padding(top = 26.dp)) {
         Text(
             text = title,
+            // 2026-12-25 水墨：卡片题头从「灰色小签」提成「墨色宋体小题」（14sp SemiBold），
+            // 卡片才立得住标题；设置分组（AkGroup）保留 12sp 淡墨题签，两级拉开。
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                letterSpacing = 1.2.sp,
-                fontWeight = FontWeight.Medium
+                fontFamily = FontFamily.Serif,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                letterSpacing = 1.0.sp,
+                fontWeight = FontWeight.SemiBold
             ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+            color = MaterialTheme.colorScheme.onSurface
         )
         if (!description.isNullOrBlank()) {
             Spacer(Modifier.height(7.dp))
@@ -593,10 +598,11 @@ fun AkGroup(
         Text(
             text = title,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 11.sp,
+                fontFamily = FontFamily.Serif,
+                fontSize = 12.sp,
                 lineHeight = 16.sp,
-                letterSpacing = 1.2.sp,
-                fontWeight = FontWeight.Medium
+                letterSpacing = 1.6.sp,
+                fontWeight = FontWeight.SemiBold
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
         )

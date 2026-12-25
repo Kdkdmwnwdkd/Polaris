@@ -2627,6 +2627,8 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 **2026-12-25 界面改版（冷灰底保留）**：先给可交互预览，用户定「换冷灰底再改」——不改视觉规范 §3.2 冷灰色板，只补层次：新增 `ui/UiCraft.kt`（19sp 卡标题 / 22sp 空态标题、白卡 20 圆角 + 1dp 细线 + 1dp 投影、浅蓝底 / 灰字 / 实心三权重按钮，视觉 38dp 触控 48dp）、`ui/ChatEmptyGuide.kt`（空态一句提问 + 三张可点建议卡，有技能卡时收成一句轻提示）；`SkillChatCardView` 改白卡 + 朱砂「新做法」标签只出现一次 + 步骤圆角块 + 右上「查看全部」；`ModelIndicatorBar` 与 `ReadinessCard` 折叠态各收成一枚胶囊；`ChatInputBar` 改白底 24dp 圆角输入框；`PageTopBar` 加 `showBarTitle` 补回顶栏居中会话名；`SkillPolishDialog` 改贴底抽屉；`SkillDraftScreen` 待收下卡按钮换新权重。不改状态机 / 回执 / 断言；`ChatScreen` 2698（上限 2751）、`ChatViewModel` 2785、`RealAgentLoop` 1389、`AppGraph` 56、工具面 66、文本断言 2024 / 87 未增；本地 harness 9/9、9/9、13/13 + arch-guard 31/0 + census 2024/87；云机 `:app:assembleDebug` 与 `:app:testDebugUnitTest` 成功，模拟器实拍空态 / 白卡 / 抽屉 / 提案 / 用这一版 / 收下全通过（首轮空态与技能卡同屏重叠，已改轻提示并复拍）。
 
+**2026-12-25 界面换肤「水墨 · 宣纸」**：用户定「水墨风的底色风格，其余排版你看着来、适配一点」。Color.kt 浅色整套换宣纸 #F2EEE1 / 宣白卡 #FCFAF4 / 淡墨 #ECE6D8 / 浓墨 #1E1C18 / 松烟墨主色 #262B2E / 朱砂 #A93C2B，深色换墨夜 #141311；`displayTitleStyle` 补 `FontFamily.Serif`（宋体标题），`UiCraft` 卡标题 18 / 空态 22 宋体、按钮 14、字阶 22/18/14/12/11，圆角三档 18/12/6；`SkillChatCardView` 标签改朱砂实底小印、`ChatEmptyGuide` 顶部朱砂小印 + 淡墨图标底、`AkSectionCard` 题头 14 宋体墨色、`AkTopBar` 位置条 13 宋体、`SkillDraftScreen` 补回 `PageTopBar`（此前无页名无汉堡）。不改状态机 / 回执 / 断言；`ChatScreen` 2700（上限 2751）、`ChatViewModel` 2785、`RealAgentLoop` 1389、`AppGraph` 56、工具面 66、文本断言 2024 / 87 未增；本地 harness 9/9、9/9、13/13，行数守卫 31/0，变异门禁 11/15/45 全 CAUGHT；云机 `:app:assembleDebug` 成功，模拟器实拍空态 / 卡片 / 抽屉 / 提案 / 用这一版 / 收下 / 草稿页通过。
+
 ## 1. 上手三条命令
 
 ```bash

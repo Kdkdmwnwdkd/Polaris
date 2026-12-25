@@ -24,44 +24,54 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * 对话页改版共用的小件（2026-12-25，底色维持冷灰规范 v3.1 §3.2 不变）。
+ * 对话页共用的小件（2026-12-25 水墨 · 宣纸版）。
  *
- * 上一版（v5 编辑式）为了「不被卡片分割」把边框 / 阴影 / 圆角全撤了，结果对话页顶部
- * 两行大字、卡里三段同样重的字、收下按钮是一块直角方块，层级只剩字号一个手段。
- * 这一版只把**层次**补回来：白卡 + 1dp 细线 + 很淡的投影、按钮三权重（实心 / 浅蓝底 /
- * 灰字），颜色仍只用既有语义槽（primary / primaryContainer / error / outline / surface 系），
- * 不新增色值——所以浅色仍是原规范那套冷灰，不改 §3.2。
+ * 上一轮冷灰版把层次补回来了，但靠的是「白卡 + 浅蓝 + 投影」，字号与圆角仍是散的
+ * （全 App 20 种字号、17 种圆角）。这一版按 [ai-taste-review] 的 12 条收拢：
+ * - **色**：色板换成宣纸 / 墨 / 朱砂（见 Color.kt），这一层只引用语义槽，不出现色值；
+ * - **字**：标题改系统衬线（Noto Serif CJK，宋体）拿书卷气，正文仍黑体保可读；
+ *   字阶收成 22 / 18 / 14 / 12 / 11 五档；
+ * - **形**：圆角只留三档——卡片 18、内嵌块与按钮 12、标签 6（胶囊与抽屉底另算）；
+ * - **重**：每屏只有一块实心墨色（主按钮），朱砂只在印章戳 / 空态印上出现一次。
  */
 
-/** 卡片主标题：19sp / 700，是卡里唯一的主角；比旧 titleSmall（M3 默认 14sp）大一档。 */
+/** 卡片主标题：18sp / 700 / 衬线，是卡里唯一的主角。 */
 internal val cardTitleStyle: TextStyle = TextStyle(
+    fontFamily = FontFamily.Serif,
     fontWeight = FontWeight.Bold,
-    fontSize = 19.sp,
-    lineHeight = 27.sp,
-    letterSpacing = (-0.1).sp,
+    fontSize = 18.sp,
+    lineHeight = 26.sp,
+    letterSpacing = 0.2.sp,
     platformStyle = PlatformTextStyle(includeFontPadding = true)
 )
 
-/** 空态大标题：22sp / 700。 */
+/** 空态大标题：22sp / 700 / 衬线，字距放松一点，像题在纸上的一行字。 */
 internal val emptyHeroStyle: TextStyle = TextStyle(
+    fontFamily = FontFamily.Serif,
     fontWeight = FontWeight.Bold,
     fontSize = 22.sp,
     lineHeight = 30.sp,
-    letterSpacing = (-0.1).sp,
+    letterSpacing = 0.6.sp,
     platformStyle = PlatformTextStyle(includeFontPadding = true)
 )
 
-/** 白卡 + 1dp 细线 + 很淡投影。卡片是「一块要决定的事」，和正文留白分开。 */
+/** 圆角三档：卡片 18 / 内嵌块与按钮 12 / 标签 6。 */
+internal val AgentCardShape = RoundedCornerShape(18.dp)
+internal val AgentInnerShape = RoundedCornerShape(12.dp)
+internal val AgentTagShape = RoundedCornerShape(6.dp)
+
+/** 宣白卡 + 1dp 墨线 + 很淡投影。卡片是「一块要决定的事」，和正文留白分开。 */
 @Composable
 internal fun AgentCardSurface(
     modifier: Modifier = Modifier,
-    shape: RoundedCornerShape = RoundedCornerShape(20.dp),
+    shape: RoundedCornerShape = AgentCardShape,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -74,7 +84,7 @@ internal fun AgentCardSurface(
     )
 }
 
-/** 次按钮：浅蓝底 + primary 字（「改一改」）。触控仍保 48dp，视觉高 38dp。 */
+/** 次按钮：淡墨青底 + 墨字（「改一改」）。触控仍保 48dp，视觉高 38dp。 */
 @Composable
 internal fun AgentTonalAction(
     text: String,
@@ -93,7 +103,7 @@ internal fun AgentTonalAction(
     )
 }
 
-/** 弱按钮：灰字无底（「不要」）——不再用红色抢注意力，破坏性留给真正不可逆的地方。 */
+/** 弱按钮：淡墨字无底（「不要」）——不再用红色抢注意力，破坏性留给真正不可逆的地方。 */
 @Composable
 internal fun AgentGhostAction(
     text: String,
@@ -112,7 +122,7 @@ internal fun AgentGhostAction(
     )
 }
 
-/** 主按钮：实心藏蓝 + 白字（「收下」），卡里唯一一块实心填色。 */
+/** 主按钮：浓墨实心 + 宣白字（「收下」），卡里唯一一块实心填色。 */
 @Composable
 internal fun AgentPrimaryAction(
     text: String,
@@ -152,7 +162,7 @@ private fun AgentActionButton(
         modifier = modifier
             .heightIn(min = AgentDimens.touchTarget)
             .scale(scale)
-            .clip(RoundedCornerShape(11.dp))
+            .clip(AgentInnerShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -163,7 +173,7 @@ private fun AgentActionButton(
         Box(
             modifier = Modifier
                 .height(38.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .clip(AgentInnerShape)
                 .background(if (pressed) pressedContainer else container)
                 .padding(horizontal = horizontalPadding),
             contentAlignment = Alignment.Center
@@ -171,9 +181,9 @@ private fun AgentActionButton(
             Text(
                 text = text,
                 color = content,
-                fontSize = 13.sp,
+                fontSize = 14.sp,
                 fontWeight = fontWeight,
-                lineHeight = 18.sp,
+                lineHeight = 20.sp,
                 maxLines = 1
             )
         }

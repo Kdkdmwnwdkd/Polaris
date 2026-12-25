@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,13 +56,17 @@ import androidx.compose.ui.unit.sp
 private val titlePlatformStyle = PlatformTextStyle(includeFontPadding = true)
 
 /**
- * 页面大标题：30sp / 400 / -0.4sp。
+ * 页面大标题：30sp / 400 / -0.4sp / 衬线。
  *
  * 全 App 每页只有一处，独占一条视觉线——它存在的意义不是「把页名说一遍」，
  * 而是给这一屏一个明确的起点。字号必须比正文（15sp）大一个量级，
  * 否则它就只是「一个稍大的字」。
+ *
+ * 2026-12-25 水墨换肤：注释里一直写「衬线大标题」却从未设 FontFamily.Serif；
+ * 补上系统 serif（中文落到 Noto Serif CJK，宋体书卷气），标题层才是「墨」不是「无衬线UI字」。
  */
 internal val displayTitleStyle: TextStyle = TextStyle(
+    fontFamily = FontFamily.Serif,
     fontWeight = FontWeight.Normal,
     fontSize = 30.sp,
     lineHeight = 40.sp,

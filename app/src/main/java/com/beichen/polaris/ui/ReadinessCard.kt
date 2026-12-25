@@ -144,7 +144,7 @@ fun ReadinessCard(
                         .clickable { expanded = !expanded },
                     shape = RoundedCornerShape(999.dp),
                     color = LocalAkColors.warningContainer,
-                    border = BorderStroke(1.dp, LocalAkColors.warning.copy(alpha = 0.16f))
+                    border = BorderStroke(1.dp, LocalAkColors.warning.copy(alpha = 0.32f))
                 ) {
                     Row(
                         modifier = Modifier.padding(start = 10.dp, end = 9.dp, top = 7.dp, bottom = 7.dp),

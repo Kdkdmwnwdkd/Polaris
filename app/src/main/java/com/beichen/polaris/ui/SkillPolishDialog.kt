@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -130,7 +131,7 @@ internal fun SkillPolishDialog(
             contentAlignment = Alignment.BottomCenter
         ) {
             Surface(
-                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 8.dp,
                 modifier = Modifier
@@ -158,9 +159,11 @@ internal fun SkillPolishDialog(
                     Text(
                         text = if (ready != null) "改后的样子" else "改一改",
                         style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = FontFamily.Serif,
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp,
-                            lineHeight = 28.sp
+                            lineHeight = 28.sp,
+                            letterSpacing = 0.4.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -178,13 +181,13 @@ internal fun SkillPolishDialog(
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(AgentInnerShape)
                                     .background(LocalAkColors.surface1)
                                     .padding(horizontal = 13.dp, vertical = 10.dp)
                             ) {
                                 Text(
                                     text = "改后的做法",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     lineHeight = 14.sp,
                                     letterSpacing = 1.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -201,8 +204,8 @@ internal fun SkillPolishDialog(
                                 ready.steps.forEachIndexed { i, step ->
                                     Text(
                                         text = "${i + 1}. $step",
-                                        fontSize = 13.sp,
-                                        lineHeight = 22.sp,
+                                        fontSize = 14.sp,
+                                        lineHeight = 24.sp,
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
                                     )
                                 }
@@ -210,21 +213,21 @@ internal fun SkillPolishDialog(
                             Spacer(Modifier.height(10.dp))
                             Text(
                                 text = "步骤已再打一遍码；点「用这一版」只改这张待收下草稿，收下之后才进提示。",
-                                fontSize = 11.5.sp,
-                                lineHeight = 18.sp,
+                                fontSize = 12.sp,
+                                lineHeight = 19.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(AgentInnerShape)
                                     .background(LocalAkColors.surface1)
                                     .padding(horizontal = 13.dp, vertical = 10.dp)
                             ) {
                                 Text(
                                     text = "原做法",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     lineHeight = 14.sp,
                                     letterSpacing = 1.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -232,7 +235,7 @@ internal fun SkillPolishDialog(
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     text = draft.title,
-                                    fontSize = 13.5.sp,
+                                    fontSize = 14.sp,
                                     lineHeight = 21.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -267,7 +270,7 @@ internal fun SkillPolishDialog(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = AgentInnerShape,
                                     placeholder = { Text("想怎么改？（可留空）") },
                                     supportingText = {
                                         Text("${instruction.length}/${SkillPolish.INSTRUCTION_MAX}")
@@ -348,7 +351,7 @@ internal fun SkillPolishDialog(
     }
 }
 
-/** 抽屉底部按钮：高 46dp、圆角 13dp；主按钮实心藏蓝，次按钮 surface-1 底。 */
+/** 抽屉底部按钮：高 46dp、圆角 12dp（与卡片按钮同档）；主按钮浓墨实心，次按钮淡墨底。 */
 @Composable
 private fun DialogAction(
     text: String,
@@ -367,14 +370,15 @@ private fun DialogAction(
     Box(
         modifier = modifier
             .height(46.dp)
-            .clip(RoundedCornerShape(13.dp))
+            .clip(AgentInnerShape)
             .background(container)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            fontSize = 13.5.sp,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
             fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold,
             color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1

@@ -41,13 +41,14 @@ import com.beichen.polaris.core.agent.SkillChatCard
  * 「挑哪张 / 截几步 / 回执说什么」都在纯逻辑 [SkillChatCard] 里，状态机调用由宿主
  * `ChatScreen` 负责（这样这页不持视图模型，也不藏第二份取数口径）。
  *
- * 2026-12-25 改版（底色仍守冷灰规范 §3.2）：
- * - 卡从「淡蓝灰块」改成白卡 + 1dp 细线 + 很淡投影、圆角 14 → 20，步骤收进 surface-1 圆角块，
- *   编号用浅蓝圆点——一眼看出这是「一张要决定的事」，不是一段普通文字；
- * - 标题 19/700 当主角，步骤 13、元信息 11 弱灰，拉开三级；
- * - 朱砂（error 槽）只给「新做法」小标签用一次，其余交给藏蓝；
- * - 按钮分权重：**改一改**浅蓝底次按钮、**不要**降成灰字（平时不标红）、**收下**实心主按钮；
- *   **查看全部**缩成标题行右上角的小字 + 箭头，不再和主操作抢一行。
+ * 2026-12-25 水墨 · 宣纸版：
+ * - 宣白卡 + 1dp 墨线 + 1dp 淡投影（三层明度：#F2EEE1 纸 / #FCFAF4 卡 / #ECE6D8 内嵌），
+ *   圆角 18；步骤收进淡墨内嵌块（圆角 12），编号用淡墨青圆点；
+ * - 「新做法 / 做法有更新」改成**朱砂小印**（实底朱砂 + 宣白字，圆角 6）——一屏只出现一次，
+ *   是这一版唯一的彩色，其余全部交给墨色浓淡；
+ * - 标题 18sp 衬线（宋体），步骤 14、元信息 11、小字 12，五档字阶内；
+ * - 按钮三权重：**改一改**淡墨青底次按钮、**不要**淡墨字（平时不标红）、**收下**浓墨实心主按钮；
+ *   **查看全部**缩成标题行右上角的小字 + 箭头。
  * 底部按钮顺序与文案不变（「改一改 / 不要 / 收下」），测试与回执口径零改动。
  */
 @Composable
@@ -67,36 +68,38 @@ internal fun SkillChatCardView(
             .padding(horizontal = AgentSpacing.space4, vertical = AgentSpacing.space2)
     ) {
         AgentCardSurface(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(start = 15.dp, end = 15.dp, top = 13.dp, bottom = 7.dp)) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // 朱砂印：实底 + 宣白字，全卡唯一一处彩色。
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(7.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .clip(AgentTagShape)
+                            .background(MaterialTheme.colorScheme.error)
                             .padding(start = 6.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AutoAwesome,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
+                            tint = MaterialTheme.colorScheme.onError,
                             modifier = Modifier.size(11.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (card.revision) "做法有更新（修订版）" else "新做法",
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.onError
                         )
                     }
                     Spacer(Modifier.weight(1f))
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(AgentTagShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -107,7 +110,7 @@ internal fun SkillChatCardView(
                     ) {
                         Text(
                             text = "查看全部",
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -138,7 +141,7 @@ internal fun SkillChatCardView(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(AgentInnerShape)
                         .background(LocalAkColors.surface1)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
@@ -154,7 +157,7 @@ internal fun SkillChatCardView(
                             ) {
                                 Text(
                                     text = "${i + 1}",
-                                    fontSize = 9.5.sp,
+                                    fontSize = 10.sp,
                                     lineHeight = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -163,7 +166,7 @@ internal fun SkillChatCardView(
                             Spacer(Modifier.width(9.dp))
                             Text(
                                 text = step,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 lineHeight = 24.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -174,7 +177,8 @@ internal fun SkillChatCardView(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "…还有 ${card.hiddenSteps} 步，在「技能草稿」里看全部",
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
