@@ -8996,7 +8996,7 @@ MUTATIONS = [
         "id": 'SD42 收下修订版不替换原步骤',
         "group": 'skilldraft',
         "file": 'core/src/main/java/com/beichen/polaris/core/agent/SkillDraftBox.kt',
-        "old": '                val updated = items[oldIdx].copy(steps = d.steps)',
+        "old": '                val updated = items[oldIdx].copy(title = d.title, steps = d.steps)',
         "new": '                val updated = items[oldIdx].copy()',
         "expect": ['修订版收下'],
     },
