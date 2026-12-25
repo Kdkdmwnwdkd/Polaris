@@ -22,6 +22,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -207,6 +208,8 @@ fun ChatScreen(
     val running by vm.isRunning.collectAsStateWithLifecycle()
     // 功能五（P1-7）：提示词库（快捷指令）——输入栏闪电按钮唤起的选择器数据源
     val prompts by vm.prompts.collectAsStateWithLifecycle()
+    // 2026-12-25 改版：待收下 / 已启用技能草稿数——空态第三张建议卡与底部技能卡共用一份。
+    val skillDrafts by SkillDraftBox.drafts.collectAsStateWithLifecycle()
     var showPromptPicker by remember { mutableStateOf(false) }
     // W-RT4：待填变量的提示词（非 null 时弹填槽；null = 无流程）
     var fillPromptItem by remember { mutableStateOf<PromptItem?>(null) }
@@ -341,7 +344,9 @@ fun ChatScreen(
             largeTitle = false,
             // 当前会话已为空时禁用（§6.5.4）：再建也是空会话，无信息增量
             actionEnabled = messages.isNotEmpty(),
-            onAction = { vm.newConversation() }
+            onAction = { vm.newConversation() },
+            // 2026-12-25 改版：顶栏居中补回会话名（空会话 = 新对话），页名不再整页缺席。
+            showBarTitle = true
         )
         // 功能四：当前模型指示条——一眼看到「在用哪个模型」，点击即弹切换列表。
         // 未配置时整条变引导态（点此去配置），与空态「去配置模型」同语义。
@@ -374,7 +379,14 @@ fun ChatScreen(
             modifier = Modifier.padding(vertical = AgentSpacing.space1)
         )
         if (messages.isEmpty() && streamDraft == null) {
-            EmptyGuide(
+            ChatEmptyGuide(
+                pendingDrafts = skillDrafts.count { it.status == SkillDraftBox.Status.PENDING },
+                activeDrafts = skillDrafts.count {
+                    it.status == SkillDraftBox.Status.TRIAL || it.status == SkillDraftBox.Status.COMMON
+                },
+                onTeach = { vm.setInput("我教你一个新做法：") },
+                onPickImage = { pickImage.launch("image/*") },
+                onOpenDrafts = onOpenSkillDrafts,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -615,7 +627,7 @@ fun ChatScreen(
         }
         // §11.17.5 人工关卡的对话内卡片：有未过期的「待收下」技能草稿时，与上面几张卡同一槽。
         // 挑哪张 / 截几步 / 回执说什么在纯逻辑 SkillChatCard；状态机调用在宿主，卡片里不持 VM。
-        SkillChatCard.of(SkillDraftBox.drafts.collectAsStateWithLifecycle().value, System.currentTimeMillis())
+        SkillChatCard.of(skillDrafts, System.currentTimeMillis())
             ?.let { card ->
                 SkillChatCardView(
                     card = card,
@@ -856,78 +868,86 @@ private fun ModelIndicatorBar(
         targetValue = if (pressed) 0.97f else 1f,
         animationSpec = AkMotionPress
     )
-    val bg by animateColorAsState(
-        targetValue = if (pressed) LocalAkColors.surface2 else Color.Transparent,
-        animationSpec = AkMotionFastColor
-    )
+    // 2026-12-25 改版：从「两行页眉 + 裸文字」收成一枚白底胶囊（与下方准备清单同形），
+    // 竖向从 ~52dp 收到 ~31dp；徽标字重与细线边框让它像状态而不是标题，给内容让出版面。
     Row(
         Modifier
             .fillMaxWidth()
-            .scale(scale)
-            .background(bg)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick
-            )
-            .padding(horizontal = AgentSpacing.space5, vertical = AgentSpacing.space2),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 5.dp)
     ) {
-        // v5：40dp 图标底座拿掉。这一条是页眉，不是入口卡片——
-        // 一个色块会把「你现在用哪个模型」变成「一个可点的小组件」，
-        // 而它真正的作用是让用户随时能确认这句话发给了谁。
-        if (ready) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = profileName ?: "默认配置",
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 15.sp,
-                        lineHeight = 21.sp
-                    ),
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        Surface(
+            modifier = Modifier.scale(scale),
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            shadowElevation = 1.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick
+                    )
+                    .padding(start = 11.dp, end = 7.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (ready) LocalAkColors.success else LocalAkColors.warning)
                 )
-                Text(
-                    text = if (modelName.isBlank()) "未设置模型名" else "$modelName · $host",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Spacer(Modifier.width(7.dp))
+                if (ready) {
+                    Text(
+                        text = profileName ?: "默认配置",
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (modelName.isBlank()) "未设置模型名" else "$modelName · $host",
+                        style = machineSmall.copy(fontSize = 10.sp, lineHeight = 14.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.ExpandMore,
+                        contentDescription = "切换模型",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                } else {
+                    Text(
+                        text = "模型未配置",
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "去配置",
+                        fontSize = 11.5.sp,
+                        lineHeight = 18.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
             }
-            Icon(
-                imageVector = Icons.Outlined.ExpandMore,
-                contentDescription = "切换模型",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
-        } else {
-            // v5：未配置时不再写成上下两行（「模型未配置」+「点此前往配置模型」），
-            // 那读起来像一个说明段落。一句话说清状态和动作，后面跟一个箭头。
-            Text(
-                text = "模型未配置",
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp
-                ),
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "去配置",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.width(2.dp))
-            Icon(
-                imageVector = Icons.Outlined.ArrowForward,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(15.dp)
-            )
         }
     }
 }
@@ -1808,24 +1828,6 @@ private fun OnboardingStep(index: String, title: String, body: String) {
 }
 
 /**
- * 空态（v6）。
- *
- * 真机反馈原话：「主页进来那里就不要有任何东西了呀」「还不如说直接跳出个弹窗
- * 教你怎么弄，写份使用说明」。
- *
- * 所以这里**什么都不放**：一句问候、一张清单、三个建议，全都是"没内容时填充版面"
- * 的产物。用户第一次打开需要的不是这些，而是一次说清楚「先配模型」的引导——
- * 那件事交给 [OnboardingDialog]，一次性、可跳过、不再占据对话页。
- *
- * 保留这个函数而不是直接删调用点：留下一个明确的落点，将来若要放"会话为空时的
- * 微提示"，改这里一处即可，不用翻调用链。
- */
-@Composable
-private fun EmptyGuide(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize())
-}
-
-/**
  * 对话输入栏（§6.10）：贴屏幕底边缘，玻璃拟态全 App 唯一一处。
  *
  * 容器背景延伸至屏幕底（含手势区）：surface @92% + 顶部 1dp outline 装饰线；
@@ -1862,13 +1864,6 @@ private fun ChatInputBar(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // 顶部 1dp outline 装饰线（玻璃拟态唯一处，§6.10）
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(MaterialTheme.colorScheme.outline)
-            )
             // hotfix30：生成中提示行（有才占位，轻量 label 不抢焦点）
             if (runningNotice != null) {
                 Text(
@@ -1887,16 +1882,23 @@ private fun ChatInputBar(
             if (files.isNotEmpty()) AttachedFilesRow(files.map { it.name }, onRemoveFile)
             // 能否发送：文字或附件任一非空，与 ComposerState.canSend 是同一判据。
             val canSend = text.isNotBlank() || images.isNotEmpty() || files.isNotEmpty()
-            Row(
+            // 2026-12-25 改版：输入区从「一条裸白线」收成白底大圆角输入框（24dp、1dp 细线、很淡投影），
+            // ＋ / 文字 / 语音 / 发送都在同一块里——「要到哪儿打字」一眼能认出来。
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        top = AgentSpacing.space2,
-                        bottom = AgentSpacing.space3
-                    )
-                    .padding(horizontal = AgentSpacing.space3),
-                verticalAlignment = Alignment.Bottom
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 18.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 1.dp
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
                 // 附件与快捷指令合并进「＋」的菜单：原先 ＋ 和 ⚡ 并排两个圆钮，
                 // 加号已足够表意，第二个图标只是把 320dp 宽的输入行又占掉一个触摸位。
                 RoundIconAction(
@@ -1905,12 +1907,8 @@ private fun ChatInputBar(
                     enabled = !running,
                     onClick = onPickAttach
                 )
-                Spacer(Modifier.width(AgentSpacing.space2))
-                // v5：输入框不再是一个灰底胶囊，而是「一条可以在上面写字的空白」。
-                //
-                // 旧版给输入区铺了 surfaceVariant 底 + 20dp 圆角，整屏最显眼的元素是输入框——
-                // 可它其实是「你还没说出口的话」，不该比已经说出口的内容更重。
-                // 现在只剩 placeholder 与光标，编辑式排版里这是最自然的一行。
+                Spacer(Modifier.width(2.dp))
+                // 输入文字在圆角框里占中间：placeholder 用弱灰，不抢内容。
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1966,7 +1964,7 @@ private fun ChatInputBar(
                         }
                     }
                 }
-                Spacer(Modifier.width(AgentSpacing.space2))
+                Spacer(Modifier.width(2.dp))
                 if (running) {
                     // 运行中：输入框有内容时**同时**给出发送键。
                     //
@@ -1990,6 +1988,7 @@ private fun ChatInputBar(
                         enabled = canSend,
                         onClick = onSend
                     )
+                }
                 }
             }
         }

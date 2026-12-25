@@ -764,7 +764,9 @@ internal fun PageTopBar(
      *
      * 已经自己画了大标题的页面（控制台 / 设置 / 模型）传 false，避免两个标题。
      */
-    largeTitle: Boolean = true
+    largeTitle: Boolean = true,
+    /** 对话页：不画 30sp 页名，但居中位置条仍要显示会话名（空会话为「新对话」）。 */
+    showBarTitle: Boolean = false
 ) {
     AkTopBar(
         title = title,
@@ -773,9 +775,7 @@ internal fun PageTopBar(
         actionDescription = actionDescription,
         actionEnabled = actionEnabled,
         onAction = onAction,
-        // v5：顶栏不再显示任何标题。每个页面都已有 30sp 大标题（自动或自绘），
-        // 顶栏再放一行小字就是同一个名字出现两次。
-        showTitle = false
+        showTitle = showBarTitle
     )
     if (largeTitle) {
         Text(

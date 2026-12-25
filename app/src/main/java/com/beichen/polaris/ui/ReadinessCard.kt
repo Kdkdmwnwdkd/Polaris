@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,8 +34,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -122,30 +131,56 @@ fun ReadinessCard(
     // 给它容器边界，就等于告诉用户「这里有一块新东西要处理」，而它其实只是
     // 一句「还差几项」。收起来时占一行，展开时是几行清单，两种状态都不需要边框。
     Column(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = AgentSpacing.space5)) {
+        Column(Modifier.padding(horizontal = 18.dp)) {
+            // 2026-12-25 改版：折叠态收成一枚警示色胶囊（与模型胶囊同形、同左沿），
+            // 不再是一行 14.5sp 的大字压在模型条下面抢层级。
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // v5：删掉了底下那行「点开看是哪几项」。标题已经把事说完了，
-                // 再解释一遍「点开能看到什么」是替用户念了一遍自己的动作。
-                Text(
-                    text = "还差 $missing 项，就能全自动",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 14.5.sp,
-                        lineHeight = 21.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = if (expanded) "收起" else "展开",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { expanded = !expanded },
+                    shape = RoundedCornerShape(999.dp),
+                    color = LocalAkColors.warningContainer,
+                    border = BorderStroke(1.dp, LocalAkColors.warning.copy(alpha = 0.16f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 10.dp, end = 9.dp, top = 7.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(LocalAkColors.warning.copy(alpha = 0.8f))
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = "还差 $missing 项，就能全自动",
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = LocalAkColors.warning
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (expanded) "收起" else "展开",
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            color = LocalAkColors.warning.copy(alpha = 0.72f)
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.ExpandMore,
+                            contentDescription = null,
+                            tint = LocalAkColors.warning.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .size(12.dp)
+                                .rotate(if (expanded) 180f else 0f)
+                        )
+                    }
+                }
             }
 
             AnimatedVisibility(visible = expanded) {
@@ -191,7 +226,6 @@ fun ReadinessCard(
                     Spacer(Modifier.height(2.dp))
                 }
             }
-            AkHairline()
         }
     }
 }

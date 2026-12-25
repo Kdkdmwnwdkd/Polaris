@@ -1,15 +1,24 @@
 package com.beichen.polaris.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,7 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.beichen.polaris.core.agent.SkillChatCard
 
 /**
@@ -29,10 +41,14 @@ import com.beichen.polaris.core.agent.SkillChatCard
  * 「挑哪张 / 截几步 / 回执说什么」都在纯逻辑 [SkillChatCard] 里，状态机调用由宿主
  * `ChatScreen` 负责（这样这页不持视图模型，也不藏第二份取数口径）。
  *
- * 底部三个按钮：**改一改**（§11.17.5 第七格：弹模型润色窗，出一版提案）、**不要**、**收下**；
- * **查看全部**（去技能草稿页管合并 / 删除 / 恢复）挪到标题行右侧——四个按钮挤一行时，
- * 360dp 宽下「收下」主按钮会被压成两行竖排。
- * 「收下」是主按钮、实心；「不要」是次按钮、描边色——与计划卡片同一条：别让人误触。
+ * 2026-12-25 改版（底色仍守冷灰规范 §3.2）：
+ * - 卡从「淡蓝灰块」改成白卡 + 1dp 细线 + 很淡投影、圆角 14 → 20，步骤收进 surface-1 圆角块，
+ *   编号用浅蓝圆点——一眼看出这是「一张要决定的事」，不是一段普通文字；
+ * - 标题 19/700 当主角，步骤 13、元信息 11 弱灰，拉开三级；
+ * - 朱砂（error 槽）只给「新做法」小标签用一次，其余交给藏蓝；
+ * - 按钮分权重：**改一改**浅蓝底次按钮、**不要**降成灰字（平时不标红）、**收下**实心主按钮；
+ *   **查看全部**缩成标题行右上角的小字 + 箭头，不再和主操作抢一行。
+ * 底部按钮顺序与文案不变（「改一改 / 不要 / 收下」），测试与回执口径零改动。
  */
 @Composable
 internal fun SkillChatCardView(
@@ -45,79 +61,147 @@ internal fun SkillChatCardView(
     if (polishing) {
         SkillPolishDialog(draft = card.draft, onDismiss = { polishing = false })
     }
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
+    Column(
+        Modifier
             .fillMaxWidth()
             .padding(horizontal = AgentSpacing.space4, vertical = AgentSpacing.space2)
     ) {
-        Column(Modifier.padding(AgentSpacing.space4)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = if (card.revision) "做法有更新（修订版）" else "学会一个新做法",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.height(AgentSpacing.space1))
-                    Text(
-                        text = card.draft.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (card.draft.goal.isNotBlank()) {
+        AgentCardSurface(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(start = 15.dp, end = 15.dp, top = 13.dp, bottom = 7.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(start = 6.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "当时说：${card.draft.goal}",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (card.revision) "做法有更新（修订版）" else "新做法",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onOpenAll
+                            )
+                            .padding(start = 8.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "查看全部",
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                 }
-                AkTextButton(text = "查看全部", onClick = onOpenAll)
-            }
-            Spacer(Modifier.height(AgentSpacing.space2))
-            card.steps.forEachIndexed { i, step ->
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${i + 1}. $step",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                    text = card.draft.title,
+                    style = cardTitleStyle,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            }
-            if (card.hiddenSteps > 0) {
-                Text(
-                    text = "…还有 ${card.hiddenSteps} 步，在「技能草稿」里看全部",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            val meta = buildList {
-                if (card.draft.appPkg.isNotBlank()) add("在 ${card.draft.appPkg}")
-                if (card.others > 0) add("另有 ${card.others} 张待收下")
-            }
-            if (meta.isNotEmpty()) {
-                Spacer(Modifier.height(AgentSpacing.space1))
-                Text(
-                    text = meta.joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(AgentSpacing.space3))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                AkTextButton(text = "改一改", onClick = { polishing = true })
-                Spacer(Modifier.width(4.dp))
-                AkTextButton(
-                    text = "不要",
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = onDismiss
-                )
-                Spacer(Modifier.width(4.dp))
-                AkPrimaryButton(text = "收下", onClick = onAccept)
+                if (card.draft.goal.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "当时说：${card.draft.goal}",
+                        fontSize = 12.sp,
+                        lineHeight = 19.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LocalAkColors.surface1)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    card.steps.forEachIndexed { i, step ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${i + 1}",
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Spacer(Modifier.width(9.dp))
+                            Text(
+                                text = step,
+                                fontSize = 13.sp,
+                                lineHeight = 24.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+                if (card.hiddenSteps > 0) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "…还有 ${card.hiddenSteps} 步，在「技能草稿」里看全部",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val meta = buildList {
+                    if (card.draft.appPkg.isNotBlank()) add("在 ${card.draft.appPkg}")
+                    if (card.others > 0) add("另有 ${card.others} 张待收下")
+                }
+                if (meta.isNotEmpty()) {
+                    Spacer(Modifier.height(9.dp))
+                    Text(
+                        text = meta.joinToString(" · "),
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AgentTonalAction(text = "改一改", onClick = { polishing = true })
+                    Spacer(Modifier.width(2.dp))
+                    AgentGhostAction(text = "不要", onClick = onDismiss)
+                    Spacer(Modifier.weight(1f))
+                    AgentPrimaryAction(text = "收下", onClick = onAccept)
+                }
             }
         }
     }

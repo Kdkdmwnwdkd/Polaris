@@ -134,24 +134,23 @@ fun SkillDraftScreen() {
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    AkTextButton(
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    AgentTonalAction(
                         text = "改一改",
                         onClick = { polishing = d }
                     )
-                    Spacer(Modifier.width(8.dp))
-                    AkTextButton(
+                    Spacer(Modifier.width(2.dp))
+                    AgentGhostAction(
                         text = "不要",
-                        tint = MaterialTheme.colorScheme.error,
                         onClick = {
                             // 与对话内卡片同一个回执口径（SkillChatCard.dismissText）
                             val r = SkillDraftBox.dismiss(d.id, System.currentTimeMillis())
                             toast(SkillChatCard.dismissText(r))
                         }
                     )
-                    Spacer(Modifier.width(8.dp))
-                    AkTextButton(
+                    Spacer(Modifier.weight(1f))
+                    AgentPrimaryAction(
                         text = "收下",
                         onClick = {
                             // 修订版收下是「替换原做法步骤」，文案不能再说是「先在试用中」

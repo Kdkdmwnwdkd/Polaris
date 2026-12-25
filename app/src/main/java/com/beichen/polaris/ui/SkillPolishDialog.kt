@@ -2,20 +2,28 @@ package com.beichen.polaris.ui
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,8 +33,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.beichen.polaris.core.ConfigStore
 import com.beichen.polaris.core.LLMConfig
 import com.beichen.polaris.core.ProviderManager
@@ -99,129 +112,274 @@ internal fun SkillPolishDialog(
     }
 
     val ready = proposal
-    AlertDialog(
+    // 2026-12-25 改版：AlertDialog 居中卡 → 贴底抽屉（圆角 26 顶、26dp 拖手条、主次按钮同高）。
+    // 「改一改」是一次轻量改写，不该用系统弹窗打断整屏；抽屉也让来源块、输入和按钮在一屏内。
+    Dialog(
         onDismissRequest = { close() },
-        title = {
-            Text(
-                text = if (ready != null) "改后的样子" else "改一改",
-                style = MaterialTheme.typography.titleMedium
-            )
-        },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                if (ready != null) {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.scrim)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { close() }
+                ),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 20.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+                    Spacer(Modifier.height(14.dp))
                     Text(
-                        text = "新标题：${ready.title}",
-                        style = MaterialTheme.typography.titleSmall,
+                        text = if (ready != null) "改后的样子" else "改一改",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            lineHeight = 28.sp
+                        ),
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(Modifier.height(6.dp))
-                    ready.steps.forEachIndexed { i, step ->
-                        Text(
-                            text = "${i + 1}. $step",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "步骤已再打一遍码；点「用这一版」只改这张待收下草稿，收下之后才进提示。",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (ready != null) "点「用这一版」只改这张待收下的草稿，收下之后才生效。"
+                            else "模型只给一版提案，不会直接动草稿。",
+                        fontSize = 12.sp,
+                        lineHeight = 20.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                } else if (working) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "正在让模型改… 草稿还没动",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "原做法：${draft.title}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Text(
-                        text = "把这张待收下的做法交给模型润色，或按你的要求改写。模型只给一版提案，" +
-                            "不会直接动草稿；本地模型档不调模型。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "原做法：${draft.title}",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    draft.steps.forEachIndexed { i, step ->
-                        Text(
-                            text = "${i + 1}. $step",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f)
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = instruction,
-                        onValueChange = { v ->
-                            instruction = v.take(SkillPolish.INSTRUCTION_MAX)
-                            error = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("想怎么改？（可留空）") },
-                        placeholder = { Text("例如：步骤短一点 / 合并成三步 / 说法更直白") },
-                        supportingText = {
-                            Text("${instruction.length}/${SkillPolish.INSTRUCTION_MAX}")
+                    Spacer(Modifier.height(14.dp))
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        if (ready != null) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(LocalAkColors.surface1)
+                                    .padding(horizontal = 13.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "改后的做法",
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 1.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = ready.title,
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                ready.steps.forEachIndexed { i, step ->
+                                    Text(
+                                        text = "${i + 1}. $step",
+                                        fontSize = 13.sp,
+                                        lineHeight = 22.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "步骤已再打一遍码；点「用这一版」只改这张待收下草稿，收下之后才进提示。",
+                                fontSize = 11.5.sp,
+                                lineHeight = 18.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(LocalAkColors.surface1)
+                                    .padding(horizontal = 13.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "原做法",
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 1.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = draft.title,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 21.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                draft.steps.forEachIndexed { i, step ->
+                                    Text(
+                                        text = "${i + 1}. $step",
+                                        fontSize = 12.sp,
+                                        lineHeight = 20.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            if (working) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "正在让模型改… 草稿还没动",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = instruction,
+                                    onValueChange = { v ->
+                                        instruction = v.take(SkillPolish.INSTRUCTION_MAX)
+                                        error = null
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    placeholder = { Text("想怎么改？（可留空）") },
+                                    supportingText = {
+                                        Text("${instruction.length}/${SkillPolish.INSTRUCTION_MAX}")
+                                    }
+                                )
+                            }
                         }
-                    )
-                }
-                error?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        },
-        dismissButton = {
-            if (ready != null) {
-                Row {
-                    AkTextButton(text = "再改一改", onClick = {
-                        proposal = null
-                        error = null
-                    })
-                    AkTextButton(text = "不用了", onClick = { close() })
-                }
-            } else if (working) {
-                AkTextButton(text = "停下来", onClick = { stopWork() })
-            } else {
-                AkTextButton(text = "取消", onClick = { close() })
-            }
-        },
-        confirmButton = {
-            if (ready != null) {
-                AkPrimaryButton(text = "用这一版", onClick = {
-                    val r = SkillDraftBox.revise(draft.id, ready.title, ready.steps, System.currentTimeMillis())
-                    Toast.makeText(ctx, SkillPolish.applyText(r), Toast.LENGTH_SHORT).show()
-                    if (r is SkillDraftBox.Revise.Invalid) {
-                        error = SkillPolish.TEXT_INVALID
-                    } else {
-                        close()
+                        error?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
-                })
-            } else if (!working) {
-                AkPrimaryButton(text = "让模型改", onClick = { ask() })
+                    Spacer(Modifier.height(14.dp))
+                    if (ready != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DialogAction(
+                                text = "再改一改",
+                                onClick = {
+                                    proposal = null
+                                    error = null
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            DialogAction(
+                                text = "不用了",
+                                onClick = { close() },
+                                modifier = Modifier.weight(0.85f)
+                            )
+                            DialogAction(
+                                text = "用这一版",
+                                onClick = {
+                                    val r = SkillDraftBox.revise(draft.id, ready.title, ready.steps, System.currentTimeMillis())
+                                    Toast.makeText(ctx, SkillPolish.applyText(r), Toast.LENGTH_SHORT).show()
+                                    if (r is SkillDraftBox.Revise.Invalid) {
+                                        error = SkillPolish.TEXT_INVALID
+                                    } else {
+                                        close()
+                                    }
+                                },
+                                modifier = Modifier.weight(1.4f),
+                                primary = true
+                            )
+                        }
+                    } else if (working) {
+                        DialogAction(
+                            text = "停下来",
+                            onClick = { stopWork() },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            DialogAction(
+                                text = "取消",
+                                onClick = { close() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            DialogAction(
+                                text = "让模型改",
+                                onClick = { ask() },
+                                modifier = Modifier.weight(1.5f),
+                                primary = true
+                            )
+                        }
+                    }
+                }
             }
         }
-    )
+    }
+}
+
+/** 抽屉底部按钮：高 46dp、圆角 13dp；主按钮实心藏蓝，次按钮 surface-1 底。 */
+@Composable
+private fun DialogAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val container = when {
+        primary && pressed -> MaterialTheme.colorScheme.primary.copy(alpha = 0.86f)
+        primary -> MaterialTheme.colorScheme.primary
+        pressed -> LocalAkColors.surface2
+        else -> LocalAkColors.surface1
+    }
+    Box(
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(container)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.5.sp,
+            fontWeight = if (primary) FontWeight.Bold else FontWeight.SemiBold,
+            color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
 }
 
 /** 当前「任务模型」配置：优先任务档案 → 当前生效档案 → 第一份档案 → 旧四键。 */
