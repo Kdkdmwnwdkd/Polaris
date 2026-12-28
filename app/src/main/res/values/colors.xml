@@ -9,5 +9,5 @@
   这里把窗口底色固定成品牌纸色，和 Compose 里的 background 一致，黑屏变成纸色过渡。
 -->
 <resources>
-    <color name="window_bg">#F8EFE9</color>
+    <color name="window_bg">#F1F1EF</color>
 </resources>

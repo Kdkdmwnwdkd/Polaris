@@ -143,8 +143,8 @@ fun ReadinessCard(
                         .clip(RoundedCornerShape(999.dp))
                         .clickable { expanded = !expanded },
                     shape = RoundedCornerShape(999.dp),
-                    color = LocalAkColors.warningContainer,
-                    border = BorderStroke(1.dp, LocalAkColors.warning.copy(alpha = 0.32f))
+                    color = LocalAkColors.surface1,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Row(
                         modifier = Modifier.padding(start = 10.dp, end = 9.dp, top = 7.dp, bottom = 7.dp),
@@ -154,7 +154,7 @@ fun ReadinessCard(
                             Modifier
                                 .size(5.dp)
                                 .clip(CircleShape)
-                                .background(LocalAkColors.warning.copy(alpha = 0.8f))
+                                .background(LocalAkColors.warning)
                         )
                         Spacer(Modifier.width(7.dp))
                         Text(
@@ -162,19 +162,19 @@ fun ReadinessCard(
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             fontWeight = FontWeight.Medium,
-                            color = LocalAkColors.warning
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (expanded) "收起" else "展开",
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
-                            color = LocalAkColors.warning.copy(alpha = 0.72f)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Icon(
                             imageVector = Icons.Outlined.ExpandMore,
                             contentDescription = null,
-                            tint = LocalAkColors.warning.copy(alpha = 0.72f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(12.dp)
                                 .rotate(if (expanded) 180f else 0f)

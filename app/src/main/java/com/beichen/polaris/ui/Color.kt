@@ -9,17 +9,20 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 
 /**
- * 水墨 · 宣纸（Ink & Paper）色板（视觉规范 §3.2 / §3.3，2026-12-25 换肤）。
+ * 水墨 · 素纸（Ink & Rice Paper）色板（视觉规范 §3.2 / §3.3，2026-12-26 修订）。
  *
- * 设计取向：**宣纸底 (#F2EEE1) + 宣白卡 (#FCFAF4) + 淡墨内嵌 (#ECE6D8)** 的三层明度分层
- * （纸与卡 ΔL* 4.2 ≥ 3.9，与 M3 surface / surfaceContainer 同档），文字是**浓墨 #1E1C18**
- * 与**淡墨 #5E584C**，描边是**墨线 #D6CEBC**（对白卡 1.50:1）；主色是**松烟墨 #262B2E**，
- * 全 App 唯一彩色是**朱砂 #A93C2B**（danger / 印章戳 / 空态印），语义色另留赭石与墨绿。
- * 深色套为**墨夜**：#141311 墨黑底、#1C1B18 墨卡，主色仍是星金。
+ * 设计取向：**墨分五色，纸是白的**。底是近乎中性的素纸 #F1F1EF（b* 仅 +1.0，不再泛黄），
+ * 卡是纯白 #FFFFFF（ΔL* 4.9），内嵌块是淡墨 #E8E8E5、按压 #DFDFDB；文字是**焦墨 #1A1B1C**
+ * 与**淡墨 #565A5C**（对白卡 6.97:1），描边是**墨线 #CFD1CE**（对白卡 1.54:1）；主色是
+ * **焦墨 #1E2224**（落笔即黑，白字 15.35:1），全 App 唯一彩色是**朱砂 #B03A2C**
+ * （danger / 印章戳 / 空态印），语义色另留赭石 #8A5A12 与墨绿 #2E6650。
+ * 深色套为**墨夜**：#121314 墨底、#1A1B1C 墨卡，主色是**月白 #E3E6E4**，不再用金色。
  *
- * 沿革：v3.1 冷灰（#F7F8FB / #22406B）→ 2026-12-25 水墨宣纸。冷灰阶段的问题在
- * 「白卡 vs 冷灰底 ΔL* 只有 2.4、描边 1.23」，所以这一版不是只换色相：底再压深一档、
- * 描边加深到 1.50，让卡片层次不靠阴影也能站住。
+ * 沿革：v3.1 冷灰（#F7F8FB / #22406B）→ 2026-12-25 水墨宣纸（#F2EEE1 宣纸底）→
+ * 2026-12-26 水墨素纸。上一版把「水墨」做成了**仿古宣纸**：底色黄（b* +6.8、卡 b* +3.1）、
+ * 朱砂块铺得大，整屏像文创信笺。用户原话「你的水墨画就换了一个宣纸，我的宣纸还是有点黄的」——
+ * 水墨是**去色、留白、浓淡**，纸白不黄，彩只作印。本版把色相全部收回中性轴，
+ * 只保留朱砂一点；层次仍靠 ΔL* 4.9 与 1.54:1 的墨线，不靠阴影。
  *
  * ## 2026-11-26：色温统一（真机反馈「颜色怪怪的，但说不上哪里」）
  *
@@ -36,52 +39,52 @@ import androidx.compose.ui.graphics.luminance
  * 本文件是全 App 唯一允许出现硬编码 Color(0x..) 的地方，改色值必须先回规范 §3.4 复测对比度。
  */
 
-// —— Light（主设计套）§3.2：宣纸 / 墨 / 朱砂 ——
-private val LightBg = Color(0xFFF2EEE1)
-private val LightSurface = Color(0xFFFCFAF4)
-private val LightSurface1 = Color(0xFFECE6D8)
-private val LightSurface2 = Color(0xFFE3DCCB)
-private val LightSurfaceVar = Color(0xFFF0EBDF)
-private val LightOnSurface = Color(0xFF1E1C18)
-private val LightOnSurfaceVar = Color(0xFF5E584C)
-private val LightOutline = Color(0xFFD6CEBC)
-private val LightOutlineStrong = Color(0xFF857D6C)
-private val LightPrimary = Color(0xFF262B2E)
-private val LightOnPrimary = Color(0xFFFCF9F1)
-private val LightPrimaryContainer = Color(0xFFE3E4DF)
-private val LightOnPrimaryContainer = Color(0xFF1A1F20)
-private val LightDanger = Color(0xFFA93C2B)
-private val LightOnDanger = Color(0xFFFCF8F1)
-private val LightDangerContainer = Color(0xFFF4DFD7)
-private val LightOnDangerContainer = Color(0xFF701E12)
+// —— Light（主设计套）§3.2：素纸 / 墨 / 朱砂 ——
+private val LightBg = Color(0xFFF1F1EF)
+private val LightSurface = Color(0xFFFFFFFF)
+private val LightSurface1 = Color(0xFFE8E8E5)
+private val LightSurface2 = Color(0xFFDFDFDB)
+private val LightSurfaceVar = Color(0xFFECECEA)
+private val LightOnSurface = Color(0xFF1A1B1C)
+private val LightOnSurfaceVar = Color(0xFF565A5C)
+private val LightOutline = Color(0xFFCFD1CE)
+private val LightOutlineStrong = Color(0xFF7A7E80)
+private val LightPrimary = Color(0xFF1E2224)
+private val LightOnPrimary = Color(0xFFFAFAF8)
+private val LightPrimaryContainer = Color(0xFFE2E5E4)
+private val LightOnPrimaryContainer = Color(0xFF191C1E)
+private val LightDanger = Color(0xFFB03A2C)
+private val LightOnDanger = Color(0xFFFFF9F6)
+private val LightDangerContainer = Color(0xFFF5E1DB)
+private val LightOnDangerContainer = Color(0xFF6E1D12)
 private val LightWarning = Color(0xFF8A5A12)
-private val LightWarningContainer = Color(0xFFF3E5CC)
-private val LightOnWarningContainer = Color(0xFF593A06)
+private val LightWarningContainer = Color(0xFFEDEDEA)
+private val LightOnWarningContainer = Color(0xFF3F3D36)
 private val LightSuccess = Color(0xFF2E6650)
-private val LightSuccessContainer = Color(0xFFDEE9E1)
+private val LightSuccessContainer = Color(0xFFDFE9E2)
 private val LightOnSuccessContainer = Color(0xFF173D2C)
-private val LightTrustSandbox = Color(0xFF6B6558)
-private val LightLogDebug = Color(0xFF6D675B)
-private val LightLogInfo = Color(0xFF395F6E)
-private val LightInverseSurface = Color(0xFF2A2823)
-private val LightInverseOnSurface = Color(0xFFF4F0E5)
+private val LightTrustSandbox = Color(0xFF6A6D6C)
+private val LightLogDebug = Color(0xFF6C6F6E)
+private val LightLogInfo = Color(0xFF3E606C)
+private val LightInverseSurface = Color(0xFF232526)
+private val LightInverseOnSurface = Color(0xFFF1F1EE)
 /** 弹窗遮罩：墨色遮罩 @ 40%（不用纯黑——纯黑会把下面的层次压死）。 */
-private val LightScrim = Color(0x661C1914)
+private val LightScrim = Color(0x66141414)
 
-// —— Dark（配套平行套：墨夜 + 星金）§3.3 ——
-private val DarkBg = Color(0xFF141311)
-private val DarkSurface = Color(0xFF1C1B18)
-private val DarkSurface1 = Color(0xFF24221E)
-private val DarkSurface2 = Color(0xFF2C2A25)
-private val DarkSurfaceVar = Color(0xFF33302A)
-private val DarkOnSurface = Color(0xFFEDE8DB)
-private val DarkOnSurfaceVar = Color(0xFFA9A294)
-private val DarkOutline = Color(0xFF3A362E)
-private val DarkOutlineStrong = Color(0xFF7E7767)
-private val DarkPrimary = Color(0xFFD2A85E)
-private val DarkOnPrimary = Color(0xFF1A1408)
-private val DarkPrimaryContainer = Color(0xFF2B2822)
-private val DarkOnPrimaryContainer = Color(0xFFE8C583)
+// —— Dark（配套平行套：墨夜 + 月白）§3.3 ——
+private val DarkBg = Color(0xFF121314)
+private val DarkSurface = Color(0xFF1A1B1C)
+private val DarkSurface1 = Color(0xFF222425)
+private val DarkSurface2 = Color(0xFF2A2C2D)
+private val DarkSurfaceVar = Color(0xFF333637)
+private val DarkOnSurface = Color(0xFFECEEEC)
+private val DarkOnSurfaceVar = Color(0xFFA4A8A7)
+private val DarkOutline = Color(0xFF373A3B)
+private val DarkOutlineStrong = Color(0xFF7E8385)
+private val DarkPrimary = Color(0xFFE3E6E4)
+private val DarkOnPrimary = Color(0xFF16191A)
+private val DarkPrimaryContainer = Color(0xFF2A2E2F)
+private val DarkOnPrimaryContainer = Color(0xFFD6DAD8)
 private val DarkDanger = Color(0xFFEC8676)
 /** Dark 专用「允许执行」按钮填充：亮珊瑚只做文字/图标，不做大填充（§3.4 注 1）。 */
 private val DarkDangerFill = Color(0xFFA93C2B)
@@ -89,23 +92,23 @@ private val DarkOnDangerFill = Color(0xFFFCF8F1)
 private val DarkDangerContainer = Color(0xFF3B1A13)
 private val DarkOnDangerContainer = Color(0xFFF3C5BA)
 private val DarkWarning = Color(0xFFE0B466)
-private val DarkWarningContainer = Color(0xFF382C16)
-private val DarkOnWarningContainer = Color(0xFFF2D8A4)
+private val DarkWarningContainer = Color(0xFF2B2C2A)
+private val DarkOnWarningContainer = Color(0xFFD8D6CE)
 private val DarkSuccess = Color(0xFF74C098)
 private val DarkSuccessContainer = Color(0xFF163027)
 private val DarkOnSuccessContainer = Color(0xFFBFE8D1)
-private val DarkTrustSandbox = Color(0xFF9B9486)
-private val DarkLogDebug = Color(0xFF9B9486)
+private val DarkTrustSandbox = Color(0xFF9B9C9A)
+private val DarkLogDebug = Color(0xFF9B9C9A)
 private val DarkLogInfo = Color(0xFF86C2CD)
-private val DarkInverseSurface = Color(0xFFE8E3D5)
-private val DarkInverseOnSurface = Color(0xFF1B1A16)
+private val DarkInverseSurface = Color(0xFFE8E9E7)
+private val DarkInverseOnSurface = Color(0xFF1B1C1D)
 /** 弹窗遮罩：纯黑 @ 56%。 */
 private val DarkScrim = Color(0x99000000)
 
 /**
  * Material3 ColorScheme 映射（规范 §8.1）。
  *
- * secondary / tertiary 无规范独立色值，直接复用 primary 同族（暖纸全 App 同时出现色相 ≤5 族，
+ * secondary / tertiary 无规范独立色值，直接复用 primary 同族（素纸全 App 同时出现色相 ≤5 族，
  * 不引入规范外色相）；surfaceContainer* 承载 surface-1 / surface-2 阶层。
  */
 internal val AgentKitLightColorScheme = lightColorScheme(
@@ -184,11 +187,11 @@ internal val AgentKitDarkColorScheme = darkColorScheme(
  * （§3.4 注 2），文字一律取对应 on-*-container 深色墨迹（§3.5）。
  */
 internal data class AgentKitColors(
-    /** 内嵌块 / 图标底座 / chip 底 / 抽屉底（Light #EEF1F6 / Dark #1E2A3D）。 */
+    /** 内嵌块 / 图标底座 / chip 底 / 抽屉底（Light #E8E8E5 / Dark #222425）。 */
     val surface1: Color,
-    /** 按压态 / 更深内嵌（Light #E7EBF1 / Dark #2A211C）。 */
+    /** 按压态 / 更深内嵌（Light #DFDFDB / Dark #2A2C2D）。 */
     val surface2: Color,
-    /** 交互边界强轨 ≥3:1（Light #7A8496 / Dark #8B97AC）。 */
+    /** 交互边界强轨 ≥3:1（Light #7A7E80 / Dark #7E8385）。 */
     val outlineStrong: Color,
     val success: Color,
     val successContainer: Color,
@@ -199,13 +202,13 @@ internal data class AgentKitColors(
     /** 「允许执行」按钮填充：Light 复用 danger，Dark 用专用暗红（§3.4 注 1）。 */
     val dangerFill: Color,
     val onDangerFill: Color,
-    /** 沙箱信任等级（中性暖灰，不是语义色）。 */
+    /** 沙箱信任等级（中性墨灰，不是语义色）。 */
     val trustSandbox: Color,
     val logDebug: Color,
     val logInfo: Color,
     val logWarn: Color,
     val logError: Color,
-    /** 抽屉 / 弹窗遮罩（Light #0E1420@40% / Dark #000@56%）。 */
+    /** 抽屉 / 弹窗遮罩（Light 墨 #141414@40% / Dark #000@56%）。 */
     val scrim: Color
 )
 

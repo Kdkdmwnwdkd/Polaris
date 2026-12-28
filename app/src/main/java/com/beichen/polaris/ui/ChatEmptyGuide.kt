@@ -97,8 +97,8 @@ internal fun ChatEmptyGuide(
         Box(
             modifier = Modifier
                 .rotate(-4f)
-                .size(44.dp)
-                .clip(AgentInnerShape)
+                .size(32.dp)
+                .clip(AgentTagShape)
                 .background(MaterialTheme.colorScheme.error),
             contentAlignment = Alignment.Center
         ) {
@@ -106,7 +106,7 @@ internal fun ChatEmptyGuide(
                 imageVector = Icons.Outlined.AutoAwesome,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onError,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(15.dp)
             )
         }
         Spacer(Modifier.height(14.dp))

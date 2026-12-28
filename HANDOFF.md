@@ -2629,6 +2629,8 @@ GitHub API 实测 17 项（★ / 许可证 / 推送时间，2026-12-22）+ 只�
 
 **2026-12-25 界面换肤「水墨 · 宣纸」**：用户定「水墨风的底色风格，其余排版你看着来、适配一点」。Color.kt 浅色整套换宣纸 #F2EEE1 / 宣白卡 #FCFAF4 / 淡墨 #ECE6D8 / 浓墨 #1E1C18 / 松烟墨主色 #262B2E / 朱砂 #A93C2B，深色换墨夜 #141311；`displayTitleStyle` 补 `FontFamily.Serif`（宋体标题），`UiCraft` 卡标题 18 / 空态 22 宋体、按钮 14、字阶 22/18/14/12/11，圆角三档 18/12/6；`SkillChatCardView` 标签改朱砂实底小印、`ChatEmptyGuide` 顶部朱砂小印 + 淡墨图标底、`AkSectionCard` 题头 14 宋体墨色、`AkTopBar` 位置条 13 宋体、`SkillDraftScreen` 补回 `PageTopBar`（此前无页名无汉堡）。不改状态机 / 回执 / 断言；`ChatScreen` 2700（上限 2751）、`ChatViewModel` 2785、`RealAgentLoop` 1389、`AppGraph` 56、工具面 66、文本断言 2024 / 87 未增；本地 harness 9/9、9/9、13/13，行数守卫 31/0，变异门禁 11/15/45 全 CAUGHT；云机 `:app:assembleDebug` 成功，模拟器实拍空态 / 卡片 / 抽屉 / 提案 / 用这一版 / 收下 / 草稿页通过。
 
+**2026-12-26 水墨修正版「素纸」**：用户指出「宣纸还是有点黄，水墨风不靠发黄的纸」。上一版把水墨做成了仿古宣纸（底色 #F2EEE1 b* +6.8、白卡 #FCFAF4 b* +3.1），且朱砂 44dp 大方块、警示胶囊赭黄底，彩色面积失控；另冷启动 `window_bg` 仍停在旧黄 #F8EFE9。这一版把色收回中性轴：素纸底 #F1F1EF（b* +1.0）、纸白卡 #FFFFFF（ΔL* 4.9）、淡墨内嵌 #E8E8E5、按压 #DFDFDB；焦墨字 #1A1B1C、淡墨字 #565A5C（6.97:1）、墨线 #CFD1CE（1.54:1）、主色焦墨 #1E2224、朱砂 #B03A2C 仍是唯一彩；深色墨夜 #121314 / #1C1B18、主色星金改月白 #E3E6E4。`ChatEmptyGuide` 朱砂印 44→32dp（圆角 6dp）、星标 20→15dp；`ReadinessCard` 警示胶囊去黄底（淡墨底 + 墨字 + 5dp 赭石点）；`values/colors.xml` 与 `values-night/colors.xml` 的 `window_bg` 改 #F1F1EF / #121314；`Color.kt` 注释里的旧色标注同步清理。不改布局 / 字阶 / 圆角 / 状态机 / 断言：行数守卫 31/0、文本断言 2024 / 87 未增；云机复编 `:app:assembleDebug` 成功，模拟器实拍空态 / 待收下卡 / 改一改抽屉 / 提案 / 用这一版 / 收下 / 草稿页全流程通过（预览 `/workspace/ink-wash-v2/index.html`）。改动 5 文件，未触碰 ChatScreen / ChatViewModel 行数。
+
 ## 1. 上手三条命令
 
 ```bash
