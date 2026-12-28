@@ -213,7 +213,7 @@ fun main() {
         assertEquals("memoryProvider 只定义一处", 1, countOf(vm, "memoryProvider = {"))
         assertTrue("记忆摘要仍在", "memoryStore.summaryForPrompt(12, 1200)" in vm)
         assertTrue("做法段取自 SkillPrompt.block", "SkillPrompt.block(" in vm && "SkillDraftBox.snapshot()" in vm)
-        assertTrue("拼做法段时带上当前前台包名（App 维度）", "SkillPrompt.block(com.beichen.polaris.core.agent.SkillDraftBox.snapshot(), PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName))" in vm)
+        assertTrue("拼做法段时带上当前前台包名（App 维度）", "SkillPrompt.block(com.beichen.polaris.core.agent.SkillDraftBox.snapshot(), PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName), com.beichen.polaris.core.agent.SkillDraftCollector.briefGoal())" in vm)
         assertTrue("空段拼接后过滤再连（不产生多余空行）", ".filter { it.isNotBlank() }.joinToString(" in vm)
         assertEquals("ChatViewModel 行数仍为 2785（冻结上限）", 2785, vm.trimEnd('\n').lines().size)
     }

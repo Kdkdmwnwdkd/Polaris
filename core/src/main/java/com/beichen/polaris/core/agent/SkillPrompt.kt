@@ -36,6 +36,13 @@ package com.beichen.polaris.core.agent
  * - **用中修正**（[revisionSteps]）：命中技能且办成，但这次实际走的步骤与技能步骤不同 →
  *   交回给草稿箱起草「修订版」（仍走人收下这一关）。
  *
+ * ## 第八格补的一件事：按本轮目标挑做法（2026-12-28）
+ *
+ * 活跃做法最多 80 条，提示里只放 5 条 / 800 字符——只按置信度排，第 6 条起永远挤不进。
+ * [relevance] 拿本轮用户的话当查询（[SkillDraftCollector.briefGoal]）按词面覆盖率打分，
+ * 作为排序的第一档；`query` 为空时这一档恒为 0，旧顺序逐位不变。它只影响「先列哪 5 条」，
+ * 不参与 [match] 的认领与记账，也不把任何活跃做法踢出提示。
+ *
  * 零 Android、零依赖，全部是纯函数；状态机仍在 [SkillDraftBox]。
  */
 object SkillPrompt {
@@ -67,22 +74,85 @@ object SkillPrompt {
     }
 
     /**
+     * 一条做法与本轮目标原话的词面相关度（0.0–1.0）：**查询词被这条做法覆盖的比例**。
+     *
+     * 为什么要有这一档：提示里只放 5 条 / 800 字符，技能一多（几十条）时，只按置信度与起草
+     * 先后排，最对得上的那条很可能挤不进前 5——「学了很多做法却一个都没用上」。本轮说的话
+     * （[SkillDraftCollector.briefGoal]）是最好的查询：两边都过 [SkillDraft.scrub] 后切成
+     * 汉字二元组 + 拉丁 / 数字词（长度 ≥ 2），查询词出现在目标 / 标题里记 1，只出现在步骤
+     * 里记 0.5，不出现记 0；再除以查询词总数。
+     *
+     * 只用来**排顺序**，不做准入：0 分的照旧留在原排序里（置信度高的仍然排前面），
+     * 也不会因为分数低就把一条活跃做法踢出提示——那等于换了一种方式的「认错就停用」。
+     */
+    fun relevance(query: String, d: SkillDraftBox.Draft): Double {
+        val q = tokens(SkillDraft.scrub(query, SkillDraft.GOAL_MAX))
+        if (q.isEmpty()) return 0.0
+        val head = tokens(d.goal + " " + d.title)
+        val body = tokens(d.steps.joinToString(" "))
+        var hit = 0.0
+        for (t in q) {
+            hit += when {
+                t in head -> 1.0
+                t in body -> 0.5
+                else -> 0.0
+            }
+        }
+        return hit / q.size
+    }
+
+    /**
+     * 切词：汉字连续段取相邻二元组（单字段不取，单字噪声太大），字母数字连续段取整词（长度 ≥ 2）。
+     *
+     * 不引分词库：只要「目标对得上」的顺序，二元组的覆盖率已经够用，而且同音 / 简繁差异都按字面
+     * 对齐——多一层词典只会多一层说不清的行为。
+     */
+    private fun tokens(text: String): Set<String> {
+        val out = LinkedHashSet<String>()
+        val han = StringBuilder()
+        val word = StringBuilder()
+        fun flushHan() {
+            val s = han.toString()
+            for (i in 0 until s.length - 1) out.add(s.substring(i, i + 2))
+            han.setLength(0)
+        }
+        fun flushWord() {
+            val s = word.toString().lowercase()
+            if (s.length >= 2) out.add(s)
+            word.setLength(0)
+        }
+        for (ch in text) {
+            when {
+                ch.code in 0x4E00..0x9FFF -> { flushWord(); han.append(ch) }
+                ch.isLetterOrDigit() -> { flushHan(); word.append(ch) }
+                else -> { flushHan(); flushWord() }
+            }
+        }
+        flushHan(); flushWord()
+        return out
+    }
+
+    /**
      * 能进提示、也能被 [match] 认领的草稿：只有「试用中」与「常用」。
      *
-     * 排序：置信度高的先列 → 常用优先于试用中 → 当前 App 已知时同 App 先于通用 →
+     * 排序：先看本轮目标的相关度（[relevance]；`query` 为空时这一档全为 0，顺序与原来完全
+     * 一致）→ 置信度高的先列 → 常用优先于试用中 → 当前 App 已知时同 App 先于通用 →
      * 起草先后（`createdAtMs` 再 `id`）。`appPkg` 为空表示当前前台未知，照旧全量；
      * 已知时只留 `appPkg` 为空（通用）或与当前相同的做法。
      */
     fun active(
         drafts: List<SkillDraftBox.Draft>,
-        appPkg: String = ""
+        appPkg: String = "",
+        query: String = ""
     ): List<SkillDraftBox.Draft> {
         val pkg = SkillDraft.cleanPkg(appPkg)
+        val q = SkillDraft.scrub(query, SkillDraft.GOAL_MAX)
         return drafts
             .filter { it.status == SkillDraftBox.Status.TRIAL || it.status == SkillDraftBox.Status.COMMON }
             .filter { pkg.isEmpty() || it.appPkg.isEmpty() || it.appPkg == pkg }
             .sortedWith(
-                compareByDescending<SkillDraftBox.Draft> { confidence(it) }
+                compareByDescending<SkillDraftBox.Draft> { if (q.isEmpty()) 0.0 else relevance(q, it) }
+                    .thenByDescending { confidence(it) }
                     .thenByDescending { if (it.status == SkillDraftBox.Status.COMMON) 1 else 0 }
                     .thenBy { if (pkg.isNotEmpty() && it.appPkg == pkg) 0 else 1 }
                     .thenBy { it.createdAtMs }
@@ -113,9 +183,12 @@ object SkillPrompt {
      * 每条形如 `<skill goal="…">` + 编号步骤 + `</skill>`。目标与步骤都做 XML 转义：它们是
      * 用户原话 / 工具名翻译来的，理论上已经打过码，但转义是结构问题，不能指望上游永远干净。
      * 超 [MAX_CHARS] 时整条舍弃、后面的也不再试——预算按总数算，不是「挤一挤还能塞」。
+     *
+     * `query` 是本轮用户的话（[SkillDraftCollector.briefGoal]），只影响「先列哪 5 条」：
+     * 对得上的做法先占位，剩余位置仍按置信度 / 常用 / 同 App / 起草先后填。空串 = 原顺序。
      */
-    fun block(drafts: List<SkillDraftBox.Draft>, appPkg: String = ""): String {
-        val list = active(drafts, appPkg)
+    fun block(drafts: List<SkillDraftBox.Draft>, appPkg: String = "", query: String = ""): String {
+        val list = active(drafts, appPkg, query)
         if (list.isEmpty()) return ""
         val sb = StringBuilder(HEADER)
         var count = 0

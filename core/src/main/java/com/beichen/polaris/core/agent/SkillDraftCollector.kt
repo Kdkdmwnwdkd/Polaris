@@ -73,6 +73,14 @@ object SkillDraftCollector : TurnObserver {
     }
 
     /**
+     * 本轮目标原话的当前读法（给 [SkillPrompt.active] 的相关性排序当查询用）。
+     *
+     * 系统提示在本回合 `TurnStarted` **之前**拼装：那一刻 [pendingGoal] 已由 `noteGoal` 递进来、
+     * 还没被 [begin] 取走；进了回合之后 / 回合结束后 [pendingGoal] 为空，用 [goal]。都空 = 不知道。
+     */
+    fun briefGoal(): String = synchronized(lock) { pendingGoal.ifBlank { goal } }
+
+    /**
      * 清场（测试 / `AppGraph.resetAll`）：在途回合、已递未取的目标、计数全清。
      *
      * 只清内存；不碰磁盘——采集器只在回合事件上记账，`AppGraph` 的 reset 用例靠它

@@ -424,4 +424,77 @@ class SkillPromptTest {
         assertEquals(SkillDraftBox.Status.PENDING, fresh.status)
     }
 
+
+    // ———————————————————————————— 第八格：按本轮目标挑做法（相关性排序） ————————————————————————————
+
+    @Test
+    fun `相关性：目标与标题里的词记满分，只在步骤里出现记半分，对不上为 0`() {
+        val d = offered("退单", "在京东退单", listOf("点击界面上的一个控件", "打开微信", "打开 WeChat"), t0)
+        assertEquals("整句一致 = 1.0", 1.0, SkillPrompt.relevance("在京东退单", d), 0.0)
+        assertEquals("完全不搭 = 0", 0.0, SkillPrompt.relevance("今天天气不错", d), 0.0)
+        val half = SkillPrompt.relevance("打开微信", d)
+        assertTrue("只在步骤里出现：命中但低于满分（$half）", half > 0.0 && half < 1.0)
+        assertTrue("字母词不分大小写（只有字母词也能命中步骤）", SkillPrompt.relevance("wechat", d) > 0.0)
+        assertEquals("单字不算命中（不切片只认二元组）", 0.0, SkillPrompt.relevance("在吗", d), 0.0)
+        assertEquals("空查询 = 0", 0.0, SkillPrompt.relevance("  ", d), 0.0)
+    }
+
+    @Test
+    fun `按目标排序：技能多于 5 条时，目标对得上的那条挤进前 5 并排在最前`() {
+        for (i in 1..5) accepted("杂事$i", "打开设置$i", steps2, t0 + i)
+        accepted("退单", "在京东退单", steps2, t0 + 10)
+        val block = SkillPrompt.block(SkillDraftBox.snapshot(), "", "帮我在京东退单")
+        val first = block.indexOf("<skill ")
+        assertTrue("目标对得上的进提示：$block", "<skill goal=\"在京东退单\">" in block)
+        assertEquals("对得上的排第一（紧跟抬头）", first, block.indexOf("<skill goal=\"在京东退单\">"))
+        assertEquals("仍然总共只列 5 条", 5, Regex("<skill ").findAll(block).count())
+        assertTrue("对得上的占一个位，原来第 5 条被挤掉：$block", "打开设置5" !in block)
+        assertTrue("首条就是它（$first）", block.substring(first).startsWith("<skill goal=\"在京东退单\">"))
+    }
+
+    @Test
+    fun `query 为空时顺序与原来完全一致：置信度、常用、同 App、起草先后`() {
+        val a = accepted("甲", "甲目标", steps2, t0)
+        val b = accepted("乙", "乙目标", steps2, t0 + 1)
+        SkillDraftBox.recordUse(b.id, true)
+        val all = SkillDraftBox.snapshot()
+        assertEquals("无查询 → 高置信度在前", listOf(b.id, a.id), SkillPrompt.active(all).map { it.id })
+        assertEquals("空串查询与不传一样", SkillPrompt.active(all), SkillPrompt.active(all, query = ""))
+        assertEquals("空白查询与不传一样", SkillPrompt.active(all), SkillPrompt.active(all, query = "   "))
+    }
+
+    @Test
+    fun `目标排序只排顺序：待收下与别的 App 的对得上也不进提示`() {
+        offered("待收下的", "在京东退款", steps2, t0)
+        val jd = (SkillDraftBox.offer("京东退单", "在京东退单", steps2, t0 + 1, "com.jd.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(jd.id, t0 + 2)
+        val tb = (SkillDraftBox.offer("淘宝退单", "在淘宝退单", steps2, t0 + 3, "com.taobao.app") as SkillDraftBox.Offer.Added).draft
+        SkillDraftBox.accept(tb.id, t0 + 4)
+
+        val block = SkillPrompt.block(SkillDraftBox.snapshot(), "com.jd.app", "在京东退款")
+        assertTrue("当前 App 的留在提示", "在京东退单" in block)
+        assertTrue("待收下的不因对得上而进提示", "在京东退款" !in block)
+        assertTrue("别的 App 的不因对得上而进提示", "在淘宝退单" !in block)
+    }
+
+    @Test
+    fun `相关性只排提示顺序：match 仍按整句相等认领，相关但不相等不算`() {
+        val skill = accepted("退单", "在京东退单", steps2, t0)
+        assertNull("相关但不是同一句：不认领", SkillPrompt.match(SkillDraftBox.snapshot(), "帮我在京东退单"))
+        assertEquals("同一句照旧认领", skill.id, SkillPrompt.match(SkillDraftBox.snapshot(), "在京东退单")?.id)
+    }
+
+    @Test
+    fun `briefGoal：回合前读递进来的（pending），进回合读本轮目标，新一句优先 pending，reset 清空`() {
+        assertEquals("起初为空", "", SkillDraftCollector.briefGoal())
+        SkillDraftCollector.noteGoal("在京东退单")
+        assertEquals("发起后、回合前读到 pending", "在京东退单", SkillDraftCollector.briefGoal())
+        SkillDraftCollector.onEvent(started("t1"))
+        assertEquals("进回合后仍读到本轮目标", "在京东退单", SkillDraftCollector.briefGoal())
+        SkillDraftCollector.noteGoal("下一句")
+        assertEquals("新一句已递进来，优先 pending", "下一句", SkillDraftCollector.briefGoal())
+        SkillDraftCollector.reset()
+        assertEquals("reset 清空", "", SkillDraftCollector.briefGoal())
+    }
+
 }
