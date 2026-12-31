@@ -55,6 +55,7 @@ compile_ctx() {
   local attempt=$1 out
   if [ -n "${KOTLINC_BIN:-}" ]; then
     out=$("$KOTLINC_BIN" -classpath "$DEPS" -d "$OUT" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/OcrPseudoTree.kt" \
       "$ROOT/scripts/qa/OcrPseudoTreeVerification.kt" 2>&1) || true
   else
@@ -63,6 +64,7 @@ compile_ctx() {
     if [ -n "${JB_ANNOTATIONS:-}" ] && [ -f "${JB_ANNOTATIONS:-}" ]; then kcp=$kcp:$JB_ANNOTATIONS; fi
     out=$(java -cp "$kcp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
       -no-stdlib -no-reflect -classpath "$DEPS" -d "$OUT" \
+      "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt" \
       "$ROOT/core/src/main/java/com/beichen/polaris/core/agent/OcrPseudoTree.kt" \
       "$ROOT/scripts/qa/OcrPseudoTreeVerification.kt" 2>&1) || true
   fi

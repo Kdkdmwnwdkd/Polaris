@@ -46,6 +46,23 @@ class ActionIrTest {
     }
 
     @Test
+    fun `解析：ui_tree 紧凑格式（省略空串与 false、带 ref）也读得动`() {
+        // P1-3 起 ui_tree 不再写空 desc/id、不再写 false 的 flag，并给每条加 ref。
+        // 这里钉住「省略 = 默认值」：解析器必须照旧给出空串与 false，而不是当成脏数据。
+        val compact = """[{"ref":"@1","text":"确认支付","cls":"Button","bounds":"40,900,1040,980","clickable":true},{"ref":"@2","id":"et_name","editable":true,"bounds":"40,400,1080,480"}]"""
+        val s = IrScreen.parse(compact)
+        assertNotNull("紧凑格式必须解析成功", s)
+        assertEquals(2, s!!.nodes.size)
+        assertEquals("确认支付", s.nodes[0].text)
+        assertTrue("有 clickable:true 才算可点", s.nodes[0].clickable)
+        assertEquals("缺 desc 按空串", "", s.nodes[0].desc)
+        assertEquals("缺 id 按空串", "", s.nodes[0].id)
+        assertEquals("et_name", s.nodes[1].id)
+        assertTrue("editable:true 要读出来", s.nodes[1].editable)
+        assertTrue("缺 clickable 按不可点", !s.nodes[1].clickable)
+    }
+
+    @Test
     fun `回放文本：三种动作都说人话，且不含坐标`() {
         assertEquals("选中【订单 20261127001】", IrAction.Select("订单 20261127001").describe())
         assertEquals("在【收件人】填【张三】", IrAction.Fill("收件人", "张三").describe())

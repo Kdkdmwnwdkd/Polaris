@@ -181,9 +181,12 @@ class OcrPseudoTreeTest {
         val p = sameSize(listOf(line("确定", 100, 200, 400, 260)))!!
         val n = nodes(p).single()
         assertEquals("ocr", n["src"]!!.jsonPrimitive.content)
-        assertEquals("", n["id"]!!.jsonPrimitive.content)
+        // 紧凑格式（UiTreeWire）：空串不写 —— 「缺 id / 缺 desc」就是空。
+        assertNull("假 id 不许出现（缺键）", n["id"])
+        assertNull("desc 不许编（缺键）", n["desc"])
         // clickable 是推测值：有字就假定可点。诚实性靠 src 字段 + 文案交代，不靠这个字段。
         assertTrue(n["clickable"]!!.jsonPrimitive.content.toBoolean())
+        assertEquals("带 ref 别名", "@1", n["ref"]!!.jsonPrimitive.content)
     }
 
     @Test

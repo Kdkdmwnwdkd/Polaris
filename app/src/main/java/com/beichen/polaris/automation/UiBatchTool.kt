@@ -59,7 +59,7 @@ class UiBatchTool(private val registry: ToolRegistry) : AgentTool {
     override val description: String =
         "一次提交最多 $MAX_STEPS 个界面动作，按顺序执行并返回每一步的结果。整批只审批一次。" +
             "用于「同一屏上连续的几个动作」：点搜索框 → 输入 → 回车 → 点第一条结果。\n" +
-            "动作类型：tap(x,y) / click(text 或 resource_id) / long_press(x,y) / " +
+            "动作类型：tap(x,y) / click(text/resource_id/ref) / long_press(x,y) / " +
             "swipe(start_x,start_y,end_x,end_y,duration_ms) / input(text) / key(home|back|recent) / " +
             "tree(读取当前界面) / wait(ms，等界面加载)。\n" +
             "**不要**把会跳转到新页面的动作和之后的动作放进同一批——跳转后坐标全部失效，" +
@@ -228,7 +228,7 @@ class UiBatchTool(private val registry: ToolRegistry) : AgentTool {
         /** 各动作允许透传的字段（其余丢弃）。 */
         val FIELD_MAP: Map<String, List<String>> = mapOf(
             "tap" to listOf("x", "y"),
-            "click" to listOf("text", "resource_id"),
+            "click" to listOf("text", "resource_id", "ref"),
             "long_press" to listOf("x", "y"),
             "swipe" to listOf("start_x", "start_y", "end_x", "end_y", "duration_ms"),
             "input" to listOf("text"),
@@ -250,6 +250,7 @@ class UiBatchTool(private val registry: ToolRegistry) : AgentTool {
                 "y" to JsonSchema.Property("integer", "tap/long_press 的 Y 坐标"),
                 "text" to JsonSchema.Property("string", "click 的可见文本，或 input 要写入的文本"),
                 "resource_id" to JsonSchema.Property("string", "click 的 resource-id 后缀"),
+                "ref" to JsonSchema.Property("string", "ui_tree 别名，如 @3"),
                 "start_x" to JsonSchema.Property("integer", "swipe 起点 X"),
                 "start_y" to JsonSchema.Property("integer", "swipe 起点 Y"),
                 "end_x" to JsonSchema.Property("integer", "swipe 终点 X"),

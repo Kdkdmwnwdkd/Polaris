@@ -19,9 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import com.beichen.polaris.core.time.Monotonic
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import com.beichen.polaris.core.agent.UiTreeWire
 import java.text.Normalizer
 import java.util.concurrent.Executor
 
@@ -569,10 +567,11 @@ private fun AccessibilityService.ScreenshotResult.toSoftwareBitmap(): Bitmap? =
     private fun parseRoot(root: AccessibilityNodeInfo): UiTreeSnapshot {
         nodeCount = 0
         filteredCount = 0
-        val arr = buildJsonArray { traverse(root, this) }
+        val keptNodes = ArrayList<UiTreeWire.Node>()
+        collect(root, keptNodes)
         return UiTreeSnapshot(
-            json = arr.toString(),
-            kept = nodeCount - filteredCount,
+            json = UiTreeWire.encode(keptNodes),
+            kept = keptNodes.size,
             filtered = filteredCount,
             rootPackage = root.packageName?.toString()
         )
@@ -604,7 +603,15 @@ private fun AccessibilityService.ScreenshotResult.toSoftwareBitmap(): Bitmap? =
             node.isEditable ||
             node.isChecked
 
-    private fun traverse(node: AccessibilityNodeInfo, arr: kotlinx.serialization.json.JsonArrayBuilder) {
+    /**
+     * 深度优先收集「有信息量」的节点（过滤规则同 [informative]，上限同 [MAX_NODES]）。
+     *
+     * 2026-12-31（P1-3）：原来这里直接往 `JsonArrayBuilder` 里塞九个键；现在只收
+     * [UiTreeWire.Node]，由 [UiTreeWire.encode] 统一出紧凑 JSON（省略空串/false、带 `ref` 别名）。
+     * 判定阈值（`nodeCount` 计全部节点、`filteredCount` 只计被滤掉的）与改造前逐字一致——
+     * `kept` 的含义不变，模型看到的节点集合就不变。
+     */
+    private fun collect(node: AccessibilityNodeInfo, out: MutableList<UiTreeWire.Node>) {
         if (nodeCount >= MAX_NODES) return
         nodeCount++
         if (!informative(node)) {
@@ -612,23 +619,23 @@ private fun AccessibilityService.ScreenshotResult.toSoftwareBitmap(): Bitmap? =
         } else {
             val b = Rect()
             node.getBoundsInScreen(b)
-            arr.add(
-                buildJsonObject {
-                    put("text", node.text?.toString().orEmpty())
-                    put("desc", node.contentDescription?.toString().orEmpty())
-                    put("id", node.viewIdResourceName?.substringAfter('/').orEmpty())
-                    put("cls", node.className?.toString()?.substringAfterLast('.').orEmpty())
-                    put("bounds", "${b.left},${b.top},${b.right},${b.bottom}")
-                    put("clickable", node.isClickable)
-                    put("scrollable", node.isScrollable)
-                    put("editable", node.isEditable)
-                    put("checked", node.isChecked)
-                }
+            out.add(
+                UiTreeWire.Node(
+                    text = node.text?.toString().orEmpty(),
+                    desc = node.contentDescription?.toString().orEmpty(),
+                    id = node.viewIdResourceName?.substringAfter('/').orEmpty(),
+                    cls = node.className?.toString()?.substringAfterLast('.').orEmpty(),
+                    bounds = "${b.left},${b.top},${b.right},${b.bottom}",
+                    clickable = node.isClickable,
+                    scrollable = node.isScrollable,
+                    editable = node.isEditable,
+                    checked = node.isChecked,
+                )
             )
         }
         for (i in 0 until node.childCount) {
             node.getChild(i)?.let { child ->
-                traverse(child, arr)
+                collect(child, out)
                 child.recycle()
             }
         }
@@ -803,6 +810,62 @@ private fun AccessibilityService.ScreenshotResult.toSoftwareBitmap(): Bitmap? =
             }
         } catch (e: Exception) {
             lastClickCandidates = emptyList()
+            false
+        } finally {
+            root.recycle()
+        }
+    }
+
+    /**
+     * 按 `ui_tree` 的别名编号点按（P1-3，2026-12-31）：点第 [ref] 个「有信息量」的节点。
+     *
+     * 编号口径必须与 [collect]（也就是 `ui_tree` 的输出）**逐条对齐**：同一个
+     * [informative] 过滤、同一个 `MAX_NODES` 计数方式（含被滤掉的节点）。这里刻意不复用
+     * [collectSummaries]——那份摘要是「未过滤全量 + parentIndex」，和 JSON 里的第 N 条不是一回事。
+     *
+     * 点了谁：节点自身可点就点它的 bounds 中心；不可点就点**最近可点击祖先**的中心
+     * （与 [UiNodeMatcher.clickableTarget] 同一意志）。一路都不可点就点自己——与「按文本
+     * 命中了一个不可点节点」时的回落一致。
+     *
+     * 复核（别名是否还指向同一元素）不在这里做：那是纯函数（[UiTreeWire.checkRef]）的事，
+     * 调用方在拿到「还是它」之后才喊这里。
+     *
+     * @return true = 已按该节点（或其可点祖先）派发点击；false = 编号越界/读不到树/失败
+     */
+    fun clickByRef(ref: Int): Boolean {
+        if (ref < 1) return false
+        val root = rootInActiveWindow ?: return false
+        return try {
+            var seen = 0
+            var total = 0
+            var cx = -1f
+            var cy = -1f
+            fun walk(node: AccessibilityNodeInfo, clickableBounds: Rect?) {
+                if (cx >= 0 || total >= MAX_NODES) return
+                total++
+                val b = Rect()
+                node.getBoundsInScreen(b)
+                val ancestor = if (node.isClickable) b else clickableBounds
+                if (informative(node)) {
+                    seen++
+                    if (seen == ref) {
+                        val t = ancestor ?: b
+                        cx = (t.left + t.right) / 2f
+                        cy = (t.top + t.bottom) / 2f
+                        return
+                    }
+                }
+                for (i in 0 until node.childCount) {
+                    val child = node.getChild(i) ?: continue
+                    walk(child, ancestor)
+                    child.recycle()
+                    if (cx >= 0) return
+                }
+            }
+            walk(root, null)
+            if (cx < 0) false else dispatchTap(cx, cy, 1)
+        } catch (e: Exception) {
+            AgentLogger.w("UiAutomation", "按别名点击失败：ref=@$ref，${e.message}")
             false
         } finally {
             root.recycle()

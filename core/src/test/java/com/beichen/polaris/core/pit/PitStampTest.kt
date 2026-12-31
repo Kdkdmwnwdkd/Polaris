@@ -91,6 +91,14 @@ class PitStampTest {
     }
 
     @Test
+    fun `紧凑格式（缺 desc 与 clickable 等键、带 ref）与旧版九键算出同一个指纹`() {
+        // P1-3 起 ui_tree 省略空串与 false。指纹只认 id，但节点形状变了——这条钉住
+        // 「同一屏换编码后仍是同一个坑」，别因为换了线格式就整屏失忆。
+        val compact = """[{"ref":"@1","id":"btn_a","bounds":"1,2,3,4"},{"ref":"@2","text":"x","id":"btn_b"},{"ref":"@3","id":"btn_c","clickable":true}]"""
+        assertEquals("紧凑与旧版算同一个指纹", PitStamp.of(tree("btn_a", "btn_b", "btn_c")), PitStamp.of(compact))
+    }
+
+    @Test
     fun `带包名前缀的 resource id 与短 id 算出同一个指纹`() {
         val short = PitStamp.of(tree("btn_a", "btn_b", "btn_c"))
         val full = PitStamp.of(tree("com.x:id/btn_a", "com.x:id/btn_b", "com.x:id/btn_c"))

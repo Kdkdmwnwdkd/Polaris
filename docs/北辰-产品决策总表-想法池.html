@@ -3766,6 +3766,105 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 </table></div>
 <p>写点：<code>docs/research/14-background-screen-spike-2026-12-23.md</code>（新）；<code>docs/qa/背景屏-spike-真机清单-v1.md</code>（新）；<code>scripts/qa/device/background-screen-spike.sh</code>（新）；<code>scripts/qa/device/README.md</code> 与 <code>docs/research/README.md</code> 各一节；总表本节、§11.17.6(4)、§12、<code>HANDOFF.md</code> 同步；HTML 重生成。</p>
 <p>判据：预检 13 项 AUTO（S1 API ≥ 30 / S2 非低内存·Go / S3 uid 2000 / S4 <code>app_process</code>·<code>am</code>·<code>input</code>·<code>pm</code> 齐 / S5 被测包 APK 可被 shell 读 / S6 <code>input -d</code> / S7 <code>am --display</code> / S8–S13 通道·主屏·锁屏·内存·品牌提醒）+ 人工清单（B1 通道与身份、B2 最小验证五步、B3 焦点/锁屏/后台、B4 兼容与归因、B5 结论）。本地验证：<code>bash -n</code> 通过；无 adb / 无设备 → SKIP exit 2；临时 mock adb 走通 PASS（exit 0）与 FAIL（exit 1）两路并生成报告骨架。产品代码零改动：单测 1960、harness 基线 241、文本断言 2024（87 文件）、工具面 66、AppGraph 56、<code>ChatViewModel</code> 2785 行、<code>RealAgentLoop</code> 1389 行均未变。<strong>结论待真机，不写成已通过</strong>。</p>
+<h4>11.21.13 2026-12-28 同类图景带回：P1-3 <code>ui_tree</code> 瘦身 + 稳定别名（2026-12-31 已做）</h4>
+<blockquote>
+<p>来源：2026-12-28 实测 49 个 GitHub 同类仓库（Tarkh / gamedev-skills / MicMask 三个截图项目 + Mika 12,231★、Operit 10,470★、RikkaHub 9,788★ 等），完整对比与清单在 <code>/workspace/GitHub同类图景与北辰升级建议-2026-12-28.md</code>。本节只记从那份清单落地的项。</p>
+</blockquote>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>序</th>
+<th>优先级</th>
+<th>建议</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>P0-1</td>
+<td>后台虚拟屏产品化（Android 14+ 先上，失败显式回退前台）</td>
+<td>待真机（Android 14+ 设备；云机 Android 11 软件模拟验不了）</td>
+</tr>
+<tr>
+<td>2</td>
+<td>P0-2</td>
+<td>本地模型升档（qwen4 档 / 15B / 35B-A3B）+ 一键跑分自动降档</td>
+<td>待补（要动 native 引擎；云机只能装 <code>-PnoNative=true</code> 包，本地无 SDK，验不了）</td>
+</tr>
+<tr>
+<td>3</td>
+<td>P1-1</td>
+<td>技能索引路由（按本轮目标挑做法）</td>
+<td><strong>已做（2026-12-28）</strong>，见 §11.17.5 第八格</td>
+</tr>
+<tr>
+<td>4</td>
+<td>P1-3</td>
+<td><code>ui_tree</code> 瘦身 + 固定别名 <code>@N</code> + 点前复核</td>
+<td><strong>已做（2026-12-31）</strong>，见下</td>
+</tr>
+<tr>
+<td>5</td>
+<td>P1-2</td>
+<td>App 操作常识包（可选下载，按 appPkg 取）</td>
+<td>待做</td>
+</tr>
+<tr>
+<td>6</td>
+<td>P2-1</td>
+<td>MCP 对外一键接入（Claude Code / Codex / Cursor 配置 + 二维码）</td>
+<td>待做</td>
+</tr>
+<tr>
+<td>7</td>
+<td>P2-2</td>
+<td>英语 / API Key 迁 Keystore / 本机模型 OpenAI 端点</td>
+<td>待做</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>已做（2026-12-31）：P1-3 <code>ui_tree</code> 瘦身 + <code>@N</code> 别名——屏幕结构少写四成，<code>ui_click</code> 能指名道姓地点「第 3 条」。</strong></p>
+<p><code>ui_tree</code> 的旧输出每个节点写满九个键（<code>text/desc/id/cls/bounds/clickable/scrollable/editable/checked</code>），一屏 100 个有效节点约 1.5 万字符，大半是 <code>""</code> 与 <code>false</code>——模型不为它们做判断，却为它们付上下文。同时 <code>ui_click</code> 只能按文案或 resource-id 定位，两个「确定」、列表里同样的「删除」分不清谁是谁。这一格把三件事一起改：<strong>紧凑线格式</strong>、<strong><code>@N</code> 别名</strong>、<strong>点前复核</strong>。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做成什么</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>编码</strong></td>
+<td><code>core/agent/UiTreeWire.encode</code>：三个生产点（无障碍 <code>collect</code> / 调试通道 <code>Tree.json</code> / OCR 伪树）共用一处编码；空串与 false 不写、真树没有的 <code>src</code> 不写；每条带 <code>ref</code>（<code>@1</code> 起，按输出顺序）。同一屏样例 21 节点：3244 → 1991 字符（<strong>−39%</strong>）。<strong>不做文本截断</strong>：同一份 JSON 也是审批判高危的读屏来源（<code>UiScreenText</code>），截短按钮文案等于漏判</td>
+<td>空串仍写 → 省不下；<code>ref</code> 从 0 起或漏题 → 检索/点错；截断 → 高危漏判</td>
+</tr>
+<tr>
+<td><strong>兼容</strong></td>
+<td><code>decode</code> 吃新旧两种输入（旧版无 <code>ref</code> 按 <code>i+1</code> 补）；<code>IrScreen.parse</code> 缺键=默认值；<code>PitStamp</code> 只认 <code>id</code>，紧凑后同一屏同指纹；<code>UiScreenText</code> 正则只看 <code>text/desc</code>；<code>decode</code> 读不出返回 null（不吞成空屏）</td>
+<td>升级即失忆：旧存档/旧日志读不动、坑图整屏换键、审批读成 0 字</td>
+</tr>
+<tr>
+<td><strong>别名复核</strong></td>
+<td><code>UiTreeRefs</code> 记最近一次 <code>ui_tree</code> 的 JSON（进程内存，每次成功覆盖，被「前台是北辰自己/敏感屏」拦下时 <code>forget</code>）；<code>ui_click</code> 传 <code>ref</code> → 重读一屏 → <code>UiTreeWire.checkRef(prev, ref, now)</code>：同一编号签名（<code>text/desc/id/cls/bounds</code>）一致 → <code>Same</code> 才许点；换了元素或挪了位置 → <code>ref_stale</code>；编号没了/空屏 → <code>ref_gone</code>；没记录/读不出/<code>@0</code> 等乱写 → <code>ref_unknown</code></td>
+<td>复核恒放行 → 拿着过期编号点错页；签名不含 bounds → 同文案挪位也放行；<code>@0</code> 默默当第 1 条</td>
+</tr>
+<tr>
+<td><strong>点击</strong></td>
+<td><code>AgentAccessibilityService.clickByRef(ref)</code>：按与 <code>ui_tree</code> 相同的 <code>informative</code> 过滤与 <code>MAX_NODES</code> 计数数到第 N 条；自身可点→点自身，不可点→最近可点击祖先的 bounds 中心（与 <code>clickableTarget</code> 同口径）；补偿清单成功才记。调试通道 / OCR 伪树不支持 <code>ref</code>，如实说并指路 <code>ui_tap</code></td>
+<td>用未过滤的全量下标 → 点到别的节点；拿不可点标签中心硬点 → 点了没反应</td>
+</tr>
+<tr>
+<td><strong>工具面</strong></td>
+<td><code>ui_click</code> 加可选参数 <code>ref</code>（三选一：<code>text</code>/<code>resource_id</code>/<code>ref</code>）；<code>ui_batch</code> 的 <code>click</code> 透传 <code>ref</code>；<code>ui_tree</code> 描述写明「空串与 false 不写、缺键即空」「每条带 ref」；工具数仍 66；描述同步收紧（删与 systemPrompt 重复的句子），满载 <code>file+ui+agent</code> <strong>4076 → 4001 token</strong>，预算门仍绿</td>
+<td>新增工具（破 66）；描述没讲省略 → 模型以为字段丢了；描述只加不删 → 满载超 4100 预算门</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：不改节点准入（<code>informative</code> 规则与 <code>MAX_NODES = 250</code> 一字未动）；不做文本截断；不新增工具 / 服务 / 单例（<code>UiTreeWire</code> 纯函数 object、<code>UiTreeRefs</code> 纯内存记录，均不入 <code>AppGraph</code>，仍 56）；不改 <code>IrScreen</code> / <code>UiActTool</code> / 审批 / 坑图 / 伪造树口径；<code>ref</code> 不是跨回合持久身份——下一次 <code>ui_tree</code> 重新编号，旧别名作废。</p>
+<p>写点：<code>core/agent/UiTreeWire.kt</code>（新）；<code>core/agent/OcrPseudoTree.kt</code>；<code>app/automation/AgentAccessibilityService.kt</code>（<code>collect</code> / <code>clickByRef</code>）；<code>app/automation/ShellUiBackend.kt</code>；<code>app/automation/UiAutomationTools.kt</code>（<code>UiTreeRefs</code> / <code>UiClickTool.clickByRef</code> / 描述）；<code>app/automation/UiBatchTool.kt</code>；<code>core/src/test/.../UiTreeWireTest.kt</code>（新 16 条）+ <code>OcrPseudoTreeTest</code> / <code>ActionIrTest</code> / <code>PitStampTest</code> 各补兼容断言；<code>scripts/qa/mutation-gate.py</code> 新增 <code>uitree</code> 组（UT1–UT13）。</p>
+<p>判据：<code>UiTreeWireTest</code> 16 条、<code>OcrPseudoTreeTest</code> 17 条、<code>ActionIrTest</code> 9 条、<code>PitStampTest</code> 16 条全绿；变异组 <code>uitree</code> 基线 33 条全绿、<strong>UT1–UT13 全部 CAUGHT</strong>；harness <code>run-ocr-pseudo-tree</code> 22 条、<code>run-pitstamp</code> 17 条、<code>run-ir</code> 11 条、<code>run-wiring</code> 43 条、<code>run-approval-overlay</code> 15 条全过（另全量 <code>run-all.sh</code> 见 §12 同日行）；工具面预算门满载 4001 ≤ 4100（默认面 525 ≤ 525）；架构守卫 31/0、文本断言 2024 / 87 未增；云机 <code>:core:compileDebugKotlin</code> 与 <code>:app:compileDebugKotlin</code> BUILD SUCCESSFUL。<strong>未做真机运行</strong>：<code>clickByRef</code> 的 Android 侧（无障碍节点遍历与手势派发）只有编译证据，等下一次上机时与 <code>ui_tree</code> 实拍一并补。</p>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
 <p>这一节是回答一个具体问题：<strong>"是不是有些东西真机验完了，但没传上去？"</strong></p>
 <p>答案要先说清：<strong>没有。我没有真机，沙箱里也没有。</strong></p>

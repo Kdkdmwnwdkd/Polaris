@@ -7,6 +7,7 @@ import com.beichen.polaris.core.AgentLogger
 import com.beichen.polaris.core.AgentTool
 import com.beichen.polaris.core.agent.OcrPseudoTree
 import com.beichen.polaris.core.agent.SelfWindow
+import com.beichen.polaris.core.agent.UiTreeWire
 import com.beichen.polaris.core.hand.HandAction
 import com.beichen.polaris.core.hand.ShellCommand
 import com.beichen.polaris.core.pit.PitStamp
@@ -51,6 +52,28 @@ private fun notReady(): ToolResult =
             "③ 到「设置 → 调试通道」用配对码连一次无线调试（不需装任何 App）。" +
             "三条都不可用时再请用户手动操作，勿重复调用同一工具。"
     )
+
+/**
+ * 最近一次 `ui_tree` 的产出（P1-3 `ref` 复核用）。
+ *
+ * 只存一份、只在进程内存里：别名编号是「上次那张表」的编号，换一屏就作废——它本来
+ * 就不是跨回合的持久身份，没必要也不该落盘。`ui_tree` 每次成功都覆盖它；被拦下来的
+ * 调用（前台是北辰自己、敏感屏）调 [forget]，免得模型拿旧表去点新屏。
+ */
+internal object UiTreeRefs {
+    @Volatile
+    private var last: String = ""
+
+    fun remember(json: String) {
+        last = json
+    }
+
+    fun last(): String = last
+
+    fun forget() {
+        last = ""
+    }
+}
 
 // 动作回执的常量与轮询逻辑见 ScreenChangeReceipt.kt（纯 Kotlin，JVM 可测）。
 // 这里只留「怎么取指纹」——那部分离不开 AgentAccessibilityService。
@@ -266,6 +289,7 @@ private suspend fun readPseudoTree(service: AgentAccessibilityService): ToolResu
     // 真机 MEIZU 20 上无障碍树常年 0 节点，全靠 OCR，症状就是「第 2 档和每点必问没区别」。
     // 伪树字段与真树一致（text/desc），extract 抽得出来。
     UiScreenText.remember(pseudo.json)
+    UiTreeRefs.remember(pseudo.json)
     // OCR 伪树没有资源 id（id 恒为空串）：这一屏没有结构证据，必须清掉上一屏的指纹，
     // 否则点下去会用上一屏的键——把两屏并成一个坑，比不区分更误导。
     PageStamp.invalidate()
@@ -299,10 +323,9 @@ private const val SCREENSHOT_TIMEOUT_MS = 3_000L
 class UiTreeTool : AgentTool {
     override val name = "ui_tree"
     override val description =
-        "读取当前屏幕的 UI 结构（精简 JSON 数组）。每个元素含 text/desc（内容描述）/id/cls（类名）/bounds（left,top,right,bottom 像素坐标）/clickable/scrollable/editable/checked。在分析屏幕或决定点哪里之前先调用它；ui_tap/ui_click 的坐标与目标都以它为准。每次操作后界面已变，需重新调用本工具；同一界面内容未变时不要重复调用。" +
-            "若返回的条目带 src=ocr，说明这个界面读不到真实控件（自绘界面），这些是从画面文字识别出来的：只能用 ui_tap 按 bounds 中心坐标点，不要用 ui_click。"
+        "读取当前屏幕 UI 结构（紧凑 JSON 数组）。每条带 ref 别名（如 \"@3\"），含 text/desc/id/cls/bounds（left,top,right,bottom 像素）/clickable/scrollable/editable/checked；缺键即空串或 false（缺 clickable 即不可点）。ui_click 可传 ref=\"@3\"（点前复核，变了拒点并要重新 ui_tree）。带 src=ocr 的是自绘界面画面文字：只能用 ui_tap 按 bounds 中心点，不要用 ui_click。"
     override val systemPrompt =
-        "你可以通过 ui_tree 读取当前屏幕结构，并用 ui_tap/ui_long_press/ui_swipe/ui_input/ui_key/ui_click 操作手机——这是操控界面的唯一可行通道。坐标取自 ui_tree 返回的 bounds（格式 left,top,right,bottom）。每次操作后重新 ui_tree 确认界面；界面内容未变则不要重复读取。"
+        "用 ui_tree 读屏，用 ui_tap/ui_long_press/ui_swipe/ui_input/ui_key/ui_click 操作手机——操控界面的唯一通道。坐标取自 ui_tree 的 bounds（left,top,right,bottom）；操作后重读，未变勿重读。"
     override val parameters = JsonSchema.objectSchema()
 
     /** 只读：仅读取界面结构，无副作用。 */
@@ -341,17 +364,21 @@ class UiTreeTool : AgentTool {
                 )
             // §7 第 4 条：调试通道也会把北辰自己的界面 dump 出来，同口径拦掉。
             if (SelfWindow.isSelf(tree.rootPackage, ownPackageName())) {
+                UiTreeRefs.forget()
                 return ToolResult.ok(code = SelfWindow.CODE, message = SelfWindow.message(), data = "[]")
             }
+            // 编码一次、处处复用：原来这里的 json() 被调了四次，每次都要重新遍历拼串。
+            val treeJson = tree.json()
             return ToolResult.ok(
                 code = "ui_tree_ok_via_debug",
-                message = "已通过「${tree.channelLabel}」读取界面结构（${tree.json().length} 字符，保留 ${tree.kept} 个有效节点" +
+                message = "已通过「${tree.channelLabel}」读取界面结构（${treeJson.length} 字符，保留 ${tree.kept} 个有效节点" +
                     (if (tree.filtered > 0) "，已过滤 ${tree.filtered} 个纯容器节点" else "") +
                     "）。该通道基于 uiautomator dump，比无障碍慢 1~2 秒；操作后请重新读取。",
-                data = tree.json()
+                data = treeJson
             ).also {
-                UiScreenText.remember(tree.json())
-                PageStamp.remember(tree.rootPackage.orEmpty(), PitStamp.of(tree.json()))
+                UiScreenText.remember(treeJson)
+                PageStamp.remember(tree.rootPackage.orEmpty(), PitStamp.of(treeJson))
+                UiTreeRefs.remember(treeJson)
             }
         }
         return try {
@@ -363,6 +390,7 @@ class UiTreeTool : AgentTool {
             // 而且它拿到的是**一份看起来完全正常的树**，不会察觉页面错了。
             // 这里不给节点，只给一句明确的下一步（ui_launch 目标应用）。
             if (SelfWindow.isSelf(snap.rootPackage, svc.packageName)) {
+                UiTreeRefs.forget()
                 return ToolResult.ok(code = SelfWindow.CODE, message = SelfWindow.message(), data = "[]")
             }
             // 审批层的高危判定要读这一份文本（ui_tap 只有坐标，看不出点的是什么）。
@@ -371,6 +399,8 @@ class UiTreeTool : AgentTool {
             // 这一屏的结构指纹（§11.21.8）：先「记住」再判空——kept==0 时 PitStamp.of 会
             // 返回空串并覆盖旧值，正好把上一屏的指纹清掉。
             PageStamp.remember(snap.rootPackage.orEmpty(), PitStamp.of(snap.json))
+            // 这一份留给 ui_click 的 ref 复核用（P1-3）：它记的是「模型刚才看到的那张表」。
+            UiTreeRefs.remember(snap.json)
             // P1-2：树里一个有效节点都没有 → 这多半是自绘界面，别再让模型「稍等重试」空转。
             // 走 OCR 兜底；兜不到（过渡态/截图不可用）就照原样返回空树提示。
             if (snap.kept == 0) readPseudoTree(svc)?.let { return it }
@@ -636,10 +666,11 @@ class UiClickTool : AgentTool {
     /** 危险操作：按文本/ID 定位并点按元素，执行前必须弹窗经用户审批（L10）。 */
     override val needsApproval = true
     override val description =
-        "按「可见文本」或「resource-id 后缀」定位界面元素并点按，比 ui_tap 更语义化。至少提供 text 或 resource_id 之一。定位失败时会返回屏幕上最接近的候选列表，请用最接近的候选重试一次；仍失败再改用 ui_tap 按 ui_tree 的 bounds 中心坐标点击。"
+        "按可见文本、resource-id 后缀或 ui_tree 的 ref 别名（如 @3）定位元素并点按，比 ui_tap 更语义化；text/resource_id/ref 至少给一个。点前复核 ref 未变，变了拒点（ref_stale），重新 ui_tree 即可。失败返回最接近的候选，重试一次；仍失败改用 ui_tap 按 bounds 中心点。"
     override val parameters = JsonSchema.objectSchema(
         JsonSchema.prop("text", "string", "元素的可见文本或内容描述（可选）"),
-        JsonSchema.prop("resource_id", "string", "元素的 resource-id 后缀，如 \"btn_submit\"（可选）")
+        JsonSchema.prop("resource_id", "string", "元素的 resource-id 后缀，如 \"btn_submit\"（可选）"),
+        JsonSchema.prop("ref", "string", "ui_tree 别名，如 @3")
     )
 
     /** 写操作：真实点按界面元素，改变设备状态。 */
@@ -648,11 +679,13 @@ class UiClickTool : AgentTool {
     override suspend fun execute(args: JsonObject): ToolResult {
         val text = strArg(args, "text")
         val rid = strArg(args, "resource_id")
+        val refRaw = strArg(args, "ref")
+        if (!refRaw.isNullOrBlank()) return clickByRef(refRaw)
         if (text.isNullOrBlank() && rid.isNullOrBlank()) {
             return ToolResult.fail(
                 code = "missing_param",
-                message = "ui_click 至少需要 text 或 resource_id 之一",
-                hint = "提供元素的可见文本（text）或 resource-id 后缀（resource_id）；可先 ui_tree 查看可用元素。"
+                message = "ui_click 至少需要 text / resource_id / ref 之一",
+                hint = "提供元素的可见文本（text）、resource-id 后缀（resource_id）或 ui_tree 给它的别名（ref，如 @3）；可先 ui_tree 查看可用元素。"
             )
         }
         val svc = AutomationBridge.service
@@ -706,6 +739,94 @@ class UiClickTool : AgentTool {
                 code = "exception",
                 message = "执行异常：${e.message}",
                 hint = "确认自动化服务在线后重试；持续失败请告知用户手动操作。"
+            )
+        }
+    }
+
+    /**
+     * 按 `ui_tree` 的 ref 别名点按（P1-3，2026-12-31）。
+     *
+     * 三步，缺一不可：
+     * 1. **复核**：拿上一次 `ui_tree` 记下的那张表（[UiTreeRefs]）与此刻重读的一屏
+     *    比对同一编号的签名——不是同一个元素就拒点（`ref_stale` / `ref_gone`），
+     *    让模型重新 `ui_tree`，而不是照着过期的编号点下去。
+     * 2. **点**：交给服务端 [AgentAccessibilityService.clickByRef]，按与 `ui_tree`
+     *    相同的过滤与计数口径数到第 N 条，点它（不可点则点最近可点击祖先）。
+     * 3. **记账**：成功才写补偿清单（与按文本点击同一口径）。
+     *
+     * 只走无障碍树：调试通道（uiautomator dump）没有常驻节点，编号点不了；OCR 伪树
+     * 没有真实控件（`kept == 0`），同样点不了——两种情况都如实说、并指路 ui_tap。
+     */
+    private suspend fun clickByRef(raw: String): ToolResult {
+        val ref = UiTreeWire.parseRef(raw)
+            ?: return ToolResult.fail(
+                code = "invalid_param",
+                message = "ref 格式不对：$raw",
+                hint = "ref 是 ui_tree 每条上的别名，形如 \"@3\"（编号从 1 起）；也可以用 text / resource_id，或 ui_tap 坐标。"
+            )
+        val svc = AutomationBridge.service
+        if (!AutomationBridge.isReady() || svc == null) {
+            return ToolResult.fail(
+                code = "ref_unavailable",
+                message = "ref 只能用于无障碍树；当前走的是调试通道或自动化未启用",
+                hint = "改用 text / resource_id 定位，或用 ui_tap 按 ui_tree 的 bounds 中心坐标点击。"
+            )
+        }
+        val prev = UiTreeRefs.last()
+        if (prev.isEmpty()) {
+            return ToolResult.fail(
+                code = "ref_unknown",
+                message = "还没有可复核的 ui_tree 记录",
+                hint = "先调用 ui_tree 取当前界面，再用它返回的 ref（如 @3）点击。"
+            )
+        }
+        val snap = try {
+            withContext(Dispatchers.Main) { svc.getFreshUiTreeSnapshot() }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            return ToolResult.fail(
+                code = "ref_unknown",
+                message = "复核时读屏失败：${e.message}",
+                hint = "确认自动化服务在线后重新 ui_tree，再用新的 ref 点击。"
+            )
+        }
+        return when (val c = UiTreeWire.checkRef(prev, ref, snap.json)) {
+            is UiTreeWire.RefCheck.Same -> {
+                val ok = try {
+                    withContext(Dispatchers.Main) { svc.clickByRef(ref) }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    false
+                }
+                val label = UiTreeWire.labelOf(c.entry.node).take(20)
+                if (ok) {
+                    // 与按文本点击同一口径：真点成功才记——失败那次什么都没发生。
+                    CompensationStore.note(svc.filesDir, UiTreeWire.labelOf(c.entry.node).ifBlank { "@$ref" })
+                    ToolResult.ok(code = "click_ok", message = "已点击 @$ref「$label」")
+                } else {
+                    ToolResult.fail(
+                        code = "click_not_found",
+                        message = "复核通过但点按失败：@$ref「$label」",
+                        hint = "这个节点可能不可点、被遮挡或界面刚变。重新 ui_tree 取最新 ref；仍失败改用 ui_tap 按 bounds 中心坐标点击。"
+                    )
+                }
+            }
+            is UiTreeWire.RefCheck.Stale -> ToolResult.fail(
+                code = "ref_stale",
+                message = "界面已变：@$ref 上次是「${UiTreeWire.labelOf(c.was).take(20)}」，现在这个位置是「${UiTreeWire.labelOf(c.now).take(20)}」",
+                hint = "旧别名作废——重新调用 ui_tree 取最新的 ref 再点，不要沿用旧的编号。"
+            )
+            is UiTreeWire.RefCheck.Gone -> ToolResult.fail(
+                code = "ref_gone",
+                message = "当前界面找不到 @$ref（上次是「${UiTreeWire.labelOf(c.was).take(20)}」）",
+                hint = "界面已切换、列表滚动或节点变少了——重新 ui_tree 后再点。"
+            )
+            is UiTreeWire.RefCheck.Unreadable -> ToolResult.fail(
+                code = "ref_unknown",
+                message = "无法复核 @$ref：${c.why}",
+                hint = "重新调用 ui_tree 取当前界面，再用新的 ref 点击。"
             )
         }
     }

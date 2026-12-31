@@ -1431,6 +1431,21 @@ GROUPS = {
             "com.beichen.polaris.core.agent.SkillDraftBoxTest",
         ],
     },
+    # ui_tree 紧凑线格式 + @N 别名复核（P1-3，2026-12-31）。零 Android 组：UiTreeWire 只依赖
+    # 序列化，OcrPseudoTree 共用同一个编码器。坏法全是安静的：空串/false 没省下（白改）、
+    # 编号错位或字样错（模型照着点错）、旧版记录读不动（升级即失忆）、复核恒放行（过期别名照点）。
+    "uitree": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+            "core/src/main/java/com/beichen/polaris/core/agent/OcrPseudoTree.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/UiTreeWireTest.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/OcrPseudoTreeTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.UiTreeWireTest",
+            "com.beichen.polaris.core.agent.OcrPseudoTreeTest",
+        ],
+    },
 }
 
 # 被测源文件。收录判据只有一条：**这段判定有能在 30 秒内跑完的真断言**。
@@ -9858,6 +9873,112 @@ MUTATIONS = [
         "old": '                val updated = items[oldIdx].copy(title = d.title, steps = d.steps)',
         "new": '                val updated = items[oldIdx].copy(steps = d.steps)',
         "expect": ["改一改后的修订版收下"],
+    },
+    # §ui_tree 紧凑格式（P1-3，2026-12-31）：省略空串/false、ref 编号、旧版解码、点前复核。
+    # 坏法都是「不报错」：省不下 token 只是没赚；编号/字串错或复核恒放行则是照着过期别名点错。
+    {
+        "id": "UT1 空 text 也照样写出来（白省 token）",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '                    if (n.text.isNotEmpty()) put("text", n.text)',
+        "new": '                    put("text", n.text)',
+        "expect": ["紧凑编码：空串与 false 一律不写"],
+    },
+    {
+        "id": "UT2 false 的 clickable 照样写出来",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '                    if (n.clickable) put("clickable", true)',
+        "new": '                    put("clickable", n.clickable)',
+        "expect": ["紧凑编码：空串与 false 一律不写"],
+    },
+    {
+        "id": "UT3 ref 从 @0 起编号",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '                    put("ref", REF_PREFIX + (i + 1))',
+        "new": '                    put("ref", REF_PREFIX + i)',
+        "expect": ["ref 从 @1 起按输出顺序编号"],
+    },
+    {
+        "id": "UT4 parseRef 把 @0 当合法编号",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '        return if (n >= 1) n else null',
+        "new": '        return if (n >= 0) n else null',
+        "expect": ["parseRef 认 @3 与 3"],
+    },
+    {
+        "id": "UT5 旧版无 ref 的 JSON 不再按序号补编号",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '            out.add(Entry(ref = parseRef(str(o, "ref")) ?: (i + 1), node = nodeOf(o)))',
+        "new": '            out.add(Entry(ref = parseRef(str(o, "ref")) ?: 0, node = nodeOf(o)))',
+        "expect": ["decode 吃旧版九键 JSON"],
+    },
+    {
+        "id": "UT6 坏 JSON 被吞成空列表（读不出当成空屏）",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '        val arr = runCatching { Json.parseToJsonElement(json) as? JsonArray }.getOrNull() ?: return null',
+        "new": '        val arr = runCatching { Json.parseToJsonElement(json) as? JsonArray }.getOrNull() ?: return emptyList()',
+        "expect": ["decode 读不出的给 null"],
+    },
+    {
+        "id": "UT7 复核不比签名，恒判 Same",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '        return if (signature(cur) == signature(was)) {',
+        "new": '        return if (true) {',
+        "expect": ["checkRef：同一编号换了元素", "checkRef：文案一样但位置挪了"],
+    },
+    {
+        "id": "UT8 签名漏掉 bounds（挪了位置仍算同一个）",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '        listOf(n.text, n.desc, n.id, n.cls, n.bounds).joinToString("\\u0001")',
+        "new": '        listOf(n.text, n.desc, n.id, n.cls).joinToString("\\u0001")',
+        "expect": ["checkRef：文案一样但位置挪了"],
+    },
+    {
+        "id": "UT9 当前屏没有该编号时当作 Same 放行",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '        val cur = now.firstOrNull { it.ref == ref }?.node ?: return RefCheck.Gone(was)',
+        "new": '        val cur = now.firstOrNull { it.ref == ref }?.node ?: return RefCheck.Same(Entry(ref, was))',
+        "expect": ["checkRef：这一屏变短、编号没了", "checkRef：空屏"],
+    },
+    {
+        "id": "UT10 本次读不出时报 Gone 而不是 Unreadable",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '        val now = decode(nowJson) ?: return RefCheck.Unreadable("当前界面读不出来")',
+        "new": '        val now = decode(nowJson) ?: return RefCheck.Gone(was)',
+        "expect": ["checkRef：上一次记录读不出"],
+    },
+    {
+        "id": "UT11 签名把 clickable 也算进去",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '        listOf(n.text, n.desc, n.id, n.cls, n.bounds).joinToString("\\u0001")',
+        "new": '        listOf(n.text, n.desc, n.id, n.cls, n.bounds, n.clickable.toString()).joinToString("\\u0001")',
+        "expect": ["signature 只由"],
+    },
+    {
+        "id": "UT12 labelOf 先取描述再取文案（提示语张冠李戴）",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/UiTreeWire.kt",
+        "old": '        n.text.ifBlank { n.desc }.ifBlank { n.id }.ifBlank { n.cls }.ifBlank { "（无文字）" }',
+        "new": '        n.desc.ifBlank { n.text }.ifBlank { n.id }.ifBlank { n.cls }.ifBlank { "（无文字）" }',
+        "expect": ["labelOf 按"],
+    },
+    {
+        "id": "UT13 OCR 伪树丢掉 src=ocr（模型分不清真树与猜的）",
+        "group": "uitree",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/OcrPseudoTree.kt",
+        "old": '                    src = "ocr",',
+        "new": '                    src = "",',
+        "expect": ["伪树必须自称是 ocr"],
     },
 ]
 

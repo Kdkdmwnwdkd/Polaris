@@ -250,7 +250,7 @@ fun main() {
     check("接线：读屏/动作处记指纹，执行器真的把它拼进键") {
         val tools = File("app/src/main/java/com/beichen/polaris/automation/UiAutomationTools.kt").readText()
         assertTrue("读屏成功必须记指纹", "PageStamp.remember(snap.rootPackage.orEmpty(), PitStamp.of(snap.json))" in tools)
-        assertTrue("调试通道读屏也要记", "PageStamp.remember(tree.rootPackage.orEmpty(), PitStamp.of(tree.json()))" in tools)
+        assertTrue("调试通道读屏也要记", "PageStamp.remember(tree.rootPackage.orEmpty(), PitStamp.of(treeJson))" in tools)
         assertTrue("动作前必须记指纹", "PageStamp.remember(beforeSnap.rootPackage.orEmpty(), PitStamp.of(beforeSnap.json))" in tools)
         assertTrue("动作后必须记指纹", "PageStamp.remember(afterSnap.rootPackage.orEmpty(), PitStamp.of(afterSnap.json))" in tools)
         assertTrue("OCR 伪树没有 id 必须清旧指纹", "PageStamp.invalidate()" in tools)

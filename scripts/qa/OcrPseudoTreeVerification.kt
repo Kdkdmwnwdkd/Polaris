@@ -212,8 +212,10 @@ fun main() {
     check("A14 伪树自称 ocr 且不带假 id") {
         val n = nodes(same(listOf(line("确定", 100, 200, 400, 260)))!!).single()
         assertEquals("src", "ocr", n["src"]!!.jsonPrimitive.content)
-        assertEquals("id 必须为空", "", n["id"]!!.jsonPrimitive.content)
-        assertEquals("desc 必须为空", "", n["desc"]!!.jsonPrimitive.content)
+        // 紧凑格式（P1-3 UiTreeWire）：空串不写，缺键即空。
+        assertTrue("id 不许编（缺键）", n["id"] == null)
+        assertTrue("desc 不许编（缺键）", n["desc"] == null)
+        assertEquals("带 ref 别名", "@1", n["ref"]!!.jsonPrimitive.content)
     }
 
     check("A15 每条都有非空 text 与四段式 bounds") {

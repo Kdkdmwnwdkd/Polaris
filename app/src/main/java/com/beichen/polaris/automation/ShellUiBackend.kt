@@ -2,13 +2,11 @@ package com.beichen.polaris.automation
 
 import android.util.Xml
 import com.beichen.polaris.core.AgentLogger
+import com.beichen.polaris.core.agent.UiTreeWire
 import com.beichen.polaris.core.hand.HandAction
 import com.beichen.polaris.core.hand.ShellCommand
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 
@@ -84,27 +82,24 @@ internal object ShellUiBackend {
         val rootPackage: String? = null
     ) {
         /**
-         * 与无障碍快照**同形**的 JSON（字段：text/desc/id/cls/bounds/clickable/scrollable/
-         * editable/checked），保证模型看到的两种来源格式一致。
+         * 与无障碍快照**同形**的 JSON：走同一个编码器 [UiTreeWire.encode]（紧凑字段 +
+         * `ref` 别名），保证模型看到的两种来源格式一致。
          */
-        fun json(): String = buildJsonArray {
-            nodes.forEach { n ->
-                if (!informative(n)) return@forEach
-                add(
-                    buildJsonObject {
-                        put("text", n.text)
-                        put("desc", n.desc)
-                        put("id", n.resourceId)
-                        put("cls", n.cls)
-                        put("bounds", n.bounds)
-                        put("clickable", n.clickable)
-                        put("scrollable", n.scrollable)
-                        put("editable", n.editable)
-                        put("checked", n.checked)
-                    }
+        fun json(): String = UiTreeWire.encode(
+            nodes.filter { informative(it) }.map { n ->
+                UiTreeWire.Node(
+                    text = n.text,
+                    desc = n.desc,
+                    id = n.resourceId,
+                    cls = n.cls,
+                    bounds = n.bounds,
+                    clickable = n.clickable,
+                    scrollable = n.scrollable,
+                    editable = n.editable,
+                    checked = n.checked,
                 )
             }
-        }.toString()
+        )
     }
 
     /**

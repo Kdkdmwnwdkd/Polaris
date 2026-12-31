@@ -1,10 +1,5 @@
 package com.beichen.polaris.core.agent
 
-import kotlinx.serialization.json.add
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-
 /**
  * P1-2：界面结构读不到时，用「画面上的文字 + 坐标」拼一棵够用的伪树。
  *
@@ -21,7 +16,7 @@ import kotlinx.serialization.json.put
  *
  * `ocr_image` 早就存在，但它返回的是 `result.text`——**没有坐标**。对「读出验证码」
  * 够用，对「点那个『立即购买』」完全没用：模型知道有这四个字，不知道在哪。
- * 所以这里的产出刻意与真树字段完全一致（text/desc/id/cls/bounds/clickable/...），
+ * 所以这里的产出刻意与真树同构（同一套字段、同一个编码器 [UiTreeWire]），
  * 模型不需要学第二种格式，`ui_tap` 也不需要第二套坐标语义。
  *
  * ## 三个刻意的取舍
@@ -32,6 +27,8 @@ import kotlinx.serialization.json.put
  *    （`*_no_effect`）会把「界面没变」告诉它，它自然会换目标。
  * 2. **带 `src: "ocr"` 字段**。多一个字段不会让模型崩，但能让它在后续推理里
  *    区分「id 为空是因为真的是自绘」和「id 为空是因为这是猜的」。真树永远没有这个字段。
+ *    紧凑格式下 `id`/`desc` 干脆不写（缺键 = 空串），只留 `text`/`cls`/`bounds`/
+ *    `clickable`/`src` 与 `ref`。
  * 3. **不合并跨行文字**。按钮文字被折成两行（"立即\n购买"）时，本可以合并成一个框更好点，
  *    但合并规则一旦写错就会把两行聊天记录误并成一条，代价比多一次点击大得多。
  *
@@ -106,25 +103,20 @@ object OcrPseudoTree {
         val limit = maxNodes.coerceAtLeast(1)
         val kept = if (sorted.size > limit) sorted.subList(0, limit) else sorted
 
-        val json = buildJsonArray {
-            kept.forEach { row ->
-                add(
-                    buildJsonObject {
-                        put("text", row.text)
-                        // desc/id 留空是对的：编不出真值。给假 id 会诱导模型拿它去调 ui_click。
-                        put("desc", "")
-                        put("id", "")
-                        put("cls", "Text")
-                        put("bounds", "${row.left},${row.top},${row.right},${row.bottom}")
-                        put("clickable", true)
-                        put("scrollable", false)
-                        put("editable", false)
-                        put("checked", false)
-                        put("src", "ocr")
-                    }
+        // 与真树走同一个编码器（[UiTreeWire]）：紧凑字段 + `ref` 别名。
+        // desc/id 不给：编不出真值，给假 id 会诱导模型拿它去调 ui_click；
+        // 紧凑格式里「缺键」就是空串，比每行写两个 `""` 更省也更诚实。
+        val json = UiTreeWire.encode(
+            kept.map { row ->
+                UiTreeWire.Node(
+                    text = row.text,
+                    cls = "Text",
+                    bounds = "${row.left},${row.top},${row.right},${row.bottom}",
+                    clickable = true,
+                    src = "ocr",
                 )
             }
-        }.toString()
+        )
 
         return Pseudo(json = json, kept = kept.size, dropped = sorted.size - kept.size)
     }
