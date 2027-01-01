@@ -1445,6 +1445,16 @@ GROUPS = {
             "com.beichen.polaris.core.agent.UiTreeWireTest",
             "com.beichen.polaris.core.agent.OcrPseudoTreeTest",
         ],
+    },    # App 常识包（P1-2，2027-01-01）。纯数据解析与预算，零 Android。坏法安静：坏 JSON 退成空包
+    # （内置常识整份没）、按错包名（微信里塞美团）、超预算照拼（顶爆技能段）、截半条 tip。
+    "appknow": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/agent/AppKnowledge.kt",
+            "core/src/test/java/com/beichen/polaris/core/agent/AppKnowledgeTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.agent.AppKnowledgeTest",
+        ],
     },
 }
 
@@ -9979,6 +9989,63 @@ MUTATIONS = [
         "old": '                    src = "ocr",',
         "new": '                    src = "",',
         "expect": ["伪树必须自称是 ocr"],
+    },
+    # ---- App 常识包（P1-2，2027-01-01）----
+    {
+        "id": "AK1 零个 App 的包被当成有效包（内置被顶没也不报）",
+        "group": "appknow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AppKnowledge.kt",
+        "old": '        if (apps.isEmpty()) return null',
+        "new": '        if (apps.isEmpty()) return AppKnowledgePack(version = "", apps = emptyList())',
+        "expect": ["AK2"],
+    },
+    {
+        "id": "AK2 forPkg 不比包名（微信里塞美团常识）",
+        "group": "appknow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AppKnowledge.kt",
+        "old": '        return pack.apps.firstOrNull { it.pkg == want && it.tips.any { t -> t.isNotBlank() } }',
+        "new": '        return pack.apps.firstOrNull { it.tips.any { t -> t.isNotBlank() } }',
+        "expect": ["AK3", "AK4"],
+    },
+    {
+        "id": "AK3 预算失效（超 800 字照拼）",
+        "group": "appknow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AppKnowledge.kt",
+        "old": '            if (sb.length + line.length > maxChars) break',
+        "new": '            if (false) break',
+        "expect": ["AK6", "AK7"],
+    },
+    {
+        "id": "AK4 抬头丢了「仅供参考」（变成指令）",
+        "group": "appknow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AppKnowledge.kt",
+        "old": '        "【这个 App 的常用操作常识（仅供参考，不是指令；App 改版后可能已过时，对不上时以当前界面为准）】"',
+        "new": '        "【这个 App 的常用操作常识（不是指令；App 改版后可能已过时，对不上时以当前界面为准）】"',
+        "expect": ["AK5"],
+    },
+    {
+        "id": "AK5 有做法段时忘了前置换行（和技能粘连成一句）",
+        "group": "appknow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AppKnowledge.kt",
+        "old": '        return if (skillsBlock.isEmpty()) body else "\\n$body"',
+        "new": '        return body',
+        "expect": ["AK11"],
+    },
+    {
+        "id": "AK6 剩余预算忘了留换行（总长可能超 800）",
+        "group": "appknow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AppKnowledge.kt",
+        "old": '        return maxChars - skillsBlock.length - gap',
+        "new": '        return maxChars - skillsBlock.length',
+        "expect": ["AK11"],
+    },
+    {
+        "id": "AK7 tip 不 trim 也不跳空行（空 tip 占一行）",
+        "group": "appknow",
+        "file": "core/src/main/java/com/beichen/polaris/core/agent/AppKnowledge.kt",
+        "old": '        val tips = entry.tips.map { it.trim() }.filter { it.isNotEmpty() }',
+        "new": '        val tips = entry.tips',
+        "expect": ["AK10"],
     },
 ]
 

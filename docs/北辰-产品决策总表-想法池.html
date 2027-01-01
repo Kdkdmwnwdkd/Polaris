@@ -3807,8 +3807,8 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <tr>
 <td>5</td>
 <td>P1-2</td>
-<td>App 操作常识包（可选下载，按 appPkg 取）</td>
-<td>待做</td>
+<td>App 操作常识包（按 appPkg 取）</td>
+<td><strong>已做 v1（2027-01-01）</strong>：内置 20 个高频 App、可关可改，见 §11.21.14；远端按需下载/更新未做</td>
 </tr>
 <tr>
 <td>6</td>
@@ -3865,6 +3865,47 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <p>边界：不改节点准入（<code>informative</code> 规则与 <code>MAX_NODES = 250</code> 一字未动）；不做文本截断；不新增工具 / 服务 / 单例（<code>UiTreeWire</code> 纯函数 object、<code>UiTreeRefs</code> 纯内存记录，均不入 <code>AppGraph</code>，仍 56）；不改 <code>IrScreen</code> / <code>UiActTool</code> / 审批 / 坑图 / 伪造树口径；<code>ref</code> 不是跨回合持久身份——下一次 <code>ui_tree</code> 重新编号，旧别名作废。</p>
 <p>写点：<code>core/agent/UiTreeWire.kt</code>（新）；<code>core/agent/OcrPseudoTree.kt</code>；<code>app/automation/AgentAccessibilityService.kt</code>（<code>collect</code> / <code>clickByRef</code>）；<code>app/automation/ShellUiBackend.kt</code>；<code>app/automation/UiAutomationTools.kt</code>（<code>UiTreeRefs</code> / <code>UiClickTool.clickByRef</code> / 描述）；<code>app/automation/UiBatchTool.kt</code>；<code>core/src/test/.../UiTreeWireTest.kt</code>（新 16 条）+ <code>OcrPseudoTreeTest</code> / <code>ActionIrTest</code> / <code>PitStampTest</code> 各补兼容断言；<code>scripts/qa/mutation-gate.py</code> 新增 <code>uitree</code> 组（UT1–UT13）。</p>
 <p>判据：<code>UiTreeWireTest</code> 16 条、<code>OcrPseudoTreeTest</code> 17 条、<code>ActionIrTest</code> 9 条、<code>PitStampTest</code> 16 条全绿；变异组 <code>uitree</code> 基线 33 条全绿、<strong>UT1–UT13 全部 CAUGHT</strong>；harness <code>run-ocr-pseudo-tree</code> 22 条、<code>run-pitstamp</code> 17 条、<code>run-ir</code> 11 条、<code>run-wiring</code> 43 条、<code>run-approval-overlay</code> 15 条全过（另全量 <code>run-all.sh</code> 见 §12 同日行）；工具面预算门满载 4001 ≤ 4100（默认面 525 ≤ 525）；架构守卫 31/0、文本断言 2024 / 87 未增；云机 <code>:core:compileDebugKotlin</code> 与 <code>:app:compileDebugKotlin</code> BUILD SUCCESSFUL。<strong>未做真机运行</strong>：<code>clickByRef</code> 的 Android 侧（无障碍节点遍历与手势派发）只有编译证据，等下一次上机时与 <code>ui_tree</code> 实拍一并补。</p>
+<h4>11.21.14 2027-01-01 P1-2 App 常识包 v1：20 个高频 App 的「常用入口」随前台包名进提示</h4>
+<p>参考 2026-12-28 同类图景（Mika 的 50 App usage knowledge）带来的 P1-2。原问题是：技能与踩坑都是「自己长出来的」，新装为空，第一次操作微信 / 美团 / 12306 只能边看边试。这一格先落 <strong>v1：内置纯数据包 + 按前台包名注入 + 可关可改 + 带版本号</strong>；远端按需下载与热更新留到下一格（表里 P1-2 的「可选下载」只做了「可关」这一半）。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做成什么</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>数据</strong></td>
+<td><code>app/src/main/assets/app-knowledge/zh-cn.json</code>：20 个中文高频 App（微信 / QQ / 支付宝 / 淘宝 / 京东 / 拼多多 / 美团 / 饿了么 / 小红书 / 抖音 / 快手 / 高德 / 百度地图 / 滴滴 / 12306 / 飞书 / 钉钉 / 知乎 / B 站 / 网易云），每条 3 条 tip（公开稳定入口，如「首页搜索框」「右上角 +」「我的 → 订单」），带 <code>version = 2027-01-01.1</code>；<strong>不硬编码进 core</strong></td>
+<td>数据写进 Kotlin → 改一条常识要发版；tip 写具体按钮文案/坐标 → App 一改版就指错</td>
+</tr>
+<tr>
+<td><strong>解析与选取</strong></td>
+<td><code>core/agent/AppKnowledge.kt</code>（纯函数 object，手写 <code>JsonObject</code> 解析不靠 <code>@Serializable</code> 插件）：<code>parse</code> 坏 JSON / 零个 App → <code>null</code>（不吞成空包）；<code>forPkg</code> 精确匹配前台包名，空包名 / 未命中 → <code>null</code>，重名包取先写的；全空 tips 的条目不命中</td>
+<td>空包静默生效 → 内置常识整份没；包名模糊匹配 → 微信里塞美团提示</td>
+</tr>
+<tr>
+<td><strong>预算</strong></td>
+<td>与技能<strong>共用</strong> <code>SkillPrompt.MAX_CHARS</code>（5 条 / 800 字）：<code>remainingAfterSkills</code> 扣掉做法段长度（非空再留 1 个换行），<code>suffixAfterSkills</code> 整条 tip 放得下才加、放不下整条舍弃并停；抬头 + App 名都放不下 → 空串；保证 <code>做法段 + 常识段 ≤ 800</code></td>
+<td>超预算 → 顶爆技能段；截半条 tip → 提示到一半把模型带偏</td>
+</tr>
+<tr>
+<td><strong>注入</strong></td>
+<td><code>ChatViewModel.memoryProvider</code> 在 <code>SkillPrompt.block(...)</code> 后 <code>.let { it + AppKnowledgeStore.afterSkills(app, it, 前台包名) }</code>；仍走同一条 memoryProvider（TURN 段）与同一段「仅供参考」抬头；<code>ChatViewModel</code> 仍 <strong>2785 行</strong></td>
+<td>另开一段 FROZEN 提示 → 每次状态变动作废稳定前缀；注入绕开技能预算 → 两处各算各的</td>
+</tr>
+<tr>
+<td><strong>可关可改</strong></td>
+<td><code>ui/AppKnowledgeStore.kt</code>：asset 读取缓存 + SharedPreferences（<code>enabled</code> 默认开、<code>override</code> 自定义整包）；覆盖文件先 <code>parse</code> 校验，坏 JSON / 零 App 拒存；读不出回落内置。设置页「数据」组新增「App 常识包」行：开关 + 点开 <code>AppKnowledgeDialog</code> 直接改 JSON、一键恢复内置；<code>version</code> / App 数与开关摘要同屏可见</td>
+<td>坏覆盖存进去 → 下次静默退回内置还以为改成功；关开关还注入 → 用户关不掉</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：不新增工具（仍 66）、不给 <code>AppGraph</code> 加单例（56，Store 为 internal object（同 UiTreeRefs 例）仅持有缓存与 prefs）、不进 <code>ChatViewModel</code> 字段（仍 2785 行）、不改 <code>SkillPrompt</code> 的 5 条 / 800 字上限与排序；常识不是指令也不是技能（不进 <code>SkillDraftBox</code>、不参与 <code>match</code> / 记成败）；未知前台 / 自家界面 / 未命中包名一律不注入。</p>
+<p>写点：<code>core/agent/AppKnowledge.kt</code>（新）；<code>core/src/test/.../AppKnowledgeTest.kt</code>（新 11 条）；<code>app/src/main/assets/app-knowledge/zh-cn.json</code>（新）；<code>app/.../ui/AppKnowledgeStore.kt</code>（新）；<code>app/.../ui/AppKnowledgeDialog.kt</code>（新）；<code>app/.../ui/SettingsScreen.kt</code>（开关 + 入口）；<code>app/.../ui/ChatViewModel.kt</code>（注入行）；<code>scripts/qa/AppKnowledgeVerification.kt</code>（新 harness 7 条）；<code>scripts/qa/mutation-gate.py</code> 新增 <code>appknow</code> 组（AK1–AK7）。</p>
+<p>判据：<code>AppKnowledgeTest</code> 11 条全绿；变异组 <code>appknow</code> 基线 11 条全绿、<strong>AK1–AK7 全 CAUGHT</strong>；harness <code>run-app-knowledge-verification</code> 7 条全过（内置 20 个 App 数据体检、共用预算、core 纯度、ChatViewModel 接线与行数、可关可改入口），harness 基线 243 → <strong>244</strong>；架构守卫 31/0、文本断言 2024 / 87 未增、工具面满载 4042 ≤ 4100 未动；云机 <code>:core:compileDebugKotlin</code> + <code>:app:compileDebugKotlin</code> BUILD SUCCESSFUL。<strong>未做真机 UI 实测</strong>：设置页开关 / 弹窗编辑只有编译证据（沙箱无 Compose 运行时）；<strong>远端下载 / 热更新未做</strong>（v1 只内置，见上）。</p>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
 <p>这一节是回答一个具体问题：<strong>"是不是有些东西真机验完了，但没传上去？"</strong></p>
 <p>答案要先说清：<strong>没有。我没有真机，沙箱里也没有。</strong></p>

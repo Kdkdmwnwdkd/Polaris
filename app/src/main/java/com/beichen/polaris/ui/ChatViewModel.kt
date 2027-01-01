@@ -1578,7 +1578,7 @@ class ChatViewModel(private val app: Application) : AndroidViewModel(app),
         // §11.21.4 ④：执行日志的后果预演带上用户自定义语义依赖规则（与审批卡同源）。
         extraEffects = { DependencyStore.effectsOf(app.filesDir) },
         // L9：每轮运行都把当前记忆摘要注入系统提示；§11.17.5 第二格：收下的做法（试用中/常用）也走这道口（同为 TURN 段）
-        memoryProvider = { listOf(memoryStore.summaryForPrompt(12, 1200), com.beichen.polaris.core.agent.SkillPrompt.block(com.beichen.polaris.core.agent.SkillDraftBox.snapshot(), PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName), com.beichen.polaris.core.agent.SkillDraftCollector.briefGoal())).filter { it.isNotBlank() }.joinToString("\n\n") },
+        memoryProvider = { listOf(memoryStore.summaryForPrompt(12, 1200), com.beichen.polaris.core.agent.SkillPrompt.block(com.beichen.polaris.core.agent.SkillDraftBox.snapshot(), PitSite.withoutOwner(DeviceContextStore.foregroundPackageFresh(), app.packageName), com.beichen.polaris.core.agent.SkillDraftCollector.briefGoal()).let { it + AppKnowledgeStore.afterSkills(app, it, DeviceContextStore.foregroundPackageFresh()) }).filter { it.isNotBlank() }.joinToString("\n\n") },
         // Hotfix2：工具调用过程实时上屏（执行中卡 → 终态卡），
         // 修掉「AI 干完什么都在黑盒里、跑完才甩结果」的体验缺陷
         onEvent = ::handleAgentEvent,

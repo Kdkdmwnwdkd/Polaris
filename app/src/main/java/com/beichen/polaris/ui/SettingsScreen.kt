@@ -122,6 +122,11 @@ fun SettingsScreen(
     // W-67：外观入口的摘要要知道有没有设背景图（有没有 / 什么色，是这一行的全部信息量）
     val backgroundUri by vm.chatBackgroundUri.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // P1-2 App 常识包：开关与版本摘要（数据/覆盖在 AppKnowledgeStore，不进 ChatViewModel）
+    var showAppKnowledge by remember { mutableStateOf(false) }
+    var appKnowledgeOn by remember { mutableStateOf(AppKnowledgeStore.isEnabled(context)) }
+    var appKnowledgeVersion by remember { mutableStateOf(AppKnowledgeStore.version(context)) }
+    var appKnowledgeCount by remember { mutableStateOf(AppKnowledgeStore.appCount(context)) }
     // Android 13+ 通知运行时权限：开开关时按需申请，被拒则回滚 + Toast 说明
     val notifyPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -721,6 +726,26 @@ fun SettingsScreen(
                     description = "办成过的事，起草成待收下的做法",
                     onClick = { onNavigate(AppDest.SKILL_DRAFTS) }
                 )
+                // P1-2 App 常识包：按当前前台 App 注入「常用入口」提示，可关可改。
+                AkListItem(
+                    icon = Icons.Outlined.Description,
+                    title = "App 常识包",
+                    description = if (appKnowledgeOn) {
+                        "已开启：内置 $appKnowledgeCount 个 App · 版本 $appKnowledgeVersion（点开可改）"
+                    } else {
+                        "已关闭：不注入 App 常识（点开可改）"
+                    },
+                    onClick = { showAppKnowledge = true },
+                    trailing = {
+                        AkSwitch(
+                            checked = appKnowledgeOn,
+                            onCheckedChange = {
+                                AppKnowledgeStore.setEnabled(context, it)
+                                appKnowledgeOn = it
+                            }
+                        )
+                    }
+                )
                 AkListItem(
                     icon = Icons.Outlined.Description,
                     title = "运行日志",
@@ -840,6 +865,15 @@ fun SettingsScreen(
             },
             onDismiss = { confirmRestore = false }
         )
+    }
+
+    if (showAppKnowledge) {
+        AppKnowledgeDialog(context) {
+            showAppKnowledge = false
+            // 改完 / 恢复内置后刷新版本与条数摘要
+            appKnowledgeVersion = AppKnowledgeStore.version(context)
+            appKnowledgeCount = AppKnowledgeStore.appCount(context)
+        }
     }
 }
 
