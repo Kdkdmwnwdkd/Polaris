@@ -34,3 +34,11 @@ bash scripts/qa/run-arch-guard-verification.sh   # 期望 0 失败
 
 汇总里出现 FAIL 时，先看是不是环境问题（HANDOFF §5 两个坑：CA 证书缺失、kotlinc 缺 `-kotlin-home`），
 **不要**直接改代码去迁就失败。
+
+## 精简代码 / 文案前先过一遍 CI（2027-01-01 用户要求）
+
+教训：2026-12-31 为压工具面预算删掉 `ui_tree` 描述里「与 `systemPrompt` 重复」的句子，本地 `run-all.sh` 全绿——因为 `run-prompt-protocol-verification.sh` 缺 Gradle 产物被 SKIP；CI 上它真跑了，断言「重新调用 / 不要重复 / 唯一可行通道」缺失，整轮红。
+
+- 精简前先看 `.github/workflows/build.yml` 里 **CI 跑而本地 `run-all.sh` 会 SKIP 的 harness**（本地全量日志的 `SKIP` 行约 42 个，多因缺 Gradle 编译产物 / APK / adb；`run-prompt-protocol`、`run-prompt-cache`、`run-markdown`、`run-r2r4` 等都在内）。
+- 删文案前先 `grep -rn "要删的字面" scripts/qa` 查有没有断言；删完本地至少跑 `run-tool-surface-verification.sh`（满载 ≤4100）与相关 harness，提交信息里注明「CI-only harness 未本地跑」。
+- 推送后盯 CI `build` 作业的 `QA gate` 步骤（约 35 分钟出结果），绿了才算完；不要等用户发现。
