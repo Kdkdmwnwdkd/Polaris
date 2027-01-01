@@ -323,9 +323,9 @@ private const val SCREENSHOT_TIMEOUT_MS = 3_000L
 class UiTreeTool : AgentTool {
     override val name = "ui_tree"
     override val description =
-        "读取当前屏幕 UI 结构（紧凑 JSON 数组）。每条带 ref 别名（如 \"@3\"），含 text/desc/id/cls/bounds（left,top,right,bottom 像素）/clickable/scrollable/editable/checked；缺键即空串或 false（缺 clickable 即不可点）。ui_click 可传 ref=\"@3\"（点前复核，变了拒点并要重新 ui_tree）。带 src=ocr 的是自绘界面画面文字：只能用 ui_tap 按 bounds 中心点，不要用 ui_click。"
+        "读取当前屏幕 UI 结构（紧凑 JSON 数组）。每条带 ref 别名（如 \"@3\"），含 text/desc/id/cls/bounds（left,top,right,bottom 像素）/clickable/scrollable/editable/checked；缺键即空串或 false（缺 clickable 即不可点）。ui_click 可传 ref=\"@3\"（点前复核，变了拒点并要重新 ui_tree）。每次操作后界面已变，需重新调用本工具；界面未变时不要重复调用。带 src=ocr 的是自绘界面画面文字：只能用 ui_tap 按 bounds 中心点，不要用 ui_click。"
     override val systemPrompt =
-        "用 ui_tree 读屏，用 ui_tap/ui_long_press/ui_swipe/ui_input/ui_key/ui_click 操作手机——操控界面的唯一通道。坐标取自 ui_tree 的 bounds（left,top,right,bottom）；操作后重读，未变勿重读。"
+        "用 ui_tree 读屏，用 ui_tap/ui_long_press/ui_swipe/ui_input/ui_key/ui_click 操作手机——操控界面的唯一可行通道。坐标取自 ui_tree 的 bounds（left,top,right,bottom）；操作后重新调用，界面未变则不要重复读取。"
     override val parameters = JsonSchema.objectSchema()
 
     /** 只读：仅读取界面结构，无副作用。 */
