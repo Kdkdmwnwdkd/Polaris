@@ -1455,6 +1455,16 @@ GROUPS = {
         "classes": [
             "com.beichen.polaris.core.agent.AppKnowledgeTest",
         ],
+    },    # MCP 一键接入（P2-1，2027-01-02）。零 Android 纯函数。坏法安静：片段少引号/Bearer
+    # 客户端报配置无效、二维码端口错/内容坏、非法端口拼 -1、手机测试那句话列了不存在的工具。
+    "mcpconnect": {
+        "sources": [
+            "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+            "core/src/test/java/com/beichen/polaris/core/mcp/server/McpClientSnippetTest.kt",
+        ],
+        "classes": [
+            "com.beichen.polaris.core.mcp.server.McpClientSnippetTest",
+        ],
     },
 }
 
@@ -10046,6 +10056,71 @@ MUTATIONS = [
         "old": '        val tips = entry.tips.map { it.trim() }.filter { it.isNotEmpty() }',
         "new": '        val tips = entry.tips',
         "expect": ["AK10"],
+    },
+    # ---- MCP 一键接入（P2-1，2027-01-02）----
+    {
+        "id": "MC1 端口 0 也当成合法（拼出 127.0.0.1:0 的坏地址）",
+        "group": "mcpconnect",
+        "file": "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+        "old": '        if (port in 1..65535) "http://127.0.0.1:$port/mcp" else null',
+        "new": '        if (port in 0..65535) "http://127.0.0.1:$port/mcp" else null',
+        "expect": ["MC1"],
+    },
+    {
+        "id": "MC2 Claude Code 片段不带 Authorization 头（客户端连上就 401）",
+        "group": "mcpconnect",
+        "file": "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+        "old": '                "claude mcp add --transport http $SERVER_NAME $url --header \\"Authorization: $bearer\\""',
+        "new": '                "claude mcp add --transport http $SERVER_NAME $url"',
+        "expect": ["MC2"],
+    },
+    {
+        "id": "MC3 Codex 段的头少了 Bearer 前缀（401）",
+        "group": "mcpconnect",
+        "file": "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+        "old": '                    "http_headers = { Authorization = \\"$bearer\\" }\\n"',
+        "new": '                    "http_headers = { Authorization = \\"$t\\" }\\n"',
+        "expect": ["MC3"],
+    },
+    {
+        "id": "MC4 Cursor 的 headers 键拼错（客户端读不到鉴权头）",
+        "group": "mcpconnect",
+        "file": "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+        "old": '                    "      \\"headers\\": { \\"Authorization\\": \\"$bearer\\" }\\n" +',
+        "new": '                    "      \\"header\\": { \\"Authorization\\": \\"$bearer\\" }\\n" +',
+        "expect": ["MC4"],
+    },
+    {
+        "id": "MC5 空令牌也放行（拼出没有令牌的 Authorization 头）",
+        "group": "mcpconnect",
+        "file": "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+        "old": '        if (t.isEmpty()) return null',
+        "new": '        if (false) return null',
+        "expect": ["MC5"],
+    },
+    {
+        "id": "MC6 二维码里不带令牌（扫了也连不上）",
+        "group": "mcpconnect",
+        "file": "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+        "old": '        return "polaris-mcp://connect?port=$port&token=$t"',
+        "new": '        return "polaris-mcp://connect?port=$port"',
+        "expect": ["MC7"],
+    },
+    {
+        "id": "MC7 parseQr 不校验端口范围（port=0 也当有效）",
+        "group": "mcpconnect",
+        "file": "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+        "old": '        val port = map["port"]?.toIntOrNull() ?: return null\n        if (port !in 1..65535) return null',
+        "new": '        val port = map["port"]?.toIntOrNull() ?: return null\n        if (port !in 0..65535) return null',
+        "expect": ["MC8"],
+    },
+    {
+        "id": "MC8 手机测试那句话漏了只读说明（用户以为能写）",
+        "group": "mcpconnect",
+        "file": "core/src/main/java/com/beichen/polaris/core/mcp/server/McpClientSnippet.kt",
+        "old": '        "你已通过 MCP 连上手机（polaris，只读档）。请先调用 app_list 看看装了哪些应用，" +',
+        "new": '        "你已通过 MCP 连上手机（polaris）。请先调用 app_list 看看装了哪些应用，" +',
+        "expect": ["MC9"],
     },
 ]
 

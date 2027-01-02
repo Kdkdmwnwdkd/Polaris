@@ -171,7 +171,7 @@ fun QrImportDialog(onDismiss: () -> Unit, onApply: (ConfigQr.ConfigPayload) -> U
  * 留 4 个模块宽的白边，扫描器靠它定位；贴在深色背景上时不加白底会扫不出。
  */
 @Composable
-private fun QrImage(matrix: QrCode.Matrix, modifier: Modifier = Modifier) {
+internal fun QrImage(matrix: QrCode.Matrix, modifier: Modifier = Modifier) {
     Canvas(modifier.background(Color.White, RoundedCornerShape(8.dp)).padding(12.dp)) {
         val cell = size.width / matrix.size
         for (r in 0 until matrix.size) for (c in 0 until matrix.size) {

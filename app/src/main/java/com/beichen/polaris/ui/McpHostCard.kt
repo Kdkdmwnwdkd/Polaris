@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -153,35 +151,11 @@ fun McpHostCard() {
     }
 
     paired?.let { (token, name) ->
-        AlertDialog(
-            onDismissRequest = { paired = null },
-            title = { Text("访问令牌") },
-            text = {
-                Column {
-                    Text("给「$name」配置：", style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(AgentSpacing.space2))
-                    Text(
-                        "host: 127.0.0.1\nport: ${status.port}\ntoken: $token",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Spacer(Modifier.height(AgentSpacing.space2))
-                    SelectionContainer {
-                        Text(
-                            token,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Spacer(Modifier.height(AgentSpacing.space2))
-                    Text(
-                        "关闭后不可再查看（磁盘上只存摘要）。手机与电脑不在同一台设备时，" +
-                            "用 adb reverse tcp:${status.port} tcp:${status.port} 把端口转过去。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { paired = null }) { Text("知道了") } },
+        McpConnectDialog(
+            port = status.port,
+            token = token,
+            clientName = name,
+            onDismiss = { paired = null },
         )
     }
 }

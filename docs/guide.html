@@ -164,14 +164,50 @@
 <p><strong>Q：耗电吗？</strong><br />
 纯对话不额外耗电。跑本地模型（llama.cpp）会明显发热，那是手机在跑推理，正常。</p>
 <hr />
-<h2>七、它不会做的事</h2>
+<h2>七、让电脑上的 Agent 用手机（MCP 对外提供）</h2>
+<p><strong>入口：</strong> ☰ → MCP → 对外提供（实验）</p>
+<p>把手机的工具（看已装应用、读界面结构、读工作区文件、搜记忆与知识、算数）以 MCP 协议给电脑上的 Agent 用。<strong>默认只读</strong>，写操作与点屏幕不开放。</p>
+<ol>
+<li>打开「对外提供」的开关（前台服务会常驻，关掉开关即停）。</li>
+<li>选档位（先用「只读」），点「生成访问令牌」。</li>
+<li>在弹窗里选电脑上的客户端，点「复制配置片段」粘过去。</li>
+</ol>
+<p><strong>Claude Code</strong>（终端执行）：</p>
+<pre><code>claude mcp add --transport http polaris http://127.0.0.1:&lt;端口&gt;/mcp --header "Authorization: Bearer &lt;令牌&gt;"
+</code></pre>
+<p><strong>Codex</strong>（写入 <code>~/.codex/config.toml</code>）：</p>
+<pre><code>[mcp_servers.polaris]
+url = "http://127.0.0.1:&lt;端口&gt;/mcp"
+http_headers = { Authorization = "Bearer &lt;令牌&gt;" }
+</code></pre>
+<p><strong>Cursor</strong>（写入 <code>~/.cursor/mcp.json</code>）：</p>
+<pre><code>{
+  "mcpServers": {
+    "polaris": {
+      "url": "http://127.0.0.1:&lt;端口&gt;/mcp",
+      "headers": { "Authorization": "Bearer &lt;令牌&gt;" }
+    }
+  }
+}
+</code></pre>
+<blockquote>
+<p>端口每次启动由系统分配，以弹窗里显示的为准；<code>&lt;端口&gt;</code> 与 <code>&lt;令牌&gt;</code> 直接用「复制配置片段」得到的内容，不用手抄。</p>
+</blockquote>
+<ul>
+<li><strong>手机和电脑不是同一台设备</strong>：USB 连着电脑并打开 adb，在电脑执行一次 <code>adb reverse tcp:&lt;端口&gt; tcp:&lt;端口&gt;</code>（弹窗里有一行现成的）；或扫弹窗里的二维码，得到 <code>polaris-mcp://connect?port=…&amp;token=…</code> 自己填。</li>
+<li><strong>手机测试模式</strong>：配好后把弹窗里那句话复制给电脑 Agent——「你已通过 MCP 连上手机（polaris，只读档）……」——它调 <code>app_list</code> 与 <code>ui_tree</code> 有结果就算接通。</li>
+<li><strong>令牌只显示一次</strong>（磁盘上只存摘要）；配置片段和二维码都含令牌，别外发；不用了在「已配对」列表里撤销。</li>
+<li>服务只绑 <code>127.0.0.1</code>，不做公网转发。</li>
+</ul>
+<hr />
+<h2>八、它不会做的事</h2>
 <ul>
 <li>不会把你的 API Key 传到除你配置的模型服务之外的地方</li>
 <li>不会在你没授权的情况下操作屏幕</li>
 <li>不会自动删除你的文件（破坏性操作会先问你）</li>
 </ul>
 <hr />
-<p><em>版本 1.3xx · 最后更新 2026-10-21</em></p>
+<p><em>版本 1.3xx · 最后更新 2027-01-02</em></p>
 </div>
 </body>
 </html>

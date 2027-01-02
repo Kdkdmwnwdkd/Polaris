@@ -3814,7 +3814,7 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <td>6</td>
 <td>P2-1</td>
 <td>MCP 对外一键接入（Claude Code / Codex / Cursor 配置 + 二维码）</td>
-<td>待做</td>
+<td><strong>已做（2027-01-02）</strong>，见 §11.21.15</td>
 </tr>
 <tr>
 <td>7</td>
@@ -3906,6 +3906,42 @@ Compose / 单 Activity+Fragment 的 App 全应用只有一个类名——首页�
 <p>边界：不新增工具（仍 66）、不给 <code>AppGraph</code> 加单例（56，Store 为 internal object（同 UiTreeRefs 例）仅持有缓存与 prefs）、不进 <code>ChatViewModel</code> 字段（仍 2785 行）、不改 <code>SkillPrompt</code> 的 5 条 / 800 字上限与排序；常识不是指令也不是技能（不进 <code>SkillDraftBox</code>、不参与 <code>match</code> / 记成败）；未知前台 / 自家界面 / 未命中包名一律不注入。</p>
 <p>写点：<code>core/agent/AppKnowledge.kt</code>（新）；<code>core/src/test/.../AppKnowledgeTest.kt</code>（新 11 条）；<code>app/src/main/assets/app-knowledge/zh-cn.json</code>（新）；<code>app/.../ui/AppKnowledgeStore.kt</code>（新）；<code>app/.../ui/AppKnowledgeDialog.kt</code>（新）；<code>app/.../ui/SettingsScreen.kt</code>（开关 + 入口）；<code>app/.../ui/ChatViewModel.kt</code>（注入行）；<code>scripts/qa/AppKnowledgeVerification.kt</code>（新 harness 7 条）；<code>scripts/qa/mutation-gate.py</code> 新增 <code>appknow</code> 组（AK1–AK7）。</p>
 <p>判据：<code>AppKnowledgeTest</code> 11 条全绿；变异组 <code>appknow</code> 基线 11 条全绿、<strong>AK1–AK7 全 CAUGHT</strong>；harness <code>run-app-knowledge-verification</code> 7 条全过（内置 20 个 App 数据体检、共用预算、core 纯度、ChatViewModel 接线与行数、可关可改入口），harness 基线 243 → <strong>244</strong>；架构守卫 31/0、文本断言 2024 / 87 未增、工具面满载 4042 ≤ 4100 未动；云机 <code>:core:compileDebugKotlin</code> + <code>:app:compileDebugKotlin</code> BUILD SUCCESSFUL。<strong>未做真机 UI 实测</strong>：设置页开关 / 弹窗编辑只有编译证据（沙箱无 Compose 运行时）；<strong>远端下载 / 热更新未做</strong>（v1 只内置，见上）。</p>
+<h4>11.21.15 2027-01-02 P2-1 MCP 对外「一键接入」：三种客户端配置 + 二维码 + 手机测试模式</h4>
+<p>参考 2026-12-28 同类图景（mobile-mcp 11.6k★、Mika「从任何 AI 调用」）带来的 P2-1。原问题是：手机已经能对外提供 MCP（M1 只读桥），但用户拿到令牌之后「然后呢」——Claude Code / Codex / Cursor 各自配置格式不同，手写一份 43 位令牌 + 端口 + Authorization 头，错一个引号客户端就报「配置无效」，卡在最后一步。这一格把它做成：选客户端 → 复制一段 → 粘进电脑；手机与电脑分开时扫码或 adb reverse。</p>
+<div class="tblwrap"><table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做成什么</th>
+<th>写歪了会怎样</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>片段</strong></td>
+<td><code>core/mcp/server/McpClientSnippet.kt</code>（纯函数 object）：<code>endpoint(port)</code> 固定 <code>http://127.0.0.1:&lt;port&gt;/mcp</code>（非法端口 → null）；<code>snippet(client, port, token)</code> 出三种可直接粘贴的片段：Claude Code 一条 <code>claude mcp add --transport http polaris … --header "Authorization: Bearer …"</code>、Codex <code>[mcp_servers.polaris]</code> TOML、Cursor <code>mcpServers</code> JSON；令牌为空或带空白 / 引号 / 反斜杠 → null（不拼坏命令也不给注入留口）</td>
+<td>少引号 / 括号 → 客户端报配置无效；少 Bearer → 401；拼进引号 → 命令 / JSON / TOML 被破坏</td>
+</tr>
+<tr>
+<td><strong>二维码</strong></td>
+<td><code>qrPayload(port, token)</code> → <code>polaris-mcp://connect?port=…&amp;token=…</code>，<code>parseQr</code> 只认完整格式与合法端口；弹窗里用现成的零依赖 <code>QrCode.encode</code> 画 200dp 码（真编一次，默认 M 档也装得下，真实 43 位令牌约 90 字节）</td>
+<td>超容量静默半张码；格式不对也当有效 → 扫出坏配置</td>
+</tr>
+<tr>
+<td><strong>弹窗</strong></td>
+<td><code>ui/McpConnectDialog.kt</code>：「生成访问令牌」之后不再只给三行文本，而是选客户端（三个单选项）→ 片段（等宽、可选中、一键复制）→ 二维码（含端口与令牌，也显示原文）→ <code>adb reverse</code> 一行 →「手机测试模式」一句可复制给电脑 Agent 的冒烟指令（<code>SMOKE_PROMPT</code>：调 <code>app_list</code> 与 <code>ui_tree</code>，明说只读、不写）→ 令牌提醒（含令牌别外发、关闭后不可再查看）；<code>McpHostCard</code> 只负责把 <code>status.port</code> 与令牌传进来</td>
+<td>不显示端口 → 无法配置；片段 / 二维码不含令牌 → 连上 401；不提只读 → 用户以为能写</td>
+</tr>
+<tr>
+<td><strong>文档</strong></td>
+<td><code>docs/使用说明.md</code> 新增「七、让电脑上的 Agent 用手机」（原七「它不会做的事」改八）；<code>docs/guide.html</code> 同步：三种客户端示例、adb reverse、扫码、手机测试模式、令牌只显示一次全写到</td>
+<td>只写「打开开关」不写怎么配 → 用户到开关就断了</td>
+</tr>
+</tbody>
+</table></div>
+<p>边界：不新增工具（仍 66）、不加 <code>AppGraph</code>（仍 56）、零新依赖（复用 <code>QrCode</code> 与现成 Compose 组件）；<strong>不做</strong>公网转发（端点永远 127.0.0.1，只靠 adb reverse 或扫码手填）；客户端列表是静态模板，不探测电脑装了哪个客户端；不存明文令牌（仍只在配对弹窗出现一次）。</p>
+<p>写点：<code>core/mcp/server/McpClientSnippet.kt</code>（新）；<code>core/src/test/.../McpClientSnippetTest.kt</code>（新 9 条）；<code>app/ui/McpConnectDialog.kt</code>（新）；<code>app/ui/McpHostCard.kt</code>（改接弹窗、删旧 AlertDialog）；<code>app/ui/QrConfigSection.kt</code>（<code>QrImage</code> 提升为模块内共享）；<code>docs/使用说明.md</code> + <code>docs/guide.html</code>（新章节）；<code>scripts/qa/McpConnectVerification.kt</code>（新 harness 6 条）；<code>scripts/qa/mutation-gate.py</code> 新增 <code>mcpconnect</code> 组（MC1–MC8）。</p>
+<p>判据：<code>McpClientSnippetTest</code> 9 条全绿；变异组 <code>mcpconnect</code> 基线 9 条全绿、<strong>MC1–MC8 全 CAUGHT</strong>；harness <code>run-mcp-connect-verification</code> 6 条全过（三客户端片段、二维码真编一次不超容量、坏输入给 null、弹窗接线、文档、纯函数），harness 基线 244 → <strong>245</strong>；架构守卫 31/0、文本断言 2024 / 87 未增、工具面 4042 ≤ 4100 未动。<strong>未做真机 UI 实测</strong>：弹窗里的单选项 / 二维码 / 复制只有编译证据（沙箱无 Compose 运行时；云机在停保活后已被平台暂停，本轮未上云机编译，编译由 CI <code>Build Release APK</code> 验证）；<strong>配置片段未实际喂给三个客户端跑一遍</strong>（按各家公开配置格式写，未在 Claude Code / Codex / Cursor 里端到端试）。</p>
 <h3>11.22 完成度盘点：三种证据不能混着算</h3>
 <p>这一节是回答一个具体问题：<strong>"是不是有些东西真机验完了，但没传上去？"</strong></p>
 <p>答案要先说清：<strong>没有。我没有真机，沙箱里也没有。</strong></p>
